@@ -1,7 +1,8 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { applicationDownloadCopy, applicationStoreUrl } from '../src/lib/application-downloads';
+import { applicationDownloadCopy, applicationStoreUrl, desktopInstallerUrl } from '../src/lib/application-downloads';
 import { AppDownloadLink } from '../src/components/links/AppDownloadLink';
+import { ApplicationShowcase } from '../src/components/ApplicationShowcase';
 import { Applications } from '../src/pages/applications';
 
 const state = vi.hoisted(() => ({ language: 'de', manifest: undefined as unknown }));
@@ -41,6 +42,28 @@ describe('configured app downloads', () => {
     const listing = 'https://apps.apple.com/de/app/mega-radio/id123456789';
     expect(applicationStoreUrl({ storeUrl: { ios: listing } }, 'ios')).toBe(listing);
     expect(applicationStoreUrl({ storeUrl: { ios: listing } }, 'macos')).toBeUndefined();
+  });
+  it('only accepts a Windows product page on Microsoft Store', () => {
+    const listing = 'https://apps.microsoft.com/detail/9abcdefghijk';
+    expect(applicationStoreUrl({ storeUrl: { windows: listing } }, 'windows')).toBe(listing);
+    expect(applicationStoreUrl({ storeUrl: { windows: 'https://apps.microsoft.com/' } }, 'windows')).toBeUndefined();
+  });
+  it('shows four TV platforms and only enables explicitly configured installers for the matching desktop OS', () => {
+    const pkg = 'https://downloads.themegaradio.com/MegaRadio.dmg';
+    const exe = 'https://downloads.themegaradio.com/MegaRadio.exe';
+    expect(desktopInstallerUrl({ storeUrl: { macosInstaller: exe } }, 'macos')).toBeUndefined();
+    expect(desktopInstallerUrl({ storeUrl: { windowsInstaller: pkg } }, 'windows')).toBeUndefined();
+    expect(desktopInstallerUrl({ storeUrl: { macosInstaller: 'https://example.org/MegaRadio.dmg' } }, 'macos')).toBeUndefined();
+    state.manifest = { storeUrl: { macosInstaller: pkg, windowsInstaller: exe, androidtv: 'https://play.google.com/store/apps/details?id=com.themegaradio.tv' } };
+    const { container } = render(<ApplicationShowcase />);
+    const tv = screen.getByTestId('about-tv-platforms');
+    expect([...tv.children].map(badge => badge.getAttribute('data-store-platform'))).toEqual(['samsung', 'lg', 'androidtv', 'tvos']);
+    expect(tv.querySelector('a, .app-store-badge__arrow')).toBeNull();
+    expect(screen.queryByText('Coming soon', { exact: false })).toBeNull();
+    expect(container.querySelector('.application-showcase__stores [data-store-platform="samsung"] a')).toBeNull();
+    expect(container.querySelector('a[data-installer="macos"]')).toHaveAttribute('href', pkg);
+    expect(container.querySelector('a[data-installer="windows"]')).toHaveAttribute('href', exe);
+    expect(container.querySelector('a[href*="com.themegaradio.tv"]')).toBeNull();
   });
   it.each(['#', 'javascript:alert(1)', 'http://play.google.com/store/apps/details?id=a',
     'https://play.google.com.evil.test/store/apps/details?id=a',

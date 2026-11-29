@@ -109,7 +109,7 @@ describe('footer social rendering', () => {
     for (const platform of ['facebook', 'instagram', 'youtube']) {
       expect(screen.queryByRole('link', { name: platform })).not.toBeInTheDocument();
     }
-    expect(screen.queryByText('Share Mega Radio')).not.toBeInTheDocument();
+    expect(screen.queryByText('Social Media')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'About Us' })).toHaveAttribute('href', '/en/about');
     expect(screen.getByTestId('footer-language-selector')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Privacy settings' })).toBeInTheDocument();
@@ -128,10 +128,10 @@ describe('footer social rendering', () => {
     ];
     const original = structuredClone(state.links);
     render(<Footer />);
-    expect(screen.getByText('Share Mega Radio')).toBeVisible();
+    expect(screen.getByText('Social Media')).toBeVisible();
     const links = screen.getAllByRole('link').filter(link => link.getAttribute('target') === '_blank');
     expect(links.map(link => link.getAttribute('href'))).toEqual([profile, share]);
-    expect(links[0]).toHaveClass('w-12', 'h-12', 'rounded-full', 'hover:opacity-80');
+    expect(links[0]).toHaveClass('size-12', 'rounded-full', 'hover:opacity-80');
     expect(links[0]).toHaveAttribute('rel', 'noopener noreferrer nofollow');
     expect(links[0].querySelector('img')).toHaveAttribute('src', '/icons/footer/facebook.svg');
     expect(screen.queryByRole('link', { name: 'instagram' })).not.toBeInTheDocument();
@@ -145,10 +145,10 @@ describe('footer social rendering', () => {
       { _id: 'inactive', platform: 'instagram', url: 'https://instagram.com/example.radio', isActive: false },
     ];
     const { container } = render(<Footer />);
-    expect(screen.queryByText('Share Mega Radio')).not.toBeInTheDocument();
+    expect(screen.queryByText('Social Media')).not.toBeInTheDocument();
     expect(container.querySelector('a[target="_blank"]')).toBeNull();
     expect(container.querySelector('img[src^="/icons/footer/"]')).toBeNull();
-    expect(container.querySelector('.md\\:justify-end')).toBeNull();
+    expect(container.querySelector('.footer-social')).toBeNull();
     expect(screen.getByTestId('footer-language-selector')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Privacy settings' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Add Your Station' })).toBeVisible();

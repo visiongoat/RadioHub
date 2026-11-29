@@ -4,6 +4,7 @@ import type { LegalLocaleCopy } from './legal-content';
 export const ES_LEGAL_CONTENT: LegalLocaleCopy = {
   email: 'Correo electrónico',
   privacy: { title: 'Política de privacidad', subtitle: 'Información sobre su privacidad y la protección de datos', sections: [
+    { id: 'data-deletion', title: 'Eliminar tu cuenta y tus datos de Facebook', text: 'En la aplicación móvil de MegaRadio, ve a Perfil → Eliminar cuenta y confirma la eliminación. Si no puedes acceder a tu cuenta, escribe a privacy@themegaradio.com desde tu dirección de correo electrónico registrada para solicitar la eliminación de tu cuenta y de los datos de inicio de sesión con Facebook. No envíes contraseñas ni códigos de inicio de sesión.' },
     { title: 'Introducción', text: 'En Mega Radio («nosotros» o «nuestro»), respetamos su privacidad y nos comprometemos a proteger sus datos personales. Esta política explica cómo recopilamos, utilizamos y protegemos su información cuando utiliza nuestro servicio de radio en streaming.' },
     { title: 'Información que recopilamos', groups: [
       { title: 'Información personal', text: 'Cuando crea una cuenta o nos contacta, podemos recopilar:', items: ['Nombre y dirección de correo electrónico', 'Nombre de usuario y contraseña', 'Información del perfil y preferencias', 'Historial de comunicaciones con nuestro equipo de asistencia'] },
@@ -38,6 +39,7 @@ export const ES_LEGAL_CONTENT: LegalLocaleCopy = {
 export const FR_LEGAL_CONTENT: LegalLocaleCopy = {
   email: 'E-mail',
   privacy: { title: 'Politique de confidentialité', subtitle: 'Informations sur votre vie privée et la protection des données', sections: [
+    { id: 'data-deletion', title: 'Supprimer votre compte et vos données Facebook', text: 'Dans l’application mobile MegaRadio, ouvrez Profil → Supprimer le compte et confirmez la suppression. Si vous ne pouvez pas accéder à votre compte, envoyez une demande de suppression de votre compte et de vos données de connexion Facebook à privacy@themegaradio.com depuis l’adresse e-mail associée à votre compte. N’envoyez ni mot de passe ni code de connexion.' },
     { title: 'Introduction', text: 'Chez Mega Radio (« nous » ou « notre »), nous respectons votre vie privée et nous engageons à protéger vos données personnelles. Cette politique explique comment nous recueillons, utilisons et protégeons vos informations lorsque vous utilisez notre service de radio en streaming.' },
     { title: 'Informations recueillies', groups: [
       { title: 'Informations personnelles', text: 'Lorsque vous créez un compte ou nous contactez, nous pouvons recueillir :', items: ['Nom et adresse e-mail', 'Nom d’utilisateur et mot de passe', 'Informations de profil et préférences', 'Historique des échanges avec notre équipe d’assistance'] },
@@ -72,6 +74,7 @@ export const FR_LEGAL_CONTENT: LegalLocaleCopy = {
 export const PT_LEGAL_CONTENT: LegalLocaleCopy = {
   email: 'E-mail',
   privacy: { title: 'Política de privacidade', subtitle: 'Informações sobre a sua privacidade e a proteção de dados', sections: [
+    { id: 'data-deletion', title: 'Excluir sua conta e seus dados do Facebook', text: 'No aplicativo móvel da MegaRadio, acesse Perfil → Excluir conta e confirme a exclusão. Se não conseguir acessar sua conta, use o endereço de e-mail cadastrado para solicitar a exclusão da conta e dos dados de login do Facebook pelo e-mail privacy@themegaradio.com. Não envie senhas nem códigos de acesso.' },
     { title: 'Introdução', text: 'Na Mega Radio («nós» ou «nosso»), respeitamos a sua privacidade e comprometemo-nos a proteger os seus dados pessoais. Esta política explica como recolhemos, utilizamos e protegemos as suas informações quando utiliza o nosso serviço de rádio em streaming.' },
     { title: 'Informações que recolhemos', groups: [
       { title: 'Informações pessoais', text: 'Quando cria uma conta ou nos contacta, podemos recolher:', items: ['Nome e endereço de e-mail', 'Nome de utilizador e palavra-passe', 'Informações do perfil e preferências', 'Histórico de comunicações com a nossa equipa de apoio'] },
@@ -106,6 +109,7 @@ export const PT_LEGAL_CONTENT: LegalLocaleCopy = {
 export const IT_LEGAL_CONTENT: LegalLocaleCopy = {
   email: 'E-mail',
   privacy: { title: 'Informativa sulla privacy', subtitle: 'Informazioni sulla privacy e sulla protezione dei dati', sections: [
+    { id: 'data-deletion', title: 'Eliminare il tuo account e i dati di Facebook', text: 'Nell’app mobile di MegaRadio, vai su Profilo → Elimina account e conferma l’eliminazione. Se non riesci ad accedere al tuo account, invia dall’indirizzo e-mail registrato una richiesta di eliminazione dell’account e dei dati di accesso con Facebook a privacy@themegaradio.com. Non inviare password o codici di accesso.' },
     { title: 'Introduzione', text: 'Noi di Mega Radio («noi» o «nostro») rispettiamo la tua privacy e ci impegniamo a proteggere i tuoi dati personali. Questa informativa spiega come raccogliamo, utilizziamo e proteggiamo le tue informazioni quando usi il nostro servizio di radio in streaming.' },
     { title: 'Informazioni raccolte', groups: [
       { title: 'Informazioni personali', text: 'Quando crei un account o ci contatti, possiamo raccogliere:', items: ['Nome e indirizzo e-mail', 'Nome utente e password', 'Informazioni del profilo e preferenze', 'Cronologia delle comunicazioni con il nostro team di assistenza'] },

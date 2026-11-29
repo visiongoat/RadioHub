@@ -1,0 +1,60 @@
+.privacy-consent-card {
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid #414141;
+  border-radius: 12px;
+  background: #1b1b1e;
+  color: white;
+}
+.privacy-consent-copy {
+  display: flex;
+  align-items: start;
+  min-width: 0;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.privacy-brand {
+  display: inline-grid;
+  width: 42px;
+  height: 42px;
+  flex: none;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 10px;
+}
+.privacy-brand img { width: 100%; height: 100%; }
+.privacy-consent-actions {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+  justify-items: stretch;
+}
+.privacy-consent-actions > button { justify-self: center; }
+.privacy-consent-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.privacy-consent-choice {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 0;
+  padding: 8px 12px;
+  border-radius: 7px;
+  background: #ff4199;
+  color: #160c12;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.privacy-consent-choice:hover { background: #ff75b7; }
+.privacy-consent-choice:focus-visible { outline: 2px solid white; outline-offset: 3px; }
+@media (min-width: 1024px) {
+  .privacy-consent-card {
+    grid-template-columns: minmax(0, 1fr) minmax(310px, 360px);
+    align-items: center;
+    gap: 24px;
+    padding: 16px 20px;
+  }
+}

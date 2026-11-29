@@ -1,0 +1,128 @@
+.station-playing-actions {
+  position: absolute;
+  inset-block-start: -4px;
+  inset-inline-end: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.station-chat-trigger {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border-radius: 50%;
+  color: white;
+}
+.station-chat-trigger:hover { background: rgb(255 255 255 / 10%); }
+.station-chat-trigger:focus-visible { outline: 2px solid white; outline-offset: 2px; }
+.station-chat-trigger__glyph {
+  display: block;
+  width: 24px;
+  height: 24px;
+  background: currentColor;
+  mask: url('/icons/station-chat/station-chat-mobile.svg') center / contain no-repeat;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .station-chat-trigger[data-invite] > .station-chat-trigger__glyph { animation: station-chat-nudge 22s ease-in-out 3.5s infinite; }
+  .station-chat-trigger:is(:hover, :focus-visible) > .station-chat-trigger__glyph { animation-play-state: paused; transform: none !important; }
+}
+@keyframes station-chat-nudge {
+  0%, 5%, 100% { transform: none; }
+  0.85% { transform: translateY(1px) rotate(-7deg) scale(1.11, .89); }
+  1.7% { transform: translateY(-2px) rotate(7deg) scale(.94, 1.09); }
+  2.8% { transform: rotate(-4deg) scale(1.06, .96); }
+  3.75% { transform: translateY(-.5px) rotate(2deg) scale(.98, 1.02); }
+}
+
+.station-playing-equalizer { display: flex; align-items: end; height: 20px; padding-inline-start: 5px; }
+.station-playing-equalizer > div { height: 28px; }
+.station-playing-main {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-areas: "cover info" "cover controls";
+  grid-template-rows: auto 1fr;
+  column-gap: 12px;
+  align-items: start;
+}
+.station-playing-cover { grid-area: cover; }
+.station-playing-info { grid-area: info; }
+.station-playing-controls { grid-area: controls; margin-block-start: 16px; }
+.station-playing-transport {
+  --station-transport-gap: 20px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+.station-playing-volume { flex: 1 1 132px; max-inline-size: 192px; }
+.station-playing-main--with-chat { grid-template-areas: "cover info" "controls controls"; }
+.station-playing-main--with-chat .station-playing-transport { --station-transport-gap: 10px; }
+.station-playing-main--with-chat .station-playing-volume { height: 38px; max-inline-size: 300px; margin-inline-start: auto; }
+
+@media (min-width: 768px) {
+  .station-playing-main { column-gap: 25px; min-block-size: 180px; }
+  .station-playing-main--with-chat { column-gap: 30px; }
+  .station-playing-controls { margin-block-start: 19px; }
+  .station-playing-main--with-chat .station-playing-controls { margin-block-start: 28px; }
+}
+@media (min-width: 768px) and (max-width: 1279px) {
+  .station-playing-transport { --station-transport-gap: 10px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .station-playing-equalizer .eq-bar { animation: none !important; }
+}
+
+.playback-subtitle.station-playing-subtitle { height: 16px; line-height: 16px; }
+@media (min-width: 768px) {
+  .playback-subtitle.station-playing-subtitle { height: 18px; line-height: 18px; }
+}
+
+.station-about {
+  padding-block: 20px;
+  background: #101010;
+  color: white;
+}
+.station-about__title {
+  margin-block-end: 8px;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 20px;
+}
+.station-about__copy {
+  max-inline-size: 520px;
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.station-about__details {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-block-start: 16px;
+}
+.station-about__flag {
+  display: block;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.station-about__tag {
+  display: grid;
+  min-inline-size: 54px;
+  min-block-size: 23px;
+  place-items: center;
+  border-radius: 3px;
+  padding: 2px 8px;
+  background: #4d4d4d;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 19px;
+}
+@media (min-width: 768px) {
+  .station-about { min-block-size: 168px; padding-block: 24px 20px; background: #151515; }
+  .station-about__copy { font-size: 12px; }
+}

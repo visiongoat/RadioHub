@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo, useCallback, Suspense, lazy } from "react";
+import { useState, useEffect, useContext, useRef, useMemo, useCallback, Suspense, lazy } from "react";
 import { createPortal } from "react-dom";
 import { fetchStationCardList } from '@/lib/station-card-list-request';
 import { getLocalizedCountryDisplayName } from '@/utils/localized-country';
@@ -13,10 +13,9 @@ import { useGlobalPlayer } from "@/hooks/useGlobalPlayer";
 import { useAuth } from "@/hooks/useAuth";
 import { UserMenuDropdown } from "@/components/ui/UserMenuDropdown";
 import { PublicProfileAvatar } from "@/components/ui/public-profile-avatar";
-// 🚀 LAZY: modal only loads on first open
-const AddYourStationModal = lazy(() => import("@/components/modals/AddYourStationModal"));
 const MobileNavigation = lazy(() => import('./mobile-navigation'));
 const QuickSearchDialog = lazy(() => import('./quick-search-dialog'));
+const AuthModal = lazy(() => import('@/components/auth/auth-modal'));
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { formatSearchVoteCount } from '@/lib/search-presentation';
 import { getQuickSearchCopy } from '@/lib/quick-search-copy';
@@ -31,7 +30,9 @@ import { getImageUrl, getUserDisplayName } from "@/lib/utils";
 import { getStationUrl } from "@/utils/slugs";
 import { StationLogo } from "@/components/ui/station-logo";
 import { HeaderBrand } from './header-brand';
-import { getCountryCodeFromApiName, getLanguageForCountry } from "@workspace/seo-shared/seo-config";
+import { CountryPickerAnchorContext } from './country-picker-anchor';
+import { countryFlagUrl, knownCountryCode } from '@/utils/country-flag';
+import { getLanguageForCountry } from "@workspace/seo-shared/seo-config";
 import {
   canonicalizeCountry,
   countrySlug,
@@ -47,8 +48,6 @@ import { usePremiumStatus } from "@/hooks/usePremiumStatus";
 interface RadioHeaderProps {
   profileLayout?: boolean;
   showSearch?: boolean;
-  showAddStationModal?: boolean;
-  setShowAddStationModal?: (show: boolean) => void;
   selectedCountry?: string;
   onCountryChange?: (country: string, isManual?: boolean) => void;
 }
@@ -56,8 +55,6 @@ interface RadioHeaderProps {
 export default function RadioHeader({ 
   profileLayout = false,
   showSearch = true,
-  showAddStationModal = false,
-  setShowAddStationModal,
   selectedCountry = "all",
   onCountryChange
 }: RadioHeaderProps) {
@@ -66,8 +63,8 @@ export default function RadioHeader({
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const searchReturnFocusRef = useRef<HTMLElement | null>(null);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [favoritesAuthOpen, setFavoritesAuthOpen] = useState(false);
   const mobileMenuTriggerRef = useRef<HTMLButtonElement>(null);
-  const [internalAddStationOpen, setInternalAddStationOpen] = useState(false);
   const [isMobileDevice, setIsMobileDevice] = useState(false);
   const [isNotificationDropdownOpen, setIsNotificationDropdownOpen] = useState(false);
   const [isMobileProfileMenuOpen, setIsMobileProfileMenuOpen] = useState(false);
@@ -95,7 +92,11 @@ export default function RadioHeader({
   
   // Country selection state
   const [selectedCountryObj, setSelectedCountryObj] = useState<{ name: string; code: string } | null>(null);
-  const [isCountryDropdownOpen, setIsCountryDropdownOpen] = useState(false);
+  const pickerControl = useContext(CountryPickerAnchorContext);
+  const [localCountryAnchor, setLocalCountryAnchor] = useState<HTMLButtonElement | null>(null);
+  const countryAnchor = pickerControl ? pickerControl.anchor : localCountryAnchor;
+  const setCountryAnchor = pickerControl?.setAnchor ?? setLocalCountryAnchor;
+  const isCountryDropdownOpen = countryAnchor !== null;
   const [countrySearchQuery, setCountrySearchQuery] = useState("");
   const [filteredStations, setFilteredStations] = useState<any[]>([]);
   const [isSearching, setIsSearching] = useState(false);
@@ -111,7 +112,8 @@ export default function RadioHeader({
     searchReturnFocusRef.current = event?.currentTarget ||
       (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     setIsMobileMenuOpen(false);
-    setIsCountryDropdownOpen(false);
+    setCountryAnchor(null);
+    setCountrySearchQuery("");
     setIsNotificationDropdownOpen(false);
     setIsMobileProfileMenuOpen(false);
     if (cleanPath === '/' && requestHomeSearch(searchReturnFocusRef.current)) {
@@ -119,7 +121,7 @@ export default function RadioHeader({
       return;
     }
     setIsSearchOpen(true);
-  }, [showSearch, cleanPath]);
+  }, [showSearch, cleanPath, setCountryAnchor]);
 
   useEffect(() => {
     if (!showSearch) return;
@@ -154,29 +156,17 @@ export default function RadioHeader({
   const countryButtonDesktopRef = useRef<HTMLButtonElement>(null);
   const countryButtonMobileRef = useRef<HTMLButtonElement>(null);
   const countryDropdownRef = useRef<HTMLDivElement>(null);
-  // Tracks the trigger button that opened the country dropdown so keyboard
-  // users get focus restored to it on close (Escape / selection).
-  const lastCountryTriggerRef = useRef<HTMLButtonElement | null>(null);
-
-  const toggleCountryDropdown = useCallback(
-    (e: React.MouseEvent<HTMLButtonElement> | React.KeyboardEvent<HTMLButtonElement>) => {
-      lastCountryTriggerRef.current = e.currentTarget;
-      setIsCountryDropdownOpen((prev) => !prev);
-    },
-    []
-  );
+  const toggleCountryDropdown = (event: React.MouseEvent<HTMLButtonElement>) => {
+    const trigger = event.currentTarget;
+    setCountrySearchQuery('');
+    setCountryAnchor(countryAnchor === trigger ? null : trigger);
+  };
 
   const closeCountryDropdownAndRestoreFocus = useCallback(() => {
-    setIsCountryDropdownOpen(false);
-    setCountrySearchQuery("");
-    // Defer focus restore until after the portal unmounts so the browser does
-    // not move focus elsewhere first.
-    if (typeof window !== 'undefined') {
-      window.requestAnimationFrame(() => {
-        lastCountryTriggerRef.current?.focus();
-      });
-    }
-  }, []);
+    setCountryAnchor(null);
+    setCountrySearchQuery('');
+    window.requestAnimationFrame(() => countryAnchor?.focus({ preventScroll: true }));
+  }, [countryAnchor, setCountryAnchor]);
   const notificationButtonRef = useRef<HTMLButtonElement>(null);
   const notificationButtonDesktopRef = useRef<HTMLButtonElement>(null);
   const mobileProfileButtonRef = useRef<HTMLDivElement>(null);
@@ -296,7 +286,9 @@ export default function RadioHeader({
     setIsSearchOpen(false);
     setSearchQuery("");
     setIsMobileMenuOpen(false);
-  }, [location]);
+    setCountryAnchor(null);
+    setCountrySearchQuery("");
+  }, [location, setCountryAnchor]);
 
   // Handle click outside to close country dropdown and notification dropdown
   useEffect(() => {
@@ -355,7 +347,7 @@ export default function RadioHeader({
         setIsMobileProfileMenuOpen(false);
       }
       
-      setIsCountryDropdownOpen(false);
+      setCountryAnchor(null);
       setCountrySearchQuery("");
       // Profile and notification menus close only for an outside target above.
       // Closing them on an inside mousedown removes links before click can fire.
@@ -368,7 +360,7 @@ export default function RadioHeader({
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
     };
-  }, [isCountryDropdownOpen, isNotificationDropdownOpen, isMobileProfileMenuOpen]);
+  }, [isCountryDropdownOpen, isNotificationDropdownOpen, isMobileProfileMenuOpen, setCountryAnchor]);
 
   // Dropdown scroll prevention handled by backdrop only - no body manipulation
 
@@ -379,33 +371,41 @@ export default function RadioHeader({
     gcTime: 30 * 60 * 1000, // 30 minutes garbage collection
   });
 
-  // Convert string array to objects format expected by the frontend
-  // Memoized to prevent recalculation on every render
-  // DROPDOWN RENDER FIX (2026-07-04): the raw list can contain duplicate
-  // names (e.g. "Sao Tome And Principe" twice) and getCountryCode's
-  // first-two-letters fallback collides for unmapped names ("The Central
-  // African Republic" -> 'th' = Thailand's real ISO code). Both fed
-  // duplicate React keys / element ids in the dropdown lists, which broke
-  // React's list reconciliation: the typed filter computed correctly but
-  // the DOM kept showing a stale, garbage subset. Dedupe here (by trimmed
-  // name) and use index-scoped keys below.
+  // Rich country list (small, cached) — filtered client-side just like /search
+  const { data: richCountries = [], isFetching: isCountriesFetching, isError: countrySearchError } = useQuery<Array<{ name: string; code?: string; stationCount?: number }>>({
+    queryKey: ['/api/countries', 'rich'],
+    enabled: isSearchOpen || isCountryDropdownOpen,
+    queryFn: async ({ signal }) => {
+      const res = await fetch(`/api/countries?format=rich`, { signal });
+      if (!res.ok) throw new Error('Country list failed');
+      return res.json();
+    },
+    staleTime: 60 * 60 * 1000,
+  });
+
+  // The catalogue returns aliases as separate count rows. Merge by ISO code so
+  // each country has a single row with all the stations attributed to it.
   const countries = useMemo(() => {
-    const seen = new Set<string>();
-    const out: Array<{ name: string; code: string; displayName: string }> = [];
-    for (const raw of countriesRaw) {
-      const name = String(raw ?? '').trim();
-      if (!name || seen.has(name)) continue;
-      seen.add(name);
-      out.push({ name, code: getCountryCode(name), displayName: getLocalizedCountryDisplayName(name, currentLanguage) });
+    const options = new Map<string, { name: string; code?: string; displayName: string; stationCount?: number }>();
+    const rows = richCountries.length ? richCountries : countriesRaw.map(name => ({ name, code: knownCountryCode(name), stationCount: undefined }));
+    for (const row of rows) {
+      const name = row.name?.trim();
+      if (!name) continue;
+      const code = (row.code || knownCountryCode(name))?.toUpperCase();
+      const key = code || name;
+      const previous = options.get(key);
+      options.set(key, {
+        name,
+        code,
+        displayName: getLocalizedCountryDisplayName(name, currentLanguage),
+        stationCount: typeof row.stationCount === 'number' ? (previous?.stationCount ?? 0) + row.stationCount : previous?.stationCount,
+      });
     }
-    return out;
-  }, [countriesRaw, currentLanguage]);
-  
-  // Get selected country code directly from seo-config (no need to wait for countries API)
-  const selectedCountryCode = useMemo(() => {
-    if (selectedCountry === "all" || selectedCountry === "Global") return null;
-    return getCountryCodeFromApiName(selectedCountry);
-  }, [selectedCountry]);
+    return [...options.values()];
+  }, [richCountries, countriesRaw, currentLanguage]);
+
+  const selectedCountryCode = selectedCountry === 'all' || selectedCountry === 'Global' ? undefined
+    : countries.find(country => country.name === selectedCountry)?.code || knownCountryCode(selectedCountry);
 
   const selectedCountryDisplayName = useMemo(() =>
     selectedCountry === 'all' || selectedCountry === 'Global'
@@ -437,14 +437,6 @@ export default function RadioHeader({
     );
   }, [countries, countrySearchQuery]);
 
-  // Helper function to get country code from country name
-  // Uses getCountryCodeFromApiName from seo-config which handles all 232 countries + aliases
-  function getCountryCode(countryName: string): string {
-    return getCountryCodeFromApiName(countryName);
-  }
-  
-
-
   // Genre search results for the header dropdown (mirrors /search)
   const { data: genresSearchData, isFetching: isGenresFetching, isError: genreSearchError } = useQuery<{
     genres?: Array<{ slug: string; name: string; stationCount?: number }>;
@@ -465,18 +457,6 @@ export default function RadioHeader({
     staleTime: 60 * 1000,
   });
 
-  // Rich country list (small, cached) — filtered client-side just like /search
-  const { data: richCountries = [], isFetching: isCountriesFetching, isError: countrySearchError } = useQuery<Array<{ name: string; stationCount?: number }>>({
-    queryKey: ['/api/countries', 'rich'],
-    enabled: isSearchOpen,
-    queryFn: async ({ signal }) => {
-      const res = await fetch(`/api/countries?format=rich`, { signal });
-      if (!res.ok) throw new Error('Country list failed');
-      return res.json();
-    },
-    staleTime: 60 * 60 * 1000,
-  });
-
   const matchingGenres = useMemo(
     () => (genresSearchData?.genres || genresSearchData?.data || []).slice(0, 5),
     [genresSearchData]
@@ -490,7 +470,7 @@ export default function RadioHeader({
     for (const c of richCountries) {
       if (!c?.name) continue;
       const displayName = getLocalizedCountryDisplayName(c.name, currentLanguage);
-      if (![c.name, displayName, getCountryCode(c.name)].some(value => foldForSearch(value || '').includes(term))) continue;
+      if (![c.name, displayName, c.code || knownCountryCode(c.name)].some(value => foldForSearch(value || '').includes(term))) continue;
       const canonical = canonicalizeCountry(c.name);
       if (seen.has(canonical)) continue;
       const regionSlug = getRegionSlugForCountry(canonical);
@@ -546,7 +526,7 @@ export default function RadioHeader({
     if (isMobileMenuOpen) {
       setIsSearchOpen(false);
       setSearchQuery("");
-      setIsCountryDropdownOpen(false);
+      setCountryAnchor(null);
       setCountrySearchQuery("");
     }
   }, [isMobileMenuOpen]);
@@ -746,7 +726,7 @@ export default function RadioHeader({
         activate: () => {
           onCountryChange?.(country.name, true);
           if (isAuthenticated) {
-            setSelectedCountryObj({ name: country.name, code: country.code });
+            setSelectedCountryObj({ name: country.name, code: country.code ?? '' });
           }
           localStorage.setItem('selectedCountry', country.name);
           localStorage.setItem('countryPreference', 'manual');
@@ -875,7 +855,22 @@ export default function RadioHeader({
 
   const activeCountryId =
     activeCountryIndex >= 0 ? countryItems[activeCountryIndex]?.id ?? null : null;
-  const countryFocusRingClass = 'ring-2 ring-[#FF4199] ring-inset';
+  const countryPanelStyle = countryAnchor ? (() => {
+    const rect = countryAnchor.getBoundingClientRect();
+    const inForm = countryAnchor.hasAttribute('data-country-picker-form');
+    const width = Math.min(window.innerWidth - 32, inForm ? rect.width : window.innerWidth >= 1280 ? 239 : 300);
+    const below = window.innerHeight - rect.bottom - 24;
+    const above = rect.top - 24;
+    const openAbove = inForm && below < 220 && above > below;
+    const height = Math.max(100, Math.min(400, openAbove ? above : below));
+    return {
+      width,
+      maxHeight: height,
+      left: Math.max(16, Math.min(window.innerWidth - width - 16, rect.right - width)),
+      ...(openAbove ? { bottom: window.innerHeight - rect.top + 8 } : { top: rect.bottom + 8 }),
+    };
+  })() : undefined;
+  const countryActiveClass = 'bg-[#2A2A2A]';
 
   return (
     <>
@@ -911,18 +906,15 @@ export default function RadioHeader({
 
             <div className="ml-auto hidden min-w-0 items-center gap-3 xl:flex min-[1400px]:gap-4 2xl:gap-5 [&>.nav-item]:min-w-0 [&>.nav-item]:truncate [&>.nav-item]:px-0 [&>.nav-item]:text-sm min-[1400px]:[&>.nav-item]:text-[15px]">
               <Link href={getLocalizedUrl("/genres")} title={t('nav_genres', 'Genres')} className="nav-item">{t('nav_genres', 'Genres')}</Link>
-              <Link href={getLocalizedUrl("/request-station")} title={t('modal_request_station_title', 'Request a Station')} className="nav-item">{t('modal_request_station_title', 'Request a Station')}</Link>
-              <button 
-                type="button"
-                onClick={() => setShowAddStationModal ? setShowAddStationModal(true) : setInternalAddStationOpen(true)}
-                className="nav-item"
-                title={t('nav_add_your_station', 'Add your station')}
-              >
-                {t('nav_add_your_station', 'Add your station')}
-              </button>
-              <Link href={getLocalizedUrl('/profile/favorites')} title={profileNavLabel('nav_your_favorites', 'favorites')} className="nav-item">
-                {profileNavLabel('nav_your_favorites', 'favorites')}
-              </Link>
+              {isAuthenticated ? (
+                <Link href={getLocalizedUrl('/profile/favorites')} className="nav-item">
+                  {profileNavLabel('nav_your_favorites', 'favorites')}
+                </Link>
+              ) : (
+                <button type="button" className="nav-item" disabled={authLoading} onClick={() => setFavoritesAuthOpen(true)}>
+                  {profileNavLabel('nav_your_favorites', 'favorites')}
+                </button>
+              )}
               <Link href={getLocalizedUrl("/recommendations")} title={t('nav_for_you', 'For You')} className="nav-item">{t('nav_for_you', 'For You')}</Link>
             </div>
 
@@ -978,7 +970,7 @@ export default function RadioHeader({
                       </svg>
                     ) : selectedCountryCode ? (
                       <img
-                        src={`https://flagcdn.com/w80/${selectedCountryCode.toLowerCase()}.png`}
+                        src={countryFlagUrl(selectedCountryCode)}
                         alt={selectedCountryDisplayName}
                         width={24}
                         height={24}
@@ -1044,7 +1036,7 @@ export default function RadioHeader({
                       </svg>
                     ) : selectedCountryCode ? (
                       <img
-                        src={`https://flagcdn.com/w80/${selectedCountryCode.toLowerCase()}.png`}
+                        src={countryFlagUrl(selectedCountryCode)}
                         alt={selectedCountryDisplayName}
                         width={24}
                         height={24}
@@ -1098,7 +1090,7 @@ export default function RadioHeader({
                           </svg>
                         ) : selectedCountryCode ? (
                           <img
-                            src={`https://flagcdn.com/w40/${selectedCountryCode.toLowerCase()}.png`}
+                            src={countryFlagUrl(selectedCountryCode)}
                             alt={selectedCountryDisplayName}
                             width={24}
                             height={24}
@@ -1194,7 +1186,7 @@ export default function RadioHeader({
                           </svg>
                         ) : selectedCountryCode ? (
                           <img
-                            src={`https://flagcdn.com/w40/${selectedCountryCode.toLowerCase()}.png`}
+                            src={countryFlagUrl(selectedCountryCode)}
                             alt={selectedCountryDisplayName}
                             width={24}
                             height={24}
@@ -1253,16 +1245,12 @@ export default function RadioHeader({
           </div>
         </div>
       </nav>
+      {favoritesAuthOpen && <Suspense fallback={null}><AuthModal isOpen onClose={() => setFavoritesAuthOpen(false)} /></Suspense>}
 
       {isMobileMenuOpen && (
         <Suspense fallback={null}>
           <MobileNavigation open={isMobileMenuOpen} onOpenChange={setIsMobileMenuOpen}
-            triggerRef={mobileMenuTriggerRef} isAuthenticated={isAuthenticated} authLoading={authLoading}
-            onAddStation={() => {
-              setIsMobileMenuOpen(false);
-              if (setShowAddStationModal) setShowAddStationModal(true);
-              else setInternalAddStationOpen(true);
-            }} />
+            triggerRef={mobileMenuTriggerRef} isAuthenticated={isAuthenticated} authLoading={authLoading} />
         </Suspense>
       )}
 
@@ -1494,33 +1482,15 @@ export default function RadioHeader({
 
       {/* Country Dropdown - Portal rendered for authenticated users (mobile + desktop) */}
       {isCountryDropdownOpen && isAuthenticated && (() => {
-        // Use whichever button is actually visible in the DOM
-        const desktopButtonRect = countryButtonDesktopRef.current?.getBoundingClientRect();
-        const mobileButtonRect = countryButtonMobileRef.current?.getBoundingClientRect();
-        const buttonRect = desktopButtonRect && desktopButtonRect.width > 0 ? desktopButtonRect : mobileButtonRect;
-        const isDesktopVisible = !!(desktopButtonRect && desktopButtonRect.width > 0);
-        const dropdownWidth = Math.min(window.innerWidth - 32, 320);
-        const left = isDesktopVisible 
-          ? Math.max(16, (buttonRect?.right ?? 0) - dropdownWidth)
-          : 'auto';
-        const right = !isDesktopVisible ? 16 : 'auto';
-        const top = (buttonRect?.bottom ?? 70) + 12;
-        
         return createPortal(
         <div 
           data-country-dropdown
-          className="fixed bg-[#0E0E0E]/95 border border-[#2F2F2F] rounded-lg shadow-2xl backdrop-blur z-50"
-          style={{
-            width: dropdownWidth,
-            maxHeight: '70vh',
-            top: top,
-            left: left,
-            right: right
-          }}
+          className="fixed z-50 overflow-hidden rounded-[5px] bg-black shadow-2xl"
+          style={countryPanelStyle}
           data-testid="country-dropdown-authenticated"
         >
-          <div className="overflow-hidden rounded-lg bg-[#0E0E0E]/95 p-4 shadow-lg ring-1 ring-black ring-opacity-5 backdrop-blur">
-            <div className="relative mb-4">
+          <div className="flex max-h-[inherit] flex-col overflow-hidden p-[15px] text-sm">
+            <div className="relative mb-3 shrink-0">
               <input
                 type="text"
                 value={countrySearchQuery}
@@ -1533,7 +1503,7 @@ export default function RadioHeader({
                 aria-controls="header-country-list-auth"
                 aria-activedescendant={activeCountryId ? `header-country-auth-${activeCountryId}` : undefined}
                 aria-autocomplete="list"
-                className="w-full rounded-lg bg-[#2A2A2A] border border-[#444] px-4 py-3 text-white placeholder-gray-400 focus:outline-none focus:border-[#FF4199] transition-colors"
+                className="h-[38px] w-full rounded-[5px] border-2 border-[#5c5c5c] bg-[#1b1b1b] px-3 text-sm text-white placeholder:text-white/70 transition-colors focus:border-[#8f8f95] focus:outline-none focus:ring-0"
                 placeholder={t('general_search_countries', 'Search countries...')}
                 autoFocus
               />
@@ -1541,7 +1511,7 @@ export default function RadioHeader({
             <div
               id="header-country-list-auth"
               role="listbox"
-              className="max-h-80 overflow-y-auto scrollbar-none scroll-smooth"
+              className="min-h-0 overflow-y-auto overscroll-contain"
                  style={{ 
                    scrollbarWidth: 'none', 
                    msOverflowStyle: 'none',
@@ -1553,7 +1523,7 @@ export default function RadioHeader({
                 role="option"
                 aria-selected={activeCountryId === 'global'}
                 onMouseEnter={() => setActiveCountryById('global')}
-                className={`relative flex cursor-pointer select-none items-center p-2 rounded-lg hover:bg-[#2A2A2A] ${activeCountryId === 'global' ? countryFocusRingClass : ''}`}
+                className={`relative flex cursor-pointer select-none items-center rounded-[5px] px-2 py-1.5 hover:bg-[#2A2A2A] ${activeCountryId === 'global' ? countryActiveClass : ''}`}
                 onClick={() => {
                   onCountryChange?.("all", true);
                   closeCountryDropdownAndRestoreFocus();
@@ -1578,10 +1548,10 @@ export default function RadioHeader({
                   role="option"
                   aria-selected={isActive}
                   onMouseEnter={() => setActiveCountryById(itemId)}
-                  className={`relative flex cursor-pointer select-none items-center p-2 rounded-lg hover:bg-[#2A2A2A] ${isActive ? countryFocusRingClass : ''}`}
+                  className={`relative flex cursor-pointer select-none items-center rounded-[5px] px-2 py-1.5 hover:bg-[#2A2A2A] ${isActive ? countryActiveClass : ''}`}
                   onClick={() => {
                     onCountryChange?.(country.name, true);
-                    setSelectedCountryObj({ name: country.name, code: country.code });
+                    setSelectedCountryObj({ name: country.name, code: country.code ?? '' });
                     localStorage.setItem('selectedCountry', country.name);
                     localStorage.setItem('countryPreference', 'manual'); // Persist manual selection
                     closeCountryDropdownAndRestoreFocus();
@@ -1593,9 +1563,13 @@ export default function RadioHeader({
                   <span className="pr-3 flex items-center justify-center w-10 flex-shrink-0">
                     {country.code ? (
                       <img
-                        src={`/flags/${country.code?.toLowerCase()}-40.webp`}
-                        alt={country.displayName}
-                        className="w-7 h-5 object-cover rounded border border-gray-500 shadow-sm"
+                        src={countryFlagUrl(country.code)}
+                        alt=""
+                        width={28}
+                        height={20}
+                        loading="lazy"
+                        decoding="async"
+                        className="w-7 h-5 object-cover rounded-[4px]"
                         onError={(e) => {
                           const img = e.target as HTMLImageElement;
                           img.style.display = 'none';
@@ -1608,6 +1582,9 @@ export default function RadioHeader({
                     )}
                   </span>
                   <span className="flex-1 min-w-0 truncate text-white">{country.displayName}</span>
+                  {typeof country.stationCount === 'number' && <span className="ms-2 shrink-0 text-xs tabular-nums text-[#bcbcc0]">
+                    {country.stationCount.toLocaleString(currentLanguage)}
+                  </span>}
                 </div>
                 );
               })}
@@ -1620,33 +1597,15 @@ export default function RadioHeader({
 
       {/* Country Dropdown - Portal rendered for unauthenticated users */}
       {isCountryDropdownOpen && !isAuthenticated && (() => {
-        // Use whichever button is actually visible in the DOM
-        const desktopButtonRect = countryButtonRef.current?.getBoundingClientRect();
-        const mobileButtonRect = countryButtonMobileRef.current?.getBoundingClientRect();
-        const buttonRect = desktopButtonRect && desktopButtonRect.width > 0 ? desktopButtonRect : mobileButtonRect;
-        const isDesktopVisible = !!(desktopButtonRect && desktopButtonRect.width > 0);
-        const dropdownWidth = Math.min(window.innerWidth - 32, 320);
-        const left = isDesktopVisible 
-          ? Math.max(16, (buttonRect?.right ?? 0) - dropdownWidth)
-          : 'auto';
-        const right = !isDesktopVisible ? 16 : 'auto';
-        const top = (buttonRect?.bottom ?? 70) + 12;
-        
         return createPortal(
         <div 
           data-country-dropdown
-          className="fixed bg-[#0E0E0E]/95 border border-[#2F2F2F] rounded-lg shadow-2xl backdrop-blur z-50"
-          style={{
-            width: dropdownWidth,
-            maxHeight: '70vh',
-            top: top,
-            left: left,
-            right: right
-          }}
+          className="fixed z-50 overflow-hidden rounded-[5px] bg-black shadow-2xl"
+          style={countryPanelStyle}
           data-testid="country-dropdown-unauthenticated"
         >
-          <div className="overflow-hidden rounded-lg bg-[#0E0E0E]/95 p-4 shadow-lg ring-1 ring-black ring-opacity-5 backdrop-blur">
-            <div className="relative mb-4">
+          <div className="flex max-h-[inherit] flex-col overflow-hidden p-[15px] text-sm">
+            <div className="relative mb-3 shrink-0">
               <input
                 type="text"
                 value={countrySearchQuery}
@@ -1659,7 +1618,7 @@ export default function RadioHeader({
                 aria-controls="header-country-list-unauth"
                 aria-activedescendant={activeCountryId ? `header-country-unauth-${activeCountryId}` : undefined}
                 aria-autocomplete="list"
-                className="w-full rounded-lg bg-[#2A2A2A] border border-[#444] px-4 py-3 text-white placeholder-gray-400 focus:outline-none focus:border-[#FF4199] transition-colors"
+                className="h-[38px] w-full rounded-[5px] border-2 border-[#5c5c5c] bg-[#1b1b1b] px-3 text-sm text-white placeholder:text-white/70 transition-colors focus:border-[#8f8f95] focus:outline-none focus:ring-0"
                 placeholder={t('general_search_countries', 'Search countries...')}
                 autoFocus
               />
@@ -1667,7 +1626,7 @@ export default function RadioHeader({
             <div
               id="header-country-list-unauth"
               role="listbox"
-              className="max-h-80 overflow-y-auto scrollbar-none scroll-smooth"
+              className="min-h-0 overflow-y-auto overscroll-contain"
                  style={{ 
                    scrollbarWidth: 'none', 
                    msOverflowStyle: 'none',
@@ -1679,7 +1638,7 @@ export default function RadioHeader({
                 role="option"
                 aria-selected={activeCountryId === 'global'}
                 onMouseEnter={() => setActiveCountryById('global')}
-                className={`relative flex cursor-pointer select-none items-center p-2 rounded-lg hover:bg-[#2A2A2A] ${activeCountryId === 'global' ? countryFocusRingClass : ''}`}
+                className={`relative flex cursor-pointer select-none items-center rounded-[5px] px-2 py-1.5 hover:bg-[#2A2A2A] ${activeCountryId === 'global' ? countryActiveClass : ''}`}
                 onClick={() => {
                   onCountryChange?.("all", true);
                   closeCountryDropdownAndRestoreFocus();
@@ -1704,7 +1663,7 @@ export default function RadioHeader({
                   role="option"
                   aria-selected={isActive}
                   onMouseEnter={() => setActiveCountryById(itemId)}
-                  className={`relative flex cursor-pointer select-none items-center p-2 rounded-lg hover:bg-[#2A2A2A] ${isActive ? countryFocusRingClass : ''}`}
+                  className={`relative flex cursor-pointer select-none items-center rounded-[5px] px-2 py-1.5 hover:bg-[#2A2A2A] ${isActive ? countryActiveClass : ''}`}
                   onClick={() => {
                     onCountryChange?.(country.name, true);
                     localStorage.setItem('selectedCountry', country.name);
@@ -1718,9 +1677,13 @@ export default function RadioHeader({
                   <span className="pr-3 flex items-center justify-center w-10 flex-shrink-0">
                     {country.code ? (
                       <img
-                        src={`/flags/${country.code?.toLowerCase()}-40.webp`}
-                        alt={country.displayName}
-                        className="w-7 h-5 object-cover rounded border border-gray-500 shadow-sm"
+                        src={countryFlagUrl(country.code)}
+                        alt=""
+                        width={28}
+                        height={20}
+                        loading="lazy"
+                        decoding="async"
+                        className="w-7 h-5 object-cover rounded-[4px]"
                         onError={(e) => {
                           const img = e.target as HTMLImageElement;
                           img.style.display = 'none';
@@ -1733,6 +1696,9 @@ export default function RadioHeader({
                     )}
                   </span>
                   <span className="flex-1 min-w-0 truncate text-white">{country.displayName}</span>
+                  {typeof country.stationCount === 'number' && <span className="ms-2 shrink-0 text-xs tabular-nums text-[#bcbcc0]">
+                    {country.stationCount.toLocaleString(currentLanguage)}
+                  </span>}
                 </div>
                 );
               })}
@@ -1981,14 +1947,7 @@ export default function RadioHeader({
       )}
 
       {/* Modals — lazy-loaded; Suspense gates the chunk fetch on first open */}
-      {(showAddStationModal || internalAddStationOpen) && (
-        <Suspense fallback={null}>
-          <AddYourStationModal 
-            isOpen={showAddStationModal || internalAddStationOpen}
-            onClose={() => { setShowAddStationModal?.(false); setInternalAddStationOpen(false); }}
-          />
-        </Suspense>
-      )}
+
     </>
   );
 }

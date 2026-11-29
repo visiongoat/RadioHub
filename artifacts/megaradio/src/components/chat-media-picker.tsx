@@ -1,3 +1,4 @@
+import './chat-media-picker.css';
 import { useEffect, useId, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Search, X } from 'lucide-react';

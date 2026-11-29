@@ -4,6 +4,7 @@ import type { LegalLocaleCopy } from './legal-content';
 export const ZH_LEGAL_CONTENT: LegalLocaleCopy = {
   email: '电子邮件',
   privacy: { title: '隐私政策', subtitle: '关于您的隐私和数据保护的信息', sections: [
+    { id: 'data-deletion', title: '删除你的账号和 Facebook 数据', text: '在 MegaRadio 移动应用中，打开“个人资料 → 删除账号”，然后确认删除。如果你无法访问账号，请使用注册时的电子邮件地址向 privacy@themegaradio.com 发送请求，要求删除账号及 Facebook 登录数据。请勿发送密码或登录验证码。' },
     { title: '简介', text: 'Mega Radio（“我们”）尊重您的隐私，并致力于保护您的个人数据。本隐私政策说明您使用我们的广播流媒体服务时，我们如何收集、使用和保护您的信息。' },
     { title: '我们收集的信息', groups: [
       { title: '个人信息', text: '当您创建账户或联系我们时，我们可能收集：', items: ['姓名和电子邮件地址', '用户名和密码', '个人资料和偏好设置', '与我们支持团队的沟通记录'] },
@@ -38,6 +39,7 @@ export const ZH_LEGAL_CONTENT: LegalLocaleCopy = {
 export const JA_LEGAL_CONTENT: LegalLocaleCopy = {
   email: 'メール',
   privacy: { title: 'プライバシーポリシー', subtitle: 'プライバシーとデータ保護に関する情報', sections: [
+    { id: 'data-deletion', title: 'アカウントとFacebookデータを削除する', text: 'MegaRadioのモバイルアプリで「プロフィール → アカウントを削除」を開き、削除を確定してください。アカウントにアクセスできない場合は、登録済みのメールアドレスからprivacy@themegaradio.com宛てに、アカウントとFacebookログインデータの削除をリクエストしてください。パスワードやログインコードは送信しないでください。' },
     { title: 'はじめに', text: 'Mega Radio（以下「当社」）は、お客様のプライバシーを尊重し、個人データの保護に努めます。本ポリシーは、ラジオストリーミングサービスの利用時に、当社がお客様の情報をどのように収集、使用、保護するかを説明するものです。' },
     { title: '収集する情報', groups: [
       { title: '個人情報', text: 'アカウントの作成時やお問い合わせ時に、次の情報を収集する場合があります。', items: ['氏名とメールアドレス', 'ユーザー名とパスワード', 'プロフィール情報と設定', 'サポートチームとのやり取りの履歴'] },
@@ -72,6 +74,7 @@ export const JA_LEGAL_CONTENT: LegalLocaleCopy = {
 export const KO_LEGAL_CONTENT: LegalLocaleCopy = {
   email: '이메일',
   privacy: { title: '개인정보 처리방침', subtitle: '개인정보 및 데이터 보호에 관한 안내', sections: [
+    { id: 'data-deletion', title: '계정 및 Facebook 데이터 삭제', text: 'MegaRadio 모바일 앱에서 프로필 → 계정 삭제를 열고 삭제를 확인하세요. 계정에 접근할 수 없다면 등록한 이메일 주소에서 privacy@themegaradio.com으로 계정과 Facebook 로그인 데이터의 삭제를 요청하세요. 비밀번호나 로그인 코드는 보내지 마세요.' },
     { title: '소개', text: 'Mega Radio(이하 “당사”)는 귀하의 개인정보를 존중하며 개인 데이터를 보호하기 위해 노력합니다. 본 방침은 라디오 스트리밍 서비스를 이용할 때 당사가 정보를 수집, 사용 및 보호하는 방법을 설명합니다.' },
     { title: '수집하는 정보', groups: [
       { title: '개인정보', text: '계정을 만들거나 문의할 때 다음 정보를 수집할 수 있습니다.', items: ['이름과 이메일 주소', '사용자 이름과 비밀번호', '프로필 정보와 환경설정', '지원팀과의 연락 기록'] },
@@ -106,6 +109,7 @@ export const KO_LEGAL_CONTENT: LegalLocaleCopy = {
 export const HI_LEGAL_CONTENT: LegalLocaleCopy = {
   email: 'ईमेल',
   privacy: { title: 'गोपनीयता नीति', subtitle: 'आपकी गोपनीयता और डेटा सुरक्षा से जुड़ी जानकारी', sections: [
+    { id: 'data-deletion', title: 'अपना खाता और Facebook डेटा हटाएँ', text: 'MegaRadio मोबाइल ऐप में प्रोफ़ाइल → खाता हटाएँ खोलें और पुष्टि करें। अगर आप अपना खाता नहीं खोल पा रहे हैं, तो पंजीकृत ईमेल पते से privacy@themegaradio.com पर अपना खाता और Facebook साइन-इन डेटा हटाने का अनुरोध भेजें। पासवर्ड या साइन-इन कोड न भेजें।' },
     { title: 'परिचय', text: 'Mega Radio (“हम” या “हमारा”) आपकी गोपनीयता का सम्मान करता है और आपके व्यक्तिगत डेटा की सुरक्षा के लिए प्रतिबद्ध है। यह नीति बताती है कि हमारी रेडियो स्ट्रीमिंग सेवा का उपयोग करते समय हम आपकी जानकारी कैसे एकत्र करते हैं, इस्तेमाल करते हैं और सुरक्षित रखते हैं।' },
     { title: 'हम कौन-सी जानकारी एकत्र करते हैं', groups: [
       { title: 'व्यक्तिगत जानकारी', text: 'खाता बनाते समय या हमसे संपर्क करते समय हम यह जानकारी एकत्र कर सकते हैं:', items: ['नाम और ईमेल पता', 'उपयोगकर्ता नाम और पासवर्ड', 'प्रोफ़ाइल की जानकारी और प्राथमिकताएँ', 'हमारी सहायता टीम से बातचीत का इतिहास'] },

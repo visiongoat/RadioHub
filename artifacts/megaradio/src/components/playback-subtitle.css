@@ -1,0 +1,4 @@
+.playback-subtitle { display:block; min-width:0; max-width:100%; height:1.25em; line-height:1.25; overflow:hidden; }
+.playback-subtitle-message { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; animation:playback-subtitle-appear 180ms ease-out; }
+@keyframes playback-subtitle-appear { from { opacity:.35; } to { opacity:1; } }
+@media(prefers-reduced-motion:reduce) { .playback-subtitle-message { animation:none; } }

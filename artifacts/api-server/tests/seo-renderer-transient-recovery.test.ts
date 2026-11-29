@@ -63,15 +63,13 @@ for (const language of ACTIVE_SITEMAP_LANGUAGES) {
         '/regions/europe/germany/berlin/stations', mapping, undefined, label);
       assert.deepEqual(cityItems, [
         { name: 'Home', path: `/${language}` },
-        { name: 'Radio by Country', path: root },
-        { name: getLocalizedRegionName('Europe', language), path: `${root}/europe` },
         { name: getLocalizedCountryName('Germany', language), path: `${root}/europe/germany` },
         { name: 'Berlin', path: `${root}/europe/germany/berlin/${stationSegment}` },
       ]);
       const countryItems = (renderer as any).computeBreadcrumbItems(language,
         '/regions/europe/germany/stations', mapping, undefined, label);
       assert.deepEqual(countryItems.map((item: any) => item.path), [
-        `/${language}`, root, `${root}/europe`, `${root}/europe/germany/${stationSegment}`,
+        `/${language}`, `${root}/europe/germany/${stationSegment}`,
       ]);
     }
   });

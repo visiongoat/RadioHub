@@ -1,14 +1,17 @@
-import { useState, useEffect, useRef, memo } from "react";
+import { useState, useEffect, useRef, memo, lazy, Suspense } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { authQueryOptions } from '@/lib/auth-query';
 import { useToast } from '@/hooks/use-toast';
 import { useTranslation } from '@/hooks/useTranslation';
 
+const AuthModal = lazy(() => import('@/components/auth/auth-modal'));
+
 interface VoteButtonProps {
   stationId: string;
   className?: string;
   size?: 'default' | 'mobile';
+  appearance?: 'default' | 'plain';
   label?: string;
 }
 
@@ -31,14 +34,15 @@ const ThumbsUpIcon = () => (
   </svg>
 );
 
-const VoteButton = memo(function VoteButton({ stationId, className = "", size = 'default', label = 'Vote for this station' }: VoteButtonProps) {
+const VoteButton = memo(function VoteButton({ stationId, className = "", size = 'default', appearance = 'default', label = 'Vote for this station' }: VoteButtonProps) {
   // Figma: mobile icon 18.74x18.74, default icon 24x24
   const iconSize = size === 'mobile' ? '18.74px' : '24px';
   const [isAnimating, setIsAnimating] = useState(false);
+  const [authOpen, setAuthOpen] = useState(false);
   const { t, language } = useTranslation();
   const { toast } = useToast();
   const client = useQueryClient();
-  const {data:auth} = useQuery(authQueryOptions);
+  const {data:auth, isLoading: authLoading} = useQuery(authQueryOptions);
   const owner = auth?.user?._id || null;
   const active = useRef({stationId,owner}); active.current={stationId,owner};
   const flight = useRef(false);
@@ -52,8 +56,8 @@ const VoteButton = memo(function VoteButton({ stationId, className = "", size = 
   const hasVoted=!!state?.hasVoted;
   useEffect(()=>{setIsAnimating(false);if(timer.current)clearTimeout(timer.current);return()=>{if(timer.current)clearTimeout(timer.current);};},[stationId,owner]);
   const voteMessages: Record<string,Record<string,string>> = {
-    tr:{vote_already_cast:'Bu radyoya zaten oy verdin.',vote_login_required:'Oy vermek için giriş yap.',vote_failed_message:'Oy gönderilemedi. Lütfen tekrar dene.'},
-    de:{vote_already_cast:'Du hast bereits für diesen Sender gestimmt.',vote_login_required:'Melde dich an, um abzustimmen.',vote_failed_message:'Stimme konnte nicht gesendet werden. Bitte versuche es erneut.'},
+    tr:{vote_already_cast:'Bu radyoya zaten oy verdin.',vote_failed_message:'Oy gönderilemedi. Lütfen tekrar dene.'},
+    de:{vote_already_cast:'Du hast bereits für diesen Sender gestimmt.',vote_failed_message:'Stimme konnte nicht gesendet werden. Bitte versuche es erneut.'},
   };
   const notice=(key:string,fallback:string)=>toast({description:t(key,voteMessages[language]?.[key] || fallback)});
 
@@ -82,17 +86,19 @@ const VoteButton = memo(function VoteButton({ stationId, className = "", size = 
   const handleVoteClick = (e: React.MouseEvent) => {
     e.stopPropagation();
     if(flight.current)return;
-    if(!owner){notice('vote_login_required','Sign in to vote for this station.');return;}
+    if(!owner){setAuthOpen(true);return;}
     if(hasVoted){notice('vote_already_cast','You have already voted for this station.');return;}
     flight.current=true;
     voteMutation.mutate({id:stationId,actor:owner});
   };
 
   return (
+    <>
     <button
+      type="button"
       onClick={handleVoteClick}
-      disabled={voteMutation.isPending}
-      className={`relative flex items-center justify-center rounded-full bg-black hover:opacity-80 transition-all ${className}`}
+      disabled={voteMutation.isPending || authLoading}
+      className={`relative flex items-center justify-center rounded-full ${appearance === 'plain' ? 'hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white' : 'bg-black hover:opacity-80'} transition-all ${className}`}
       title={label}
       aria-label={label}
       aria-pressed={hasVoted}
@@ -150,6 +156,12 @@ const VoteButton = memo(function VoteButton({ stationId, className = "", size = 
         }
       `}</style>
     </button>
+    {authOpen && !owner && (
+      <Suspense fallback={null}>
+        <AuthModal isOpen onClose={() => setAuthOpen(false)} />
+      </Suspense>
+    )}
+    </>
   );
 });
 

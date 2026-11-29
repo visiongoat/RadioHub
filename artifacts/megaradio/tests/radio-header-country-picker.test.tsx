@@ -136,6 +136,9 @@ function makeQueryClient() {
     { name: "Turkey", stationCount: 100 },
     { name: "Germany", stationCount: 80 },
     { name: "Austria", stationCount: 60 },
+    { name: "France", stationCount: 72 },
+    { name: "Spain", stationCount: 32 },
+    { name: "American Samoa", code: "AS", stationCount: 7 },
   ]);
   qc.setQueryData(["/api/user/notifications"], {
     notifications: [],
@@ -308,7 +311,8 @@ describe.each(VARIANTS)(
         const dropdown = getDropdown()!;
         const option = Array.from(dropdown.querySelectorAll('[role="option"]')).find(item => item.getAttribute('title') === displayName)!;
         expect(option).toHaveTextContent(displayName);
-        expect(within(option as HTMLElement).getByRole('img')).toHaveAttribute('alt', displayName);
+        expect(option.querySelector('img')).toHaveAttribute('src', 'https://flagcdn.com/at.svg');
+        expect(option).toHaveTextContent('60');
         for (const query of [displayName, 'Austria', 'AT', language === 'de' ? 'Osterreich' : 'avusturya']) {
           fireEvent.change(search, { target: { value: query } });
           const choices = within(dropdown).getAllByRole('option');

@@ -25,7 +25,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { apiRequest, getQueryFn } from '@/lib/queryClient';
 import { communityDisplayName, communityFavoriteCount, communityLabels, type CommunityProfile } from '@/lib/community-profile';
 import { PublicProfileAvatar } from '@/components/ui/public-profile-avatar';
-import { MapPin, ChevronLeft, ChevronRight, ThumbsUp, Heart } from "lucide-react";
+import { MapPin, ThumbsUp, Heart } from "lucide-react";
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { normalizePublicStationLogoUrl } from '@workspace/seo-shared/station-logo-url';
 import './home-search.css';
@@ -71,6 +71,7 @@ import RecentlyPlayedSection from "@/components/RecentlyPlayedSection";
 
 // 🚀 LAZY LOAD: PageSocialShare with react-icons/si (reduces initial payload by 1.877 KiB)
 const PageSocialShare = lazy(() => import("@/components/social/PageSocialShare").then(m => ({ default: m.PageSocialShare })));
+const AuthModal = lazy(() => import('@/components/auth/auth-modal'));
 import { SeoHead } from "@/components/SeoHead";
 import { logger } from '@/lib/logger';
 import { getLocalizedCountryDisplayName } from '@/utils/localized-country';
@@ -83,7 +84,8 @@ function PublicUsersSection({ inViewFromParent }: { inViewFromParent: boolean })
   const { t, language, localeTranslations } = useTranslation();
   const labels = communityLabels(language, localeTranslations);
   const { getLocalizedUrl } = useSeoRouting();
-  const { user: currentUser } = useAuth();
+  const { user: currentUser, isLoading: authLoading } = useAuth();
+  const [authOpen, setAuthOpen] = useState(false);
   const queryClient = useQueryClient();
   const [followingUsers, setFollowingUsers] = useState<Set<string>>(new Set());
   const [animatingUsers, setAnimatingUsers] = useState<Map<string, 'following' | 'unfollowing'>>(new Map());
@@ -130,11 +132,10 @@ function PublicUsersSection({ inViewFromParent }: { inViewFromParent: boolean })
   const handleFollowToggle = async (e: React.MouseEvent, userId: string) => {
     e.preventDefault();
     e.stopPropagation();
-    if (animatingUsers.has(userId) || userId === currentUser?._id || isFollowingLoading) return;
+    if (animatingUsers.has(userId) || userId === currentUser?._id || isFollowingLoading || authLoading) return;
     
     if (!currentUser) {
-      // Redirect to login if not authenticated
-      window.location.href = getLocalizedUrl('/auth/login');
+      setAuthOpen(true);
       return;
     }
     
@@ -233,21 +234,23 @@ function PublicUsersSection({ inViewFromParent }: { inViewFromParent: boolean })
       {/* Users 3x3 Grid Layout - Optimized mobile height */}
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-x-[21px] gap-y-3 md:gap-y-[20px]">
         {publicProfiles.slice(0, 6).map((user) => (
-          <Link 
+          <div
             key={`public-user-${user._id}`}
-            href={getLocalizedUrl(`/users/${user.slug || user._id}`)}
             className="flex min-h-20 items-center rounded-[10px] bg-[#2F2F2F] px-3 py-3 transition-colors hover:bg-[#3A3A3A] md:px-4 lg:min-h-[130px] lg:px-[23px]"
           >
+            <Link href={getLocalizedUrl(`/users/${user.slug || user._id}`)} className="flex min-w-0 flex-1 items-center">
             <PublicProfileAvatar profile={user} name={communityDisplayName(user, t('user_anonymous', 'Anonymous'))}
               className="size-12 shrink-0 rounded-full shadow-inner md:size-14 lg:size-16" />
             <div className="min-w-0 flex-1 ps-3 md:ps-4 lg:ps-[22px]">
               <h3 className="text-base md:text-lg font-medium text-white truncate">{communityDisplayName(user, t('user_anonymous', 'Anonymous'))}</h3>
               <p className="text-xs md:text-sm font-medium text-gray-400 truncate">{communityFavoriteCount(user).toLocaleString(language)} {labels.radios}</p>
             </div>
+            </Link>
             {/* Follow Button - Apple-style Animation */}
             {user._id !== currentUser?._id && <button
+              type="button"
               onClick={(e) => handleFollowToggle(e, user._id)}
-              disabled={animatingUsers.has(user._id) || isFollowingLoading}
+              disabled={animatingUsers.has(user._id) || isFollowingLoading || authLoading}
               className={`follow-btn ml-2 px-3 py-1.5 md:px-4 md:py-2 rounded-full text-xs md:text-sm font-medium flex-shrink-0 bg-[#FF4199] text-white hover:bg-[#E0357F] ${
                 animatingUsers.get(user._id) === 'following' ? 'is-following' : ''
               } ${
@@ -266,9 +269,10 @@ function PublicUsersSection({ inViewFromParent }: { inViewFromParent: boolean })
                 strokeWidth={2}
               />
             </button>}
-          </Link>
+          </div>
         ))}
       </div>
+      {authOpen && <Suspense fallback={null}><AuthModal isOpen onClose={() => setAuthOpen(false)} /></Suspense>}
     </div>
   );
 }
@@ -1111,24 +1115,24 @@ export default function RadioFrontend({
               <div className="flex items-center justify-between pb-3 md:pb-[23px]">
                 <h2 className="section-header">{t('homepage_genres', 'Genres')}</h2>
                 {/* Hide "See all" and navigation arrows on mobile, show only on md+ */}
-                <div className="hidden md:flex items-center gap-3">
+                <div className="hidden md:flex items-center gap-7">
                   <Link className="see-all-link" href={getLocalizedUrl('/genres')}>
                     {t('homepage_see_all', 'See all')}
                   </Link>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-5">
                     <button 
-                      className="genres-swiper-prev w-10 h-10 flex items-center justify-center rounded-full bg-[#2A2A2A] hover:bg-[#3A3A3A] transition-colors"
+                      className="genres-swiper-prev w-10 h-10 flex items-center justify-center rounded-full bg-[#222] hover:bg-[#333] transition-colors"
                       aria-label="Previous genres"
                       data-testid="button-genres-prev"
                     >
-                      <ChevronLeft className="w-6 h-6 text-[#FF4199] stroke-[3]" />
+                      <img src="/icons/discover-carousel-arrow.svg" alt="" width="24" height="24" className="rtl:rotate-180" />
                     </button>
                     <button 
-                      className="genres-swiper-next w-10 h-10 flex items-center justify-center rounded-full bg-[#2A2A2A] hover:bg-[#3A3A3A] transition-colors"
+                      className="genres-swiper-next w-10 h-10 flex items-center justify-center rounded-full bg-[#222] hover:bg-[#333] transition-colors"
                       aria-label="Next genres"
                       data-testid="button-genres-next"
                     >
-                      <ChevronRight className="w-6 h-6 text-[#FF4199] stroke-[3]" />
+                      <img src="/icons/discover-carousel-arrow.svg" alt="" width="24" height="24" className="rotate-180 rtl:rotate-0" />
                     </button>
                   </div>
                 </div>

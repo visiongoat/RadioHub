@@ -2,12 +2,11 @@ import { lazy, Suspense, useEffect, useId, useRef, useState, useSyncExternalStor
 import { isGoogleMeasurementConfigured, isGoogleMeasurementLocked, publicMeasurementUrl, suspendGoogleMeasurement } from '@/lib/google-tag-manager';
 import { getWebAnalyticsConsent, setWebAnalyticsConsent, subscribeWebAnalyticsConsent } from '@/lib/web-analytics-consent';
 import { getWebAnalyticsCopy, WEB_ANALYTICS_COPY } from '@/lib/web-analytics-copy';
+import './privacy-appearance.css';
 
 const PrivacySettingsDialog = lazy(() => import('./PrivacySettingsDialog'));
 const getServerConsent = () => 'unknown' as const;
 const settingsClass = 'inline-flex min-w-0 items-center min-h-[44px] md:min-h-[30px] text-start bg-transparent border-0 p-0 m-0 cursor-pointer text-xs sm:text-sm text-gray-100 hover:text-[#FF4199] transition-colors [overflow-wrap:anywhere] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4199] rounded-sm';
-const choiceClass = 'inline-flex min-h-11 min-w-0 items-center justify-center rounded-md border border-white/30 bg-transparent px-4 py-2 text-sm font-medium text-white hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4199] [overflow-wrap:anywhere]';
-
 export const PRIVACY_SETTINGS_LABELS: Readonly<Record<string, string>> = Object.freeze(
   Object.fromEntries(Object.entries(WEB_ANALYTICS_COPY).map(([language, copy]) => [language, copy.privacySettings])),
 );
@@ -107,19 +106,24 @@ export function WebAnalyticsConsentNotice({ language }: { language: string }) {
       </div>
     </div> : null
   ) : <section aria-labelledby={titleId} lang={language} dir={copy.direction}
-    data-testid="web-analytics-notice" className="w-full border-b border-white/10 bg-black/40">
-    <div className="container mx-auto flex min-w-0 flex-col gap-3 py-4 text-start lg:flex-row lg:items-center lg:justify-between lg:gap-6">
-      <div className="min-w-0 text-sm leading-5 text-[#c5c5cb] [overflow-wrap:anywhere]">
-        <h2 id={titleId} className="text-sm font-medium text-white">{copy.noticeTitle}</h2>
-        <p className="mt-1">{copy.noticeDescription}</p>
-        {saveFailed && <p role="alert" className="mt-2 text-[#ff9fc8]">{copy.saveError}</p>}
-      </div>
-      <div className="flex min-w-0 flex-col items-stretch gap-2 lg:w-96 lg:shrink-0">
-        <div className="grid min-w-0 grid-cols-2 gap-2">
-          <button type="button" className={choiceClass} onClick={() => choose('granted')}>{copy.allow}</button>
-          <button type="button" className={choiceClass} onClick={() => choose('denied')}>{copy.continueWithout}</button>
+    data-testid="web-analytics-notice" className="w-full border-b border-white/10 bg-black py-4">
+    <div className="container">
+      <div className="privacy-consent-card">
+        <div className="privacy-consent-copy">
+          <span className="privacy-brand" aria-hidden="true"><img src="/icons/auth-web/compact/mark.svg" alt="" width="42" height="42" /></span>
+          <div className="min-w-0 text-start">
+            <h2 id={titleId} className="text-base font-bold text-white">{copy.noticeTitle}</h2>
+            <p className="mt-1 text-sm leading-5 text-[#c9c9ce]">{copy.noticeDescription}</p>
+            {saveFailed && <p role="alert" className="mt-2 text-sm text-[#ff9fc8]">{copy.saveError}</p>}
+          </div>
         </div>
-        {settings}
+        <div className="privacy-consent-actions">
+          <div className="privacy-consent-pair">
+            <button type="button" className="privacy-consent-choice" onClick={() => choose('denied')}>{copy.continueWithout}</button>
+            <button type="button" className="privacy-consent-choice" onClick={() => choose('granted')}>{copy.allow}</button>
+          </div>
+          {settings}
+        </div>
       </div>
     </div>
   </section>} />;

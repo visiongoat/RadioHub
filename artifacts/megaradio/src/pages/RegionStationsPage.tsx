@@ -118,7 +118,7 @@ function RegionStationList({ directory, requestedPage }: { directory: Directory;
   const displayCountry = countryName(firstPage?.countryName || fallbackCountry);
   const displayCity = firstPage?.cityName || (citySlug || '').replace(/-/g, ' ');
   const title = citySlug && citySlug.toLowerCase() !== 'all' ? displayCity : displayCountry;
-  const backHref = getLocalizedUrl(validScope ? `/regions/${regionSlug}/${countrySlug}` : '/regions');
+  const backHref = getLocalizedUrl(validScope ? `/regions/${regionSlug}/${countrySlug}` : '/');
   const description = [citySlug && citySlug.toLowerCase() !== 'all' ? displayCountry : '', regionName(regionSlug || ''), copy.stations].filter(Boolean).join(' · ');
 
   const loadMore = () => {

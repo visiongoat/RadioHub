@@ -10,7 +10,7 @@ export function renderLegalPageHtml(kind: LegalPageKind, language: string): stri
   const copy = getLegalContent(locale);
   const page = copy[kind];
   const items = (values: readonly string[]) => values.map(item => `<li>${escapeHtml(item)}</li>`).join('');
-  const sections = page.sections.map(section => `<section class="mb-8">
+  const sections = page.sections.map(section => `<section${section.id ? ` id="${escapeHtml(section.id)}"` : ""} class="mb-8${section.id ? " scroll-mt-24" : ""}">
     <h2 class="text-2xl font-semibold mb-4 text-[#FF4199]">${escapeHtml(section.title)}</h2>
     ${section.text ? `<p class="mb-4">${escapeHtml(section.text)}</p>` : ''}
     ${(section.groups || []).map(group => `<h3 class="text-xl font-semibold mb-3">${escapeHtml(group.title)}</h3><p class="mb-4">${escapeHtml(group.text)}</p><ul class="list-disc list-inside mb-4 space-y-2">${items(group.items)}</ul>`).join('')}

@@ -1,5 +1,4 @@
 import { useEffect, useId, useState, useSyncExternalStore } from 'react';
-import { X } from 'lucide-react';
 import { Content as DialogContent } from '@radix-ui/react-dialog';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogDescription, DialogOverlay, DialogPortal, DialogTitle } from '@/components/ui/dialog';
@@ -39,15 +38,18 @@ export default function PrivacySettingsDialog({ language, onOpenChange, onCloseA
     <DialogPortal>
     <DialogOverlay />
     <DialogContent lang={language} dir={copy.direction}
-      className="fixed left-1/2 top-1/2 z-50 grid w-[calc(100%_-_2rem)] max-w-lg max-h-[calc(100dvh_-_2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 overflow-y-auto rounded-lg border border-white/15 bg-[#151515] p-5 text-start text-white shadow-lg sm:p-6"
+      className="fixed left-1/2 top-1/2 z-50 grid w-[calc(100%_-_2rem)] max-w-lg max-h-[calc(100dvh_-_2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 overflow-y-auto rounded-[12px] border border-[#414141] bg-[#1b1b1e] p-5 text-start text-white shadow-lg sm:p-6"
       onCloseAutoFocus={event => { event.preventDefault(); onCloseAutoFocus(); }}>
       {/* Use the existing Radix primitives with a localized close action. */}
       <div className="flex min-w-0 items-start justify-between gap-3">
-        <DialogTitle className="min-w-0 text-base leading-6 tracking-normal [overflow-wrap:anywhere]">{copy.privacySettings}</DialogTitle>
+        <div className="privacy-consent-copy items-center">
+          <span className="privacy-brand" aria-hidden="true"><img src="/icons/auth-web/compact/mark.svg" alt="" width="42" height="42" /></span>
+          <DialogTitle className="min-w-0 text-lg font-bold leading-6 tracking-normal">{copy.privacySettings}</DialogTitle>
+        </div>
         <DialogClose asChild>
           <Button type="button" variant="ghost" size="icon" aria-label={copy.close} title={copy.close}
             className="h-11 w-11 shrink-0 text-white hover:bg-white/10 hover:text-white">
-            <X aria-hidden="true" />
+            <img src="/icons/auth-web/compact/close.svg" alt="" width="32" height="32" />
           </Button>
         </DialogClose>
       </div>
@@ -67,7 +69,7 @@ export default function PrivacySettingsDialog({ language, onOpenChange, onCloseA
           onOpenChange(false);
         }} className="h-auto min-h-11 min-w-0 whitespace-normal px-0 text-start text-sm text-[#c5c5cb] hover:text-[#FF4199] [overflow-wrap:anywhere]">{copy.adsSettings}</Button>}
         <Button type="button" onClick={save}
-          className="h-auto min-h-11 min-w-0 whitespace-normal bg-[#FF4199] px-6 py-2 text-black hover:bg-[#ff70b2] sm:ms-auto [overflow-wrap:anywhere]">{copy.save}</Button>
+          className="privacy-consent-choice h-auto whitespace-normal sm:ms-auto">{copy.save}</Button>
       </div>
     </DialogContent>
     </DialogPortal>

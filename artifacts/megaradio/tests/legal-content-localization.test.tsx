@@ -22,11 +22,12 @@ describe('published legal text localization', () => {
       it(`${locale}/${kind} retains every original section, paragraph and list item`, () => {
         const page = LEGAL_CONTENT[locale][kind];
         const original = LEGAL_CONTENT.en[kind];
-        expect(page.sections).toHaveLength(kind === 'privacy' ? 10 : 13);
+        expect(page.sections).toHaveLength(kind === 'privacy' ? 11 : 13);
         expect(page.title.trim()).not.toBe('');
         expect(page.subtitle.trim()).not.toBe('');
         page.sections.forEach((section, index) => {
           const source = original.sections[index];
+          expect(section.id).toBe(source.id);
           expect(section.title.trim()).not.toBe('');
           expect(Boolean(section.text)).toBe(Boolean(source.text));
           expect(section.items?.length).toBe(source.items?.length);
@@ -67,6 +68,12 @@ describe('published legal text localization', () => {
           .map(node => node.textContent?.replace(/\s+/g, ' ').trim());
         expect(blocks(ssr)).toEqual(blocks(container));
         expect(ssr.querySelectorAll('h1')).toHaveLength(1);
+        if (kind === 'privacy') {
+          for (const root of [ssr, container]) {
+            expect(root.querySelectorAll('#data-deletion')).toHaveLength(1);
+            expect(root.querySelector('#data-deletion')?.textContent).toContain(LEGAL_CONTACT_EMAIL.privacy);
+          }
+        }
         expect(ssr.querySelector('main')?.getAttribute('lang')).toBe(locale);
       });
     }

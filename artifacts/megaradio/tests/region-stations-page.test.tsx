@@ -246,7 +246,7 @@ describe('region stations directory', () => {
   it('never requests undefined route parameters or leaves an invalid route spinning forever', () => {
     mount('/de/regionen');
     expect(screen.getByRole('alert')).toHaveTextContent('Could not load stations');
-    expect(screen.getByRole('link', { name: 'Back' })).toHaveAttribute('href', '/de/regionen');
+    expect(screen.getByRole('link', { name: 'Back' })).toHaveAttribute('href', '/de/');
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
