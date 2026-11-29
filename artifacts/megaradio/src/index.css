@@ -889,7 +889,7 @@ img[loading="lazy"] {
     }
 
     .hero-container picture img {
-      object-position: center bottom;
+      object-position: center center;
     }
 
     .home-hero-copy {
@@ -908,6 +908,27 @@ img[loading="lazy"] {
 
     .hero-container::after {
       height: 185px;
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .hero-container picture img {
+      /* Figma places a 2137px photo 368px left of the 1512px frame. */
+      left: min(0px, max(-24.34%, calc(50% - 1124px)));
+      width: max(100%, min(141.34%, 2137px));
+      max-width: none;
+    }
+
+    .hero-container::before {
+      content: '';
+      position: absolute;
+      top: 89px;
+      left: -12px;
+      width: 351px;
+      height: 323px;
+      background: url('/images/hero-dots.webp') center / contain no-repeat;
+      pointer-events: none;
+      z-index: 2;
     }
   }
 
@@ -1061,9 +1082,36 @@ img[loading="lazy"] {
   }
 }
 
-/* Discoverable Genre Slider Pagination - EXACT from original DiscoverableGenreSlider.vue */
+/* The illustrated cards share the same type scale at either heading level. */
+.discoverable-genre-card { container-type: inline-size; }
+
+.discoverable-genre-copy {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 26.1%;
+  inset-inline: 47.8% 2.7%;
+  display: grid;
+  gap: clamp(4px, 1.52cqw, 9px);
+  color: white;
+  overflow-wrap: anywhere;
+}
+
+.discoverable-genre-copy :is(h3, h4) {
+  font-size: clamp(22px, 7.285cqw, 43.2px);
+  font-weight: 700;
+  line-height: 1.16;
+}
+
+.discoverable-genre-copy p {
+  font-size: clamp(13px, 4.25cqw, 25.2px);
+  font-weight: 500;
+  line-height: 1.17;
+}
+
 .discoverable-genre-slider .swiper-pagination {
-  margin-top: 10px;
+  position: relative;
+  bottom: auto;
+  margin-top: 16px;
 }
 
 .discoverable-genre-slider .swiper-pagination-bullet {

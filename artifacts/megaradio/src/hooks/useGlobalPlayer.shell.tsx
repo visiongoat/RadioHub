@@ -11,7 +11,7 @@ export interface GlobalPlayerState {
   currentTime: number;
   duration: number;
   favorites: string[];
-  playStation: (station: Station, pageStations?: Station[]) => Promise<void>;
+  playStation: (station: Station, pageStations?: Station[], step?: { index?: number; genre?: string }) => Promise<void>;
   setPageStationQueue: (stations: Station[], currentStation: Station) => void;
   pause: () => void;
   resume: () => void;
@@ -21,8 +21,9 @@ export interface GlobalPlayerState {
   toggleMute: () => void;
   stop: () => void;
   stopStation: () => void;
-  nextStation: () => void;
-  previousStation: () => void;
+  nextStation: (station?: Station) => Promise<Station | undefined>;
+  previousStation: (station?: Station) => Promise<Station | undefined>;
+  canGoToPreviousStation?: (station?: Station) => boolean;
   toggleFavorite: (stationId: string) => void;
   refreshStream: () => Promise<void>;
   hasError: boolean;
@@ -56,8 +57,8 @@ export const shellDefaults: GlobalPlayerState = {
   toggleMute: noop,
   stop: noop,
   stopStation: noop,
-  nextStation: noop,
-  previousStation: noop,
+  nextStation: async () => undefined,
+  previousStation: async () => undefined,
   toggleFavorite: noop,
   refreshStream: asyncNoop,
   hasError: false,

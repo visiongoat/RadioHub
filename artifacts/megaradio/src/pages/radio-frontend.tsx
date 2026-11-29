@@ -63,7 +63,7 @@ import { InView } from "@/components/ui/in-view";
 import { useSeoRouting } from "@/hooks/useSeoRouting";
 import { decodeHtmlEntities } from "@/lib/utils";
 import { Swiper, SwiperSlide } from 'swiper/react';
-import { FreeMode, Navigation } from 'swiper/modules';
+import { FreeMode, Mousewheel, Navigation } from 'swiper/modules';
 // AddYourStationModal/RequestStationModal eager imports were dead code on
 // this page (state was declared but no JSX rendered them) — removed entirely.
 import ListStructuredData from "@/components/seo/ListStructuredData";
@@ -924,23 +924,6 @@ export default function RadioFrontend({
           {/* 🚀 LCP CRITICAL: Hero background image - visible in HTML with high priority for fastest LCP */}
           <HomeHeroPicture />
 
-          {/* 🚀 LCP OPTIMIZATION: Decorative gradients - lazy loaded (not critical for LCP) */}
-          <img 
-            src="/images/bg-gradient-red.svg" 
-            alt="" 
-            className="absolute right-0 top-0 h-full opacity-60 pointer-events-none z-0" 
-            aria-hidden="true"
-            loading="lazy"
-          />
-          <img 
-            src="/images/bg-gradient-blue.svg" 
-            alt="" 
-            className="absolute left-0 top-0 h-full opacity-40 pointer-events-none z-0" 
-            aria-hidden="true"
-            loading="lazy"
-          />
-          
-          
           <HomeHeroCopy language={language} />
 
           {/* Shared hero/header search, styled from Figma's open search component. */}
@@ -1147,7 +1130,8 @@ export default function RadioFrontend({
                   </div>
                 ) : (
                   <Swiper
-                    modules={[FreeMode, Navigation]}
+                    modules={[FreeMode, Mousewheel, Navigation]}
+                    mousewheel={{ forceToAxis: true, releaseOnEdges: true }}
                     freeMode={true}
                     loop={true}
                     spaceBetween={10}

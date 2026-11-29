@@ -88,6 +88,10 @@
     box-shadow: 0 4px 18px rgb(255 65 153 / 18%);
   }
 
+  .header-brand:not(.footer-brand) .header-brand__mark {
+    box-shadow: 3.571px 7.143px 14.286px rgb(206 65 255 / 61%);
+  }
+
   .header-brand__wordmark {
     display: inline-flex;
   }

@@ -1,4 +1,5 @@
 import { navigate, useBrowserLocation, type BrowserLocationHook } from 'wouter/use-browser-location';
+import { stationNavigationState } from './station-navigation';
 
 export const isPaymentLinkPath = (path: string) => /^\/pay\/?$/.test(path);
 const initialDocumentUrl = typeof window === 'undefined' ? '' : window.location.href;
@@ -21,14 +22,16 @@ export function paymentDocumentUrlChanged(): boolean {
 
 /** Never put a payment query into a document that already loaded measurement. */
 export const navigateWithPaymentBoundary: typeof navigate = (to, options) => {
-  const target = new URL(to, window.location.href);
+  const current = new URL(window.location.href);
+  const target = new URL(to, current);
   if (target.origin === window.location.origin && (isPaymentLinkPath(target.pathname) || isPaymentLinkPath(window.location.pathname))) {
     protectPaymentReferrer();
     if (options?.replace) window.location.replace(target.href);
     else window.location.assign(target.href);
     return;
   }
-  navigate(to, options);
+  const state = stationNavigationState(current, target, window.history.state, options?.state);
+  navigate<unknown>(to, state === options?.state ? options : { ...options, state });
 };
 
 export const usePaymentSafeLocation: BrowserLocationHook = options => {

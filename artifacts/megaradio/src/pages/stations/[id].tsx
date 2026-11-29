@@ -24,10 +24,12 @@ import { StationTrackLinks } from "@/components/stations/station-track-links";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { StationStreamAvailability } from '@/components/StationStreamAvailability';
 import { StationArticle } from '@/components/stations/station-article';
+import { StationAppDownloads } from '@/components/stations/station-app-downloads';
 import { StationEditorial } from '@/components/stations/station-editorial';
 import { StationPlaybackReportButton } from '@/components/stations/station-playback-report';
 import { RotateCcw, X } from 'lucide-react';
 import { getStationEditorial } from '@workspace/seo-shared/station-editorial';
+import { genreDisplayName } from '@workspace/seo-shared/genre-localization';
 import shareIcon from "@assets/sharebutton.png";
 import bgGradient from "@assets/bg-gradient.lossless.png";
 import nosignalIcon from "@assets/nosignal.png";
@@ -410,7 +412,9 @@ export default function StationDetails() {
   const pageStationMeta = currentStation?._id === station?._id ? stationMeta : null;
   const pageTrack = station ? playbackTrack(pageStationMeta,station.name) : undefined;
   const rawTags: unknown = station?.tags;
-  const stationTags = typeof rawTags === 'string' ? rawTags.split(',').map(tag => tag.trim()).filter(Boolean).slice(0, 3) : [];
+  const stationTags = typeof rawTags === 'string'
+    ? Array.from(new Set(rawTags.split(/[,;]/).map(tag => tag.trim().toLowerCase()).filter(Boolean))).slice(0, 3)
+    : [];
 
 
   const handleShare = () => {
@@ -664,7 +668,9 @@ export default function StationDetails() {
                   </div>
                   <div className="station-playing-controls">
                     <div className="station-playing-transport">
-                      <StationControlButtonGroup currentPageStation={station} labels={controlLabels} appearance="playing-section" hideVote size={isMobile ? 'mobile' : chatOpen ? 'compact' : 'default'} />
+                      <StationControlButtonGroup currentPageStation={station} labels={controlLabels} appearance="playing-section" hideVote
+                        onStationChange={next => setLocation(getLocalizedUrl(`/station/${next.slug || next._id}`))}
+                        size={isMobile ? 'mobile' : chatOpen ? 'compact' : 'default'} />
                       <PlaybackVolumeControl className="station-playing-volume hidden md:flex" />
                     </div>
                     <StationStreamAvailability station={station} language={language} />
@@ -733,30 +739,33 @@ export default function StationDetails() {
           </div>
 
           <section className="station-about" aria-labelledby="station-about-title">
-            <div className="container">
-              <h2 id="station-about-title" className="station-about__title">{t('station_about_station', 'About the station')}</h2>
-              <div className="station-about__copy">
-                {isStationInformationPage(station) && (
-                  <p className="station-intro mb-3">{getStationInformationCopy(language, station.name).intro}</p>
-                )}
-                <StationArticle
-                  text={stationEditorial?.summary ?? selectStationVisibleDescription(station, language, getStationCountryName(station, 'en'))}
-                  expanded={isAboutExpanded}
-                  onExpandedChange={setIsAboutExpanded}
-                  moreLabel={t('general_more', 'more')}
-                  lessLabel={t('faq_show_less', 'less')}
-                />
+            <div className="container station-about__layout">
+              <div>
+                <h2 id="station-about-title" className="station-about__title">{t('station_about_station', 'About the station')}</h2>
+                <div className="station-about__copy">
+                  {isStationInformationPage(station) && (
+                    <p className="station-intro mb-3">{getStationInformationCopy(language, station.name).intro}</p>
+                  )}
+                  <StationArticle
+                    text={stationEditorial?.summary ?? selectStationVisibleDescription(station, language, getStationCountryName(station, 'en'))}
+                    expanded={isAboutExpanded}
+                    onExpandedChange={setIsAboutExpanded}
+                    moreLabel={t('general_more', 'more')}
+                    lessLabel={t('faq_show_less', 'less')}
+                  />
+                </div>
+                <ul className="station-about__details">
+                  {stationFlag && <li>
+                    <img className="station-about__flag" src={stationFlag} alt={stationCountryName}
+                      width={20} height={20} loading="lazy" decoding="async" />
+                  </li>}
+                  {Number(station.bitrate) > 0 && <li className="station-about__tag">{station.bitrate} kbps</li>}
+                  {station.codec?.trim() && <li className="station-about__tag">{station.codec.trim().toUpperCase()}</li>}
+                  {stationFlag && <li className="station-about__tag">{station.countryCode?.trim().toUpperCase()}</li>}
+                  {stationTags.map(tag => <li key={tag} className="station-about__tag">{genreDisplayName({ name: tag, slug: tag }, language)}</li>)}
+                </ul>
               </div>
-              <ul className="station-about__details">
-                {stationFlag && <li>
-                  <img className="station-about__flag" src={stationFlag} alt={stationCountryName}
-                    width={20} height={20} loading="lazy" decoding="async" />
-                </li>}
-                {Number(station.bitrate) > 0 && <li className="station-about__tag">{station.bitrate} kbps</li>}
-                {station.codec?.trim() && <li className="station-about__tag">{station.codec}</li>}
-                {stationFlag && <li className="station-about__tag">{station.countryCode?.trim().toUpperCase()}</li>}
-                {stationTags.map((tag, index) => <li key={index} className="station-about__tag">{tag}</li>)}
-              </ul>
+              <StationAppDownloads />
             </div>
           </section>
 

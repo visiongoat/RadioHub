@@ -124,7 +124,7 @@ it('renders one hero H1, H2 catalog sections and H3 genre, station and community
   expect(rock).toHaveClass('home-genre-title');
   expect(rock.closest('.home-genre-tile')).toBeInTheDocument();
   expect(screen.getByRole('heading', { level: 3, name: 'Discovery Jazz' }))
-    .toHaveAttribute('class', 'font-bold text-white leading-tight drop-shadow-lg');
+    .toBe(container.querySelector('.discoverable-genre-copy h3'));
   expect(container.querySelector('h4, h5, h6')).toBeNull();
 
   const faq = screen.getByTestId('home-faq');
@@ -181,17 +181,13 @@ it('preserves shared station card H4 defaults and identical markup/classes when 
   expect(container.innerHTML.replaceAll('h3', 'h4')).toBe(original);
 });
 
-it('preserves discovery H4 defaults and typography at all breakpoints when home opts into H3', () => {
+it('uses the same discovery card layout when home opts into H3', () => {
   const location = memoryLocation({ path: '/en' });
   const tree = (headingLevel?: 3 | 4) => <Router hook={location.hook}><DiscoverableGenreSlider genres={[discoverGenre]} headingLevel={headingLevel} /></Router>;
   const { container, rerender } = render(tree());
-  expect(screen.getByRole('heading', { level: 4, name: discoverGenre.name })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { level: 4, name: discoverGenre.name }))
+    .toBe(container.querySelector('.discoverable-genre-card .discoverable-genre-copy h4'));
   const original = container.innerHTML;
-  const css = container.querySelector('style')!.textContent!;
-  expect(css.match(/\.discoverable-genre-slider :is\(h3, h4\)/g)).toHaveLength(3);
-  expect(css).toMatch(/:is\(h3, h4\)\s*\{[^}]*font-size: 30px;[^}]*line-height: 1;/);
-  expect(css).toMatch(/@media \(min-width: 640px\)\s*\{\s*\.discoverable-genre-slider :is\(h3, h4\)\s*\{\s*font-size: 24px;/);
-  expect(css).toMatch(/@media \(min-width: 1024px\)\s*\{\s*\.discoverable-genre-slider :is\(h3, h4\)\s*\{\s*font-size: clamp\(32px, 3vw, 44px\);/);
   rerender(tree(3));
   expect(screen.getByRole('heading', { level: 3, name: discoverGenre.name })).toBeInTheDocument();
   expect(container.innerHTML.replaceAll('<h3', '<h4').replaceAll('</h3', '</h4')).toBe(original);
