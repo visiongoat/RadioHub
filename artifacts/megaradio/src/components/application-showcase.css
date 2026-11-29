@@ -93,7 +93,7 @@
   padding-inline-end: 6cqw;
   gap: 9px;
 }
-.application-showcase__copy p { max-inline-size: 535px; }
+.application-showcase__copy p { max-inline-size: 535px; text-wrap: pretty; }
 .application-showcase__row--mobile .application-showcase__copy { padding-block-start: 14.29cqw; }
 .application-showcase__row--mobile .application-showcase__copy p { max-inline-size: 612px; }
 .application-showcase__row--tv .application-showcase__copy {

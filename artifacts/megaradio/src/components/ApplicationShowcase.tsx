@@ -53,8 +53,8 @@ function StoreOptions({ options, pending, allPending, testId }: {
   testId?: string;
 }) {
   return (
-    <div className="application-showcase__option-panel" data-testid={testId}>
-      <div className="application-showcase__badges">
+    <div className="application-showcase__option-panel">
+      <div className="application-showcase__badges" data-testid={testId}>
         {options.map(option => (
           <StoreBadge key={option.platform.id + (option.download ? '-installer' : '')}
             {...option} description={allPending ? undefined : option.description} />
