@@ -15,7 +15,6 @@ type Platform = {
   title: string;
   logo: string;
   listing?: string;
-  directory?: string;
 };
 
 function PlatformMark({ logo }: { logo: Platform['logo'] }) {
@@ -46,39 +45,32 @@ function StoreBadge({ platform, label = platform.title, description, href, downl
   );
 }
 
-function StoreOptions({ options, pending, allPending, testId }: {
+function StoreOptions({ options, testId }: {
   options: StoreOption[];
-  pending: string;
-  allPending: boolean;
   testId?: string;
 }) {
   return (
-    <div className="application-showcase__option-panel">
-      <div className="application-showcase__badges" data-testid={testId}>
-        {options.map(option => (
-          <StoreBadge key={option.platform.id + (option.download ? '-installer' : '')}
-            {...option} description={allPending ? undefined : option.description} />
-        ))}
-      </div>
-      {allPending && <div className="application-showcase__option-status">{pending}</div>}
+    <div className="application-showcase__badges application-showcase__platform-options" data-testid={testId}>
+      {options.map(option => (
+        <StoreBadge key={option.platform.id + (option.download ? '-installer' : '')} {...option} />
+      ))}
     </div>
   );
 }
 
-function StoreDirectory({ title, pending, platforms }: { title: string; pending: string; platforms: Platform[] }) {
+function StoreDirectory({ title, platforms }: { title: string; platforms: Platform[] }) {
   return (
     <section className="application-showcase__directory" aria-labelledby="applications-store-title">
       <h2 id="applications-store-title">{title}</h2>
       <div className="application-showcase__store-scroll" tabIndex={0} role="region" aria-labelledby="applications-store-title">
         <ul className="application-showcase__stores">
           {platforms.map(platform => {
-            const href = platform.listing || platform.directory;
             const mark = <><span className="application-showcase__store-mark"><PlatformMark logo={platform.logo} /></span><span>{platform.title}</span></>;
             return (
               <li key={platform.id} data-store-platform={platform.id} data-available={Boolean(platform.listing)}>
-                {href
-                  ? <a className="application-showcase__store-name" href={href} target="_blank" rel="noopener noreferrer" title={platform.listing ? undefined : pending}>{mark}</a>
-                  : <span className="application-showcase__store-name" title={pending}>{mark}<span className="sr-only"> · {pending}</span></span>}
+                {platform.listing
+                  ? <a className="application-showcase__store-name" href={platform.listing} target="_blank" rel="noopener noreferrer">{mark}</a>
+                  : <span className="application-showcase__store-name">{mark}</span>}
               </li>
             );
           })}
@@ -103,7 +95,6 @@ export function ApplicationShowcase() {
     retry: 1,
   });
 
-  const pending = t('applications_store_pending', tr ? 'Hazırlanıyor' : 'Coming soon');
   const openStore = t('applications_store_open', tr ? 'Mağazada aç' : 'View in store');
   const mobile: Platform[] = [
     { id: 'ios', title: 'iPhone & iPad', logo: 'apple', listing: applicationStoreUrl(manifest, 'ios') || appleListing + '?platform=iphone' },
@@ -112,27 +103,22 @@ export function ApplicationShowcase() {
   const watch: Platform = { id: 'watch', title: 'Apple Watch', logo: 'apple', listing: appleListing + '?platform=watch' };
   const androidTvListing = applicationStoreUrl(manifest, 'androidtv');
   const televisions: Platform[] = [
-    { id: 'samsung', title: 'Samsung TV', logo: 'samsung', directory: 'https://www.samsung.com/us/tvs/smart-tv/samsung-tv-apps/' },
-    { id: 'lg', title: 'LG TV', logo: 'lg', directory: 'https://www.lgappstv.com/' },
-    { id: 'androidtv', title: 'Android TV', logo: 'google-play', listing: androidTvListing?.includes('id=com.themegaradio.tv') ? undefined : androidTvListing, directory: 'https://play.google.com/store/apps?device=tv' },
+    { id: 'samsung', title: 'Samsung TV', logo: 'samsung' },
+    { id: 'lg', title: 'LG TV', logo: 'lg' },
+    { id: 'androidtv', title: 'Android TV', logo: 'google-play', listing: androidTvListing?.includes('id=com.themegaradio.tv') ? undefined : androidTvListing },
     { id: 'tvos', title: 'Apple TV', logo: 'apple', listing: applicationStoreUrl(manifest, 'tvos') },
   ];
   const desktops: Array<Platform & { id: 'macos' | 'windows' }> = [
     { id: 'macos', title: 'macOS', logo: 'apple', listing: applicationStoreUrl(manifest, 'macos') },
-    { id: 'windows', title: 'Windows', logo: 'windows', directory: 'https://apps.microsoft.com/' },
+    { id: 'windows', title: 'Windows', logo: 'windows', listing: applicationStoreUrl(manifest, 'windows') },
   ];
-  const fireTv: Platform = { id: 'firetv', title: 'Amazon Appstore', logo: 'amazon', directory: 'https://www.amazon.com/gp/browse.html?node=2350149011' };
+  const fireTv: Platform = { id: 'firetv', title: 'Amazon Appstore', logo: 'amazon' };
   const platforms = [...mobile, watch, ...televisions, fireTv, ...desktops];
-  const storeOption = (platform: Platform): StoreOption => ({
-    platform, href: platform.listing || platform.directory, description: platform.listing ? openStore : pending,
-  });
-  const installOptions = desktops.map(platform => {
-    const href = desktopInstallerUrl(manifest, platform.id);
-    return {
-      platform, href, download: true, label: t('applications_installer_download', tr ? 'Doğrudan indir' : 'Direct download'),
-      description: href ? undefined : pending,
-    };
-  });
+  const storeOption = (platform: Platform): StoreOption => ({ platform, href: platform.listing });
+  const downloadLabel = t('applications_installer_download', tr ? 'Doğrudan indir' : 'Direct download');
+  const installOptions = desktops.map(platform => ({
+    platform, href: desktopInstallerUrl(manifest, platform.id), download: true, label: downloadLabel,
+  }));
 
   return (
     <section id="applications" className="application-showcase" aria-labelledby="applications-showcase-title">
@@ -155,7 +141,9 @@ export function ApplicationShowcase() {
           <div className="application-showcase__copy">
             <h2>{copy.mobileTitle}</h2>
             <p>{copy.mobile}</p>
-            <div className="application-showcase__badges">{mobile.map(platform => <StoreBadge key={platform.id} {...storeOption(platform)} />)}</div>
+            <div className="application-showcase__badges">
+              {mobile.map(platform => <StoreBadge key={platform.id} {...storeOption(platform)} description={openStore} />)}
+            </div>
           </div>
         </div>
 
@@ -166,8 +154,7 @@ export function ApplicationShowcase() {
           <div className="application-showcase__copy">
             <h2>{copy.tvTitle}</h2>
             <p>{copy.tv}</p>
-            <StoreOptions options={televisions.map(storeOption)} pending={pending}
-              allPending={televisions.every(platform => !platform.listing)} testId="about-tv-platforms" />
+            <StoreOptions options={televisions.map(storeOption)} testId="about-tv-platforms" />
           </div>
         </div>
 
@@ -178,13 +165,12 @@ export function ApplicationShowcase() {
           <div className="application-showcase__copy">
             <h2>{copy.desktopTitle}</h2>
             <p>{copy.desktop}</p>
-            <StoreOptions options={[...desktops.map(storeOption), ...installOptions]} pending={pending}
-              allPending={desktops.every(platform => !platform.listing) && installOptions.every(option => !option.href)} />
+            <StoreOptions options={[...desktops.map(storeOption), ...installOptions]} />
           </div>
         </div>
       </div>
       <div className="container">
-        <StoreDirectory title={copy.storeTitle} pending={pending} platforms={platforms} />
+        <StoreDirectory title={copy.storeTitle} platforms={platforms} />
       </div>
     </section>
   );

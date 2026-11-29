@@ -43,6 +43,11 @@ describe('configured app downloads', () => {
     expect(applicationStoreUrl({ storeUrl: { ios: listing } }, 'ios')).toBe(listing);
     expect(applicationStoreUrl({ storeUrl: { ios: listing } }, 'macos')).toBeUndefined();
   });
+  it('only accepts a Windows product page on Microsoft Store', () => {
+    const listing = 'https://apps.microsoft.com/detail/9abcdefghijk';
+    expect(applicationStoreUrl({ storeUrl: { windows: listing } }, 'windows')).toBe(listing);
+    expect(applicationStoreUrl({ storeUrl: { windows: 'https://apps.microsoft.com/' } }, 'windows')).toBeUndefined();
+  });
   it('shows four TV platforms and only enables explicitly configured installers for the matching desktop OS', () => {
     const pkg = 'https://downloads.themegaradio.com/MegaRadio.dmg';
     const exe = 'https://downloads.themegaradio.com/MegaRadio.exe';
@@ -53,7 +58,9 @@ describe('configured app downloads', () => {
     const { container } = render(<ApplicationShowcase />);
     const tv = screen.getByTestId('about-tv-platforms');
     expect([...tv.children].map(badge => badge.getAttribute('data-store-platform'))).toEqual(['samsung', 'lg', 'androidtv', 'tvos']);
-    expect(container.querySelector('[data-store-platform="tvos"][href]')).toBeNull();
+    expect(tv.querySelector('a, .app-store-badge__arrow')).toBeNull();
+    expect(screen.queryByText('Coming soon', { exact: false })).toBeNull();
+    expect(container.querySelector('.application-showcase__stores [data-store-platform="samsung"] a')).toBeNull();
     expect(container.querySelector('a[data-installer="macos"]')).toHaveAttribute('href', pkg);
     expect(container.querySelector('a[data-installer="windows"]')).toHaveAttribute('href', exe);
     expect(container.querySelector('a[href*="com.themegaradio.tv"]')).toBeNull();

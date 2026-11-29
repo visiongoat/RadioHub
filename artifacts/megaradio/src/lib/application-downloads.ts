@@ -1,4 +1,4 @@
-export type StorePlatform = 'ios' | 'tvos' | 'macos' | 'android' | 'androidtv';
+export type StorePlatform = 'ios' | 'tvos' | 'macos' | 'android' | 'androidtv' | 'windows';
 
 /** Only the matching platform's configured app listing is a download target.
  * Missing Apple listings must not fall back to Android, a marketing home page,
@@ -11,6 +11,8 @@ export function applicationStoreUrl(manifest: unknown, platform: StorePlatform):
     if (url.protocol !== 'https:' || url.username || url.password || url.port) return undefined;
     if (platform === 'android' || platform === 'androidtv') {
       if (url.hostname !== 'play.google.com' || url.pathname !== '/store/apps/details' || !url.searchParams.get('id')) return undefined;
+    } else if (platform === 'windows') {
+      if (url.hostname !== 'apps.microsoft.com' || !/^\/detail\/[a-z0-9]+\/?$/i.test(url.pathname)) return undefined;
     } else if (!['apps.apple.com', 'itunes.apple.com'].includes(url.hostname) || !/\/id\d+(?:\/|$)/.test(url.pathname)) {
       return undefined;
     }

@@ -138,37 +138,24 @@ a.app-store-badge:focus-visible { outline: 2px solid #ff4199; outline-offset: 3p
 .app-store-badge__copy strong { font-size: 13px; line-height: 1.15; }
 .app-store-badge__copy small { font-size: 11px; line-height: 1.25; color: #bdbdc1; }
 .app-store-badge__arrow { color: #bdbdc1; margin-inline-start: auto; }
-.application-showcase__option-panel {
-  width: 100%;
-  max-inline-size: 344px;
-  margin-block-start: 12px;
-  border: 1px solid #383538;
-  border-radius: 11px;
-  background: linear-gradient(145deg, #1b181b, #141414 70%);
-  overflow: clip;
-}
-.application-showcase__option-panel .application-showcase__badges {
-  gap: 1px;
-  background: #343134;
-}
-.application-showcase__option-panel .app-store-badge {
-  min-block-size: 46px;
-  padding-inline: 10px;
+.application-showcase__platform-options { gap: 0 16px; }
+.application-showcase__platform-options .app-store-badge {
+  min-block-size: 44px;
   border: 0;
-  border-radius: 0;
-  background: #191819;
+  border-radius: 5px;
+  background: transparent;
+  padding-inline: 0 8px;
 }
-.application-showcase__option-panel a.app-store-badge:hover { background: #2c2028; }
-.application-showcase__option-panel a.app-store-badge:focus-visible { outline-offset: -2px; }
-.application-showcase__option-panel [data-installer] .app-store-badge__copy strong { font-weight: 500; }
-.application-showcase__option-status {
-  padding: 6px 10px;
-  border-block-start: 1px solid #343134;
-  color: #bdbdc1;
-  font-size: 11px;
-  line-height: 1.3;
-  text-align: center;
+.application-showcase__copy p + .application-showcase__platform-options { margin-block-start: 5px; }
+.application-showcase__platform-options .app-store-badge:nth-child(n + 3) {
+  border-block-start: 1px solid #2d2b2d;
+  border-start-start-radius: 0;
+  border-start-end-radius: 0;
 }
+.application-showcase__platform-options a.app-store-badge:hover { background: #21191e; color: #ff78b5; }
+.application-showcase__platform-options .app-store-badge:not([href]) { color: #d0cdd0; }
+.application-showcase__platform-options .app-store-badge:not([href]) .app-store-badge__icon { opacity: 0.72; }
+.application-showcase__platform-options [data-installer] .app-store-badge__copy strong { font-weight: 500; }
 .application-showcase__directory {
   padding-block-start: clamp(25px, 3.4vw, 50px);
   border-top: 1px solid #2b2b2b;
