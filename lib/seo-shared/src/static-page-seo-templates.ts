@@ -928,3 +928,26 @@ export function buildStaticPageSeo(
 
   return { title, description };
 }
+
+export function getApplicationShowcaseCopy(language: string, t: (key: string, fallback: string) => string) {
+  const tr = language === 'tr';
+  return {
+    title: t('applications_page_title', tr ? 'Uygulamalar' : 'Applications'),
+    intro: t('applications_showcase_intro', tr
+      ? 'Sevdiğin radyoları telefonunda, saatinde, televizyonunda ve bilgisayarında dinle.'
+      : 'Listen to your favorite stations on your phone, watch, TV and computer.'),
+    mobileTitle: t('applications_phone_watch', tr ? 'Telefon ve saat' : 'Mobile and watch'),
+    mobile: t('applications_showcase_mobile', tr
+      ? 'iOS ve Android’de canlı radyoları keşfet. Apple Watch ile bileğinden dinle.'
+      : 'Discover live radio on iOS and Android and listen from your wrist with Apple Watch.'),
+    tvTitle: t('applications_tv_title', tr ? 'TV uygulaması' : 'TV app'),
+    tv: t('applications_showcase_tv', tr
+      ? 'Favori istasyonlarını büyük ekranda aç ve evde canlı radyo dinle.'
+      : 'Bring your favorite stations to the big screen and listen to live radio at home.'),
+    desktopTitle: t('applications_desktop_title', tr ? 'Masaüstü' : 'Desktop'),
+    desktop: t('applications_showcase_desktop', tr
+      ? 'macOS ve Windows seçeneklerini keşfet. Favorilerine aynı MegaRadio hesabıyla eriş.'
+      : 'Explore options for macOS and Windows. Access your favorites with the same MegaRadio account.'),
+    storeTitle: t('applications_all_platforms', tr ? 'Tüm platformlar' : 'All platforms'),
+  };
+}

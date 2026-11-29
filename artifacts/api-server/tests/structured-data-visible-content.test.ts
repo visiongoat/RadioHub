@@ -140,8 +140,7 @@ test('station schemas never infer frequency or physical address/geo from catalog
       assert.ok(schema.category.includes(Array.isArray(tags) ? tags[0] : tags.split(',')[0]), 'tags remain category data');
     }
     assert.equal(rated, undefined, 'no verified physical business exists for a LocalBusiness companion');
-    assert.equal(service.aggregateRating.ratingValue, 4.3);
-    assert.equal(service.aggregateRating.ratingCount, 12);
+    assert.equal(service.aggregateRating, undefined);
     assert.equal(service.broadcaster.url, station.homepage);
     assert.equal(service.description, station.description);
   }
@@ -357,11 +356,9 @@ test('missing broadcast language is never inferred from the page locale or stati
   }
 });
 
-test('all14 station locales share honest rating aggregates, visible localized labels, and normalized geography', async () => {
+test('all14 station locales omit retired rating markup while preserving normalized geography', async () => {
   const { SITEMAP_PRIORITY_LANGUAGES } = await import('@workspace/seo-shared/seo-config');
-  const { getStationPageCopy } = await import('@workspace/seo-shared/station-page-copy');
   const renderer = new SeoRenderer();
-  const labels = new Set<string>();
   for (const language of SITEMAP_PRIORITY_LANGUAGES.universal14) {
     const station = { _id: 'real-rating-fixture', name: 'Independent Radio', slug: 'independent-radio',
       country: 'Germany', countryCode: 'de', votes: 999999, totalRatings: 3, averageRating: 4.3,
@@ -373,23 +370,15 @@ test('all14 station locales share honest rating aggregates, visible localized la
     const body = (value: any, translations: Record<string, string> = {}) => renderer.generateHtmlBody({
       pageType: 'station', language, translations, stationData: value, seoTags: tags,
       urlTranslations: new Map(), cleanPath: '/station/independent-radio', additionalData: {} });
-    const expected = { '@type': 'AggregateRating', ratingValue: 4.3, ratingCount: 3, bestRating: 5, worstRating: 1 };
     const schemas = schema(station);
-    assert.deepEqual(schemas.find(item => item['@type'] === 'RadioBroadcastService').aggregateRating, expected);
+    assert.equal(schemas.find(item => item['@type'] === 'RadioBroadcastService').aggregateRating, undefined);
     const radio = schemas.find(item => item['@type'] === 'RadioStation');
     assert.equal(radio, undefined, 'catalog country does not verify a physical broadcaster business');
-    const label = getStationPageCopy(language).listenerRating;
-    labels.add(label);
-    for (const override of [undefined, '', '  ', 'listener_rating', 'Listener rating']) {
-      const html = body(station, override === undefined ? {} : { listener_rating: override });
-      assert.ok(html.includes(`<p class="station-rating"><strong>${escapeHtml(label)}:</strong> ★ 4.3 / 5 · 3</p>`), language);
-    }
-    const custom = `${label} & "${station.name}"`;
-    assert.ok(body(station, { listener_rating: custom }).includes(`<strong>${escapeHtml(custom)}:</strong> ★ 4.3 / 5 · 3`));
+    assert.doesNotMatch(body(station), /class="station-rating"/, language);
     for (const country of ['Unknown', 'N/A', '', undefined]) {
       const withoutGeography = schema({ ...station, country, countryCode: undefined });
       assert.equal(withoutGeography.some(item => item['@type'] === 'RadioStation'), false, `${language}: no inferred physical business`);
-      assert.deepEqual(withoutGeography.find(item => item['@type'] === 'RadioBroadcastService').aggregateRating, expected);
+      assert.equal(withoutGeography.find(item => item['@type'] === 'RadioBroadcastService').aggregateRating, undefined);
     }
     const codeOnly = schema({ ...station, country: undefined, countryCode: 'TR' });
     assert.equal(codeOnly.some(item => item['@type'] === 'RadioStation'), false);
@@ -400,7 +389,6 @@ test('all14 station locales share honest rating aggregates, visible localized la
       assert.doesNotMatch(body(unrated), /class="station-rating"/, `${language}: same visible/schema gate`);
     }
   }
-  assert.equal(labels.size, 14, 'every supported locale has its own rating fallback');
 });
 
 test('shared schema builder replaces station entities with the current listing and retains noindex gates', () => {
@@ -712,6 +700,11 @@ for (const c of BREADCRUMB_CASES) {
     });
 
     const breadcrumbs = extractSchemasOfType(head, 'BreadcrumbList');
+    if (c.pageType === 'about') {
+      assert.equal(breadcrumbs.length, 0);
+      assert.doesNotMatch(body, /<nav[^>]*(?:class|aria-label)="breadcrumb"/i);
+      return;
+    }
     assert.equal(
       breadcrumbs.length,
       1,

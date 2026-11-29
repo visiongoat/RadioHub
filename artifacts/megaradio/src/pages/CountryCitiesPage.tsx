@@ -72,7 +72,7 @@ export default function CountryCitiesPage() {
     <DirectoryPage
       title={title}
       description={data ? formatCount(cities.length, 'cities') : copy.cities}
-      backHref={getLocalizedUrl(regionSlug ? `/regions/${regionSlug}` : '/regions')}
+      backHref={getLocalizedUrl('/')}
       backLabel={copy.back}
       summary={data && hasCountry ? (
         <Link

@@ -22,7 +22,7 @@ export function LegalPage({ kind }: { kind: LegalPageKind }) {
         <div className="max-w-4xl mx-auto">
           <div className="prose prose-invert max-w-none">
             {page.sections.map((section, index) => (
-              <section className="mb-8" key={index}>
+              <section id={section.id} className={section.id ? "mb-8 scroll-mt-24" : "mb-8"} key={index}>
                 <h2 className="text-2xl font-semibold mb-4 text-[#FF4199]">{section.title}</h2>
                 {section.text && <p className="mb-4">{section.text}</p>}
                 {section.groups?.map((group, groupIndex) => (

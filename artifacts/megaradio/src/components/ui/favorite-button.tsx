@@ -246,7 +246,6 @@ const FavoriteButton = memo(function FavoriteButton({ stationId, className = "",
           setShowAuthModal(false);
           setPendingFavorite(null); // Clear pending if user cancels
         }}
-        defaultTab="login"
         onSuccess={() => {
           // Don't close modal here - the auth modal will handle it
           // The useEffect will trigger the favorite addition after login

@@ -2257,7 +2257,7 @@ export class SeoRenderer {
     stationData: any,
     getLocalizedText: (key: string, fallback: string) => string,
   ): Array<{ name: string; path: string }> {
-    if (!cleanPath || cleanPath === '/' || cleanPath === '') return [];
+    if (!cleanPath || cleanPath === '/' || cleanPath === '/about') return [];
     const regionItems = buildRegionBreadcrumbItems({
       language, cleanPath, getLocalizedText, urlTranslations,
     });
@@ -2691,7 +2691,6 @@ export class SeoRenderer {
                 <li><a href="/${language}/${urlTranslations?.get(`${language}:contact`) || 'contact'}">${this.escapeHtml(getLocalizedText('nav_contact', 'Contact'))}</a></li>
                 <li><a href="/${language}/${urlTranslations?.get(`${language}:privacy-policy`) || 'privacy-policy'}">${this.escapeHtml(getLocalizedText('nav_privacy', 'Privacy Policy'))}</a></li>
                 <li><a href="/${language}/${urlTranslations?.get(`${language}:terms-and-conditions`) || 'terms-and-conditions'}">${this.escapeHtml(getLocalizedText('nav_terms', 'Terms of Service'))}</a></li>
-                <li><a href="/${language}/${urlTranslations?.get(`${language}:applications`) || 'applications'}">${this.escapeHtml(getLocalizedText('nav_apps', 'Mobile Apps'))}</a></li>
               </ul>
             </nav>
           </main>
@@ -2784,22 +2783,6 @@ export class SeoRenderer {
                 <!-- Station Details -->
                 <section class="station-details">
                   <h2>${this.escapeHtml(getStationPageCopy(language, translations).information)}</h2>
-                  ${(() => {
-                    // Visible listener rating (radio.at parity). Google's review
-                    // snippet policy requires the aggregate rating to be VISIBLE
-                    // on the page, not just in JSON-LD — this line is the visible
-                    // counterpart of the AggregateRating emitted in the head.
-                    // Same gate as the schema: >=3 REAL ratings collected through
-                    // our own /api/stations/:id/rate widget (never derived from
-                    // Radio-Browser `votes`, which are one-way likes, not stars).
-                    const rc = Number((stationData as any).totalRatings || 0);
-                    const ra = Number((stationData as any).averageRating || 0);
-                    if (rc < 3 || !(ra >= 1 && ra <= 5)) return '';
-                    const rounded = (Math.round(ra * 10) / 10).toFixed(1);
-                    const label = this.escapeHtml(getStationPageCopy(language, translations).listenerRating);
-                    return `
-                  <p class="station-rating"><strong>${label}:</strong> ★ ${rounded} / 5 · ${rc}</p>`;
-                  })()}
                   ${getStationCountryName(stationData, language) ? `
                   <p><strong>${this.escapeHtml(getLocalizedText('country', 'Country'))}:</strong> ${this.escapeHtml(getStationCountryName(stationData, language))}</p>
                   ` : ''}
@@ -3758,23 +3741,6 @@ export class SeoRenderer {
       // Bitrate/codec remain in the visible station details. additionalProperty
       // is not defined on Service; do not invent an identifier or product for it.
 
-      // Real listener ratings remain on the broadcast service. A catalogue
-      // country does not verify a physical LocalBusiness or its address.
-      // Denormalized onto the Station doc by POST /api/stations/:id/rate
-      // (translation-admin-routes.ts → calculateStationRatingStats).
-      const realRatingCount = Number((stationData as any).totalRatings || 0);
-      const realRatingAvg = Number((stationData as any).averageRating || 0);
-      const aggregateRatingSchema =
-        realRatingCount >= 3 && realRatingAvg >= 1 && realRatingAvg <= 5
-          ? {
-              "@type": "AggregateRating",
-              "ratingValue": Math.round(realRatingAvg * 10) / 10,
-              "ratingCount": realRatingCount,
-              "bestRating": 5,
-              "worstRating": 1,
-            }
-          : null;
-
       const broadcastLanguages = getStationBroadcastLanguages(stationData);
       radioStationSchema = {
         "@context": "https://schema.org",
@@ -3807,8 +3773,6 @@ export class SeoRenderer {
         // BroadcastService describes the actual stream. The translated page's
         // language belongs on WebPage below; unknown broadcast language is omitted.
         ...(broadcastLanguages && { "inLanguage": broadcastLanguages }),
-        // Preserve genuine ratings without asserting rich-result eligibility.
-        ...(aggregateRatingSchema && { "aggregateRating": aggregateRatingSchema }),
       };
 
       if (isStationInformationPage(stationData)) delete radioStationSchema.potentialAction;

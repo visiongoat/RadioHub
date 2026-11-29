@@ -39,3 +39,17 @@ export function applicationDownloadCopy(language: string) {
   const [appStore, playStore, unavailable] = COPY[language] || COPY.en;
   return { appStore, playStore, unavailable };
 }
+
+export function desktopInstallerUrl(manifest: unknown, platform: 'macos' | 'windows'): string | undefined {
+  const value = (manifest as { storeUrl?: Record<string, unknown> } | null)?.storeUrl?.[`${platform}Installer`];
+  if (typeof value !== 'string') return undefined;
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'https:' || url.username || url.password || url.port) return undefined;
+    const extension = platform === 'macos' ? /\.(dmg|pkg)$/i : /\.(exe|msi|msix|msixbundle)$/i;
+    if (!extension.test(url.pathname)) return undefined;
+    if (['themegaradio.com', 'www.themegaradio.com', 'cdn.themegaradio.com', 'downloads.themegaradio.com'].includes(url.hostname)) return url.href;
+    if (url.hostname === 'github.com' && /^\/visiongoat\/(?:megaradioIOSAndroidReact|MegaRadio-Desktop)\/releases\/download\//i.test(url.pathname)) return url.href;
+  } catch { /* No direct link until an installer has been configured. */ }
+  return undefined;
+}

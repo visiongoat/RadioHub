@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { ACTIVE_SITEMAP_LANGUAGES } from '@workspace/seo-shared/seo-config';
 import { URL_TRANSLATIONS } from '@workspace/seo-shared/url-translations';
-import { getLocalizedCountryName, getLocalizedRegionName } from '@workspace/seo-shared/country-name-translations';
+import { getLocalizedCountryName } from '@workspace/seo-shared/country-name-translations';
 
 const state = vi.hoisted(() => ({ location: '/en/regions', translations: {} as Record<string, string> }));
 vi.mock('wouter', () => ({
@@ -22,12 +22,11 @@ it.each(ACTIVE_SITEMAP_LANGUAGES)('%s region station breadcrumbs retain the loca
   const routes = URL_TRANSLATIONS[language] || {};
   const root = `/${language}/${routes.regions || 'regions'}`;
   const stations = routes.stations || 'stations';
-  const region = getLocalizedRegionName('Europe', language);
   const country = getLocalizedCountryName('Germany', language);
   for (const [suffix, names, paths] of [
-    [`/europe/germany/${stations}`, ['Home', 'Radio by Country', region, country], [`/${language}`, root, `${root}/europe`, `${root}/europe/germany/${stations}`]],
-    [`/europe/germany/berlin/${stations}`, ['Home', 'Radio by Country', region, country, 'Berlin'], [`/${language}`, root, `${root}/europe`, `${root}/europe/germany`, `${root}/europe/germany/berlin/${stations}`]],
-    [`/europe/germany/all/${stations}`, ['Home', 'Radio by Country', region, country, 'All'], [`/${language}`, root, `${root}/europe`, `${root}/europe/germany`, `${root}/europe/germany/all/${stations}`]],
+    [`/europe/germany/${stations}`, ['Home', country], [`/${language}`, `${root}/europe/germany/${stations}`]],
+    [`/europe/germany/berlin/${stations}`, ['Home', country, 'Berlin'], [`/${language}`, `${root}/europe/germany`, `${root}/europe/germany/berlin/${stations}`]],
+    [`/europe/germany/all/${stations}`, ['Home', country, 'All'], [`/${language}`, `${root}/europe/germany`, `${root}/europe/germany/all/${stations}`]],
   ] as const) {
     state.location = `${root}${suffix}`;
     const view = render(<RouteBreadcrumbs />);
@@ -40,10 +39,10 @@ it.each(ACTIVE_SITEMAP_LANGUAGES)('%s region station breadcrumbs retain the loca
   }
 });
 
-it.each([['de', 'Europa', 'Deutschland'], ['tr', 'Avrupa', 'Almanya'], ['he', 'אירופה', 'גרמניה']])('%s localizes continent and country labels without changing their slugs', (language, region, country) => {
+it.each([['de', 'Europa', 'Deutschland'], ['tr', 'Avrupa', 'Almanya'], ['he', 'אירופה', 'גרמניה']])('%s omits the retired continent and localizes the country label without changing their slugs', (language, region, country) => {
   state.location = `/${language}/regions/europe/germany/berlin/stations`;
   render(<RouteBreadcrumbs />);
-  expect(screen.getByRole('link', { name: region })).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: region })).not.toBeInTheDocument();
   expect(screen.getByRole('link', { name: country })).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Berlin' })).toBeInTheDocument();
 });
@@ -52,7 +51,7 @@ it('keeps current-locale custom names ahead of the standard localized names', ()
   state.location = '/de/regions/europe/germany/stations';
   state.translations = { nav_europe: 'Europa entdecken', nav_germany: 'Deutsche Radios' };
   render(<RouteBreadcrumbs />);
-  expect(screen.getByRole('link', { name: 'Europa entdecken' })).toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Europa entdecken' })).not.toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Deutsche Radios' })).toBeInTheDocument();
 });
 
@@ -60,6 +59,6 @@ it.each(['/regions', '/regions/europe', '/regions/europe/germany'])('keeps the e
   state.location = `/en${path}`;
   render(<RouteBreadcrumbs />);
   const segments = path.split('/').filter(Boolean);
-  const expectedPaths = ['/en', ...segments.map((_, index) => `/en/${segments.slice(0, index + 1).join('/')}`)];
+  const expectedPaths = ['/en', ...(segments.length === 3 ? [`/en${path}`] : segments.map((_, index) => `/en/${segments.slice(0, index + 1).join('/')}`))];
   expect(screen.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(expectedPaths);
 });

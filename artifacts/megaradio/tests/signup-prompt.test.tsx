@@ -77,12 +77,12 @@ const eligibleAt = () => Number(localStorage.getItem(policy.SIGNUP_PROMPT_STORAG
 
 it('honors desktop Later across station changes, playback toggles, mobile/detail navigation and remounts', () => {
   const view = render(<GlobalPlayer />);
-  advance(policy.SIGNUP_BANNER_DELAY_MS - 1);
+  advance(policy.SIGNUP_MODAL_DELAY_MS - 1);
   expectNoPrompt();
   advance(1);
-  expect(screen.getByTestId('player-signup-banner')).toBeInTheDocument();
-  expect(screen.queryByTestId('ask-to-signup-modal')).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Later' }));
+  expect(screen.getByTestId('ask-to-signup-modal')).toBeInTheDocument();
+  expect(screen.queryByTestId('player-signup-banner')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Remind me later' }));
   expect(eligibleAt()).toBe(Date.now() + policy.SIGNUP_PROMPT_SNOOZE_MS);
   state.player.currentStation = { _id: 'two', name: 'Radio Two' };
   view.rerender(<GlobalPlayer />);
@@ -102,11 +102,11 @@ it('honors desktop Later across station changes, playback toggles, mobile/detail
   expectNoPrompt();
 });
 
-it('keeps a visible desktop banner as the only invitation without escalating to a modal', () => {
+it('uses one invitation on desktop without adding a banner over the player', () => {
   render(<GlobalPlayer />);
   advance(policy.SIGNUP_MODAL_DELAY_MS * 3);
-  expect(screen.getByTestId('player-signup-banner')).toBeInTheDocument();
-  expect(screen.queryByTestId('ask-to-signup-modal')).not.toBeInTheDocument();
+  expect(screen.getByTestId('ask-to-signup-modal')).toBeInTheDocument();
+  expect(screen.queryByTestId('player-signup-banner')).not.toBeInTheDocument();
 });
 
 it.each(['later', 'signup', 'escape'] as const)('shares the mobile modal %s dismissal with desktop and station-detail prompts', (action) => {
@@ -146,19 +146,32 @@ it.each(['later', 'signup', 'escape'] as const)('shares the mobile modal %s dism
 
 it('snoozes the desktop signup action before navigating to signup', () => {
   render(<GlobalPlayer />);
-  advance(policy.SIGNUP_BANNER_DELAY_MS);
-  fireEvent.click(screen.getByTestId('player-signup-button'));
+  advance(policy.SIGNUP_MODAL_DELAY_MS);
+  fireEvent.click(screen.getByTestId('signup-modal-signup-button'));
   expect(eligibleAt()).toBe(Date.now() + policy.SIGNUP_PROMPT_SNOOZE_MS);
   expectNoPrompt();
 });
 
-it('uses the modal on desktop station detail without rendering the mini-player or banner', () => {
+it('leaves the station detail player and chat free of automatic invitations', () => {
   state.path = '/station/radio-one';
   render(<GlobalPlayer />);
-  advance(policy.SIGNUP_MODAL_DELAY_MS);
-  expect(screen.getByTestId('ask-to-signup-modal')).toBeInTheDocument();
-  expect(screen.queryByTestId('player-signup-banner')).not.toBeInTheDocument();
+  advance(policy.SIGNUP_MODAL_DELAY_MS * 2);
+  expectNoPrompt();
   expect(screen.queryByTestId('global-player-wrapper')).not.toBeInTheDocument();
+});
+
+it('waits for activity and an open country picker before showing the invitation', () => {
+  const { rerender } = render(<><GlobalPlayer /><div data-country-dropdown /></>);
+  advance(policy.SIGNUP_MODAL_DELAY_MS - 1000);
+  fireEvent.pointerDown(document.body);
+  advance(1000);
+  expectNoPrompt();
+  advance(policy.SIGNUP_IDLE_MS);
+  expectNoPrompt();
+  expect(eligibleAt()).toBe(0);
+  rerender(<><GlobalPlayer /></>);
+  advance(1000);
+  expect(screen.getByTestId('ask-to-signup-modal')).toBeInTheDocument();
 });
 
 it('persists impressions for a day and Later for a week across reloads, then allows a new invitation', async () => {
@@ -196,7 +209,7 @@ it('persists impressions for a day and Later for a week across reloads, then all
 it.each(['paused', 'loading', 'authenticated', 'auth-error', 'no-station', 'signup', 'auth-route'] as const)(
   'cancels pending invitations while %s, with a fresh delay when eligible again', condition => {
     const view = render(<GlobalPlayer />);
-    advance(policy.SIGNUP_BANNER_DELAY_MS - 1000);
+    advance(policy.SIGNUP_MODAL_DELAY_MS - 1000);
     if (condition === 'paused') state.player.isPlaying = false;
     if (condition === 'loading') state.auth.isLoading = true;
     if (condition === 'authenticated') state.auth.isAuthenticated = true;
@@ -212,24 +225,24 @@ it.each(['paused', 'loading', 'authenticated', 'auth-error', 'no-station', 'sign
     state.player.currentStation = { _id: 'one', name: 'Radio One' };
     state.path = '/';
     view.rerender(<GlobalPlayer />);
-    advance(policy.SIGNUP_BANNER_DELAY_MS - 1);
+    advance(policy.SIGNUP_MODAL_DELAY_MS - 1);
     expectNoPrompt();
     advance(1);
-    expect(screen.getByTestId('player-signup-banner')).toBeInTheDocument();
+    expect(screen.getByTestId('ask-to-signup-modal')).toBeInTheDocument();
   },
 );
 
 it('does not accumulate background time or reshow an invitation after hiding and returning', () => {
   const view = render(<GlobalPlayer />);
-  advance(policy.SIGNUP_BANNER_DELAY_MS - 1000);
+  advance(policy.SIGNUP_MODAL_DELAY_MS - 1000);
   setVisible(false);
   advance(policy.SIGNUP_MODAL_DELAY_MS * 2);
   expectNoPrompt();
   setVisible(true);
-  advance(policy.SIGNUP_BANNER_DELAY_MS - 1);
+  advance(policy.SIGNUP_MODAL_DELAY_MS - 1);
   expectNoPrompt();
   advance(1);
-  expect(screen.getByTestId('player-signup-banner')).toBeInTheDocument();
+  expect(screen.getByTestId('ask-to-signup-modal')).toBeInTheDocument();
   setVisible(false);
   expectNoPrompt();
   setVisible(true);

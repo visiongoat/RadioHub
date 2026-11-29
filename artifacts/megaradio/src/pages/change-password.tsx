@@ -1,8 +1,14 @@
 import { useState } from "react";
 import { Link } from "wouter";
-import { getLocalizedPath } from "@/utils/slugs";
+import { useSeoRouting } from '@/hooks/useSeoRouting';
+import { useTranslation } from '@/hooks/useTranslation';
+import { AuthFeedback, AuthField, AuthPage, validateAuthFields } from '@/components/layout/auth-page';
 
 export default function ChangePassword() {
+  const { getLocalizedUrl } = useSeoRouting();
+  const { t, language } = useTranslation();
+  const title = t('change_password', 'Change password');
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [passwordForm, setPasswordForm] = useState({
     currentPassword: '',
     newPassword: '',
@@ -12,15 +18,21 @@ export default function ChangePassword() {
   const [message, setMessage] = useState('');
   const [status, setStatus] = useState<boolean | null>(null);
 
-  const submitForm = async (e: React.FormEvent) => {
+  const submitForm = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setErrors({});
     setMessage('');
     setStatus(null);
 
+    const issue = validateAuthFields(e.currentTarget, language, t);
+    if (issue) {
+      setMessage(issue);
+      return;
+    }
+
     // Client-side validation
     if (passwordForm.newPassword !== passwordForm.confirmPassword) {
-      setErrors({ confirmPassword: 'Passwords do not match' });
+      setErrors({ confirmPassword: t('passwords_not_match', 'Passwords do not match') });
       return;
     }
 
@@ -29,6 +41,8 @@ export default function ChangePassword() {
       return;
     }
 
+    if (isSubmitting) return;
+    setIsSubmitting(true);
     try {
       const response = await fetch('/api/auth/change-password', {
         method: 'POST',
@@ -42,7 +56,7 @@ export default function ChangePassword() {
 
       if (response.ok) {
         setStatus(true);
-        setMessage('Password changed successfully!');
+        setMessage(t('password_change_success', 'Password changed successfully!'));
         setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
       } else {
         const errorData = await response.json();
@@ -52,95 +66,33 @@ export default function ChangePassword() {
       }
     } catch (error) {
       setStatus(false);
-      setMessage('Something went wrong, please try again later');
+      setMessage(t('something_went_wrong', 'Something went wrong, please try again later'));
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
+  const fields = [
+    ['currentPassword', t('current_password', 'Current password'), 'current-password'],
+    ['newPassword', t('new_password', 'New password'), 'new-password'],
+    ['confirmPassword', t('confirm_password', 'Confirm new password'), 'new-password'],
+  ] as const;
+
   return (
-    <div className="min-h-screen bg-[#0E0E0E]">
-      {/* Header - EXACT from original */}
-      <div className="bg-[#151515] py-7">
-        <div className="container mx-auto">
-          <h1 className="text-2xl font-bold text-white md:text-3xl">Change Password</h1>
-        </div>
-      </div>
-
-      <div className="container mx-auto pb-10 text-white">
-        <div className="mx-auto w-full max-w-[345px]">
-          <div className="py-8 text-center text-xl font-bold sm:text-2xl">
-            Update your password
+    <AuthPage title={title} mobileHeading>
+      <form noValidate onSubmit={submitForm} className="auth-form">
+        {message && <AuthFeedback success={status === true}>{message}</AuthFeedback>}
+        {fields.map(([name, label, autoComplete]) => (
+          <div key={name}>
+            <AuthField icon="password" type="password" name={name} autoComplete={autoComplete}
+              placeholder={label} value={passwordForm[name]} required
+              onChange={event => setPasswordForm({ ...passwordForm, [name]: event.target.value })} />
+            {errors[name] && <p role="alert" className="mt-1 text-start text-xs text-red-300">{errors[name]}</p>}
           </div>
-
-          <div className="mx-auto flex w-full max-w-[310px] flex-col justify-center">
-            <form onSubmit={submitForm} className="space-y-5">
-              {message && (
-                <p className={`text-center font-bold ${status ? 'text-green-400' : 'text-red-400'}`}>
-                  {message}
-                </p>
-              )}
-
-              <div className="relative">
-                <svg className="absolute left-4 top-1/2 transform -translate-y-1/2 w-5 h-5 fill-[#7D7D7D]" viewBox="0 0 20 20">
-                  <path fillRule="evenodd" d="M5 9V7a5 5 0 0110 0v2a2 2 0 012 2v5a2 2 0 01-2 2H5a2 2 0 01-2-2v-5a2 2 0 012-2zm8-2v2H7V7a3 3 0 016 0z" clipRule="evenodd"></path>
-                </svg>
-                <input
-                  type="password"
-                  placeholder="Current Password"
-                  value={passwordForm.currentPassword}
-                  onChange={(e) => setPasswordForm({ ...passwordForm, currentPassword: e.target.value })}
-                  className="w-full bg-[#1D1D1D] border border-[#2F2F2F] rounded-lg px-4 py-4 pl-12 text-white placeholder-gray-400 focus:border-[#FF4199] focus:outline-none"
-                  required
-                />
-                {errors.currentPassword && <p className="text-red-400 text-sm mt-1">{errors.currentPassword}</p>}
-              </div>
-
-              <div className="relative">
-                <svg className="absolute left-4 top-1/2 transform -translate-y-1/2 w-5 h-5 fill-[#7D7D7D]" viewBox="0 0 20 20">
-                  <path fillRule="evenodd" d="M5 9V7a5 5 0 0110 0v2a2 2 0 012 2v5a2 2 0 01-2 2H5a2 2 0 01-2-2v-5a2 2 0 012-2zm8-2v2H7V7a3 3 0 016 0z" clipRule="evenodd"></path>
-                </svg>
-                <input
-                  type="password"
-                  placeholder="New Password"
-                  value={passwordForm.newPassword}
-                  onChange={(e) => setPasswordForm({ ...passwordForm, newPassword: e.target.value })}
-                  className="w-full bg-[#1D1D1D] border border-[#2F2F2F] rounded-lg px-4 py-4 pl-12 text-white placeholder-gray-400 focus:border-[#FF4199] focus:outline-none"
-                  required
-                />
-                {errors.newPassword && <p className="text-red-400 text-sm mt-1">{errors.newPassword}</p>}
-              </div>
-
-              <div className="relative">
-                <svg className="absolute left-4 top-1/2 transform -translate-y-1/2 w-5 h-5 fill-[#7D7D7D]" viewBox="0 0 20 20">
-                  <path fillRule="evenodd" d="M5 9V7a5 5 0 0110 0v2a2 2 0 012 2v5a2 2 0 01-2 2H5a2 2 0 01-2-2v-5a2 2 0 012-2zm8-2v2H7V7a3 3 0 016 0z" clipRule="evenodd"></path>
-                </svg>
-                <input
-                  type="password"
-                  placeholder="Confirm New Password"
-                  value={passwordForm.confirmPassword}
-                  onChange={(e) => setPasswordForm({ ...passwordForm, confirmPassword: e.target.value })}
-                  className="w-full bg-[#1D1D1D] border border-[#2F2F2F] rounded-lg px-4 py-4 pl-12 text-white placeholder-gray-400 focus:border-[#FF4199] focus:outline-none"
-                  required
-                />
-                {errors.confirmPassword && <p className="text-red-400 text-sm mt-1">{errors.confirmPassword}</p>}
-              </div>
-
-              <button
-                className="mb-6 flex justify-center items-center overflow-hidden py-3 w-full cursor-pointer border-0 bg-[#FF4199] rounded text-xl font-medium text-white focus:outline-none focus:ring-0"
-                type="submit"
-              >
-                Change Password
-              </button>
-
-              <Link
-                href={getLocalizedPath("/profile/settings")}
-                className="block text-center text-xl font-medium text-[#FFFFFF30] underline"
-              >
-                Back to Profile
-              </Link>
-            </form>
-          </div>
-        </div>
-      </div>
-    </div>
+        ))}
+        <button className="auth-submit" type="submit" disabled={isSubmitting}>{title}</button>
+        <Link href={getLocalizedUrl('/profile/settings')} className="auth-link">{t('back_to_profile', 'Back to profile')}</Link>
+      </form>
+    </AuthPage>
   );
 }

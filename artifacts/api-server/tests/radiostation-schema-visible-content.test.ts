@@ -402,11 +402,7 @@ for (const c of STATION_CASES) {
 }
 
 // ===========================================================================
-// 1b. Real-rating companions (2026-07-03): with >=3 genuine listener ratings
-//     the head must emit aggregateRating on the RadioBroadcastService and the
-//     speakable WebPage; the body must show the rating line. Below the
-//     threshold NONE of the rating markup may appear (fabricated-rating
-//     regression guard).
+// 1b. Station pages omit retired rating markup and retain broadcast metadata.
 // ===========================================================================
 
 function renderStationPage(stationData: any) {
@@ -429,7 +425,7 @@ function renderStationPage(stationData: any) {
   return { head, body };
 }
 
-test('station with >=3 real ratings preserves service ratings and visible rating line without a physical business claim', () => {
+test('station with stored ratings omits retired stars and preserves broadcast metadata', () => {
   const { head, body } = renderStationPage({
     _id: 's-rated', name: 'Rated FM', slug: 'rated-fm', country: 'Germany',
     countryCode: 'DE', tags: 'pop', description: 'Great music from Berlin.',
@@ -438,20 +434,14 @@ test('station with >=3 real ratings preserves service ratings and visible rating
 
   const [service] = extractRadioStationSchema(head);
   assert.ok(service, 'RadioBroadcastService block missing');
-  assert.equal(service.aggregateRating?.['@type'], 'AggregateRating');
-  assert.equal(service.aggregateRating.ratingValue, 4.3); // rounded to 1 decimal
-  assert.equal(service.aggregateRating.ratingCount, 12);
+  assert.equal(service.aggregateRating, undefined);
 
   const locals = extractLocalBusinessSchema(head);
   assert.equal(locals.length, 0, 'catalog country cannot verify a physical studio business');
   assert.equal(service.broadcaster.address, undefined);
   assert.equal(service.areaServed, 'Germany', 'service coverage remains available');
 
-  // Google review-snippet policy: the aggregate rating must be VISIBLE.
-  assert.ok(
-    body.includes('★ 4.3 / 5 · 12'),
-    'visible rating line "★ 4.3 / 5 · 12" missing from station body',
-  );
+  assert.doesNotMatch(body, /class="station-rating"|★/);
 
   // Speakable WebPage companion targets selectors that exist in the body.
   const webpages = extractJsonLdBlocks(head).filter(

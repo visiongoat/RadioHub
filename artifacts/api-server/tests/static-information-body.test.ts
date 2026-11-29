@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { before, mock, test } from 'node:test';
 import { renderStaticInformationBody } from '../src/seo/static-information-body';
 import { buildStaticPageSeo } from '@workspace/seo-shared/static-page-seo-templates';
@@ -41,23 +41,17 @@ for (const language of locales) {
     assert.ok(body.includes(`href="/${language}/localized-recommendations"`));
     assert.ok(body.includes(`href="/${language}/localized-users"`));
   });
-  test(`${language} About SSR retains every visible translated paragraph and title`, () => {
-    const translations = Object.fromEntries(keys('about').map(key => [key, `${language}:${key}`]));
+  test(`${language} About SSR mirrors the applications showcase without the former hero or landing copy`, () => {
+    const copyKeys = ['applications_page_title', 'applications_showcase_intro', 'applications_phone_watch',
+      'applications_showcase_mobile', 'applications_tv_title', 'applications_showcase_tv',
+      'applications_desktop_title', 'applications_showcase_desktop', 'applications_all_platforms'];
+    const translations = Object.fromEntries(copyKeys.map(key => [key, `${language}:${key}`]));
     const body = renderer.generateHtmlBody({ pageType: 'about', language, translations });
-    for (const key of keys('about')) assert.ok(body.includes(`${language}:${key}`), key);
+    for (const key of copyKeys) assert.ok(body.includes(`${language}:${key}`), key);
     assert.equal((body.match(/<h1\b/g) || []).length, 1);
-    assert.equal((body.match(/<section\b/g) || []).length, 4);
-    assert.ok(body.indexOf('<h1') < body.indexOf('<h2'));
-    assert.equal((body.match(/<li>/g) || []).length, 7);
-    const frame = readFileSync(new URL('../../megaradio/public/images/about-frame.png', import.meta.url));
-    assert.ok(body.includes(`width="${frame.readUInt32BE(16)}" height="${frame.readUInt32BE(20)}"`));
-    assert.ok(body.includes('src="/images/about-frame.png"'));
-    assert.match(body, /<img loading="eager"[^>]+src="\/images\/about-frame.png"/);
-    assert.ok(body.includes("url('/images/about-bg.webp')"));
-    assert.doesNotMatch(body, /srcset=|\/assets\/images\//);
-    for (const asset of body.matchAll(/(?:src="|url\(')(\/images\/[^"')]+)/g)) {
-      assert.ok(existsSync(new URL(`../../megaradio/public${asset[1]}`, import.meta.url)), asset[1]);
-    }
+    assert.equal((body.match(/<h2\b/g) || []).length, 4);
+    assert.match(body, /id="applications"/);
+    assert.doesNotMatch(body, /about-bg|about-frame|about_intro_paragraph/);
   });
   test(`${language} Contact SSR exposes localized labels, without pre-boot submissions`, () => {
     const translations = Object.fromEntries(keys('contact').map(key => [key, `${language}:${key}`]));
@@ -73,7 +67,7 @@ for (const language of locales) {
 }
 test('database values are escaped and missing dictionaries use localized safe copy', () => {
   const malicious = '<script>alert("x")</script>';
-  const body = renderStaticInformationBody('about','de',{ about_intro_paragraph_1: malicious, about_mega_radio: malicious });
+  const body = renderStaticInformationBody('about','de',{ applications_showcase_intro: malicious, applications_page_title: malicious });
   assert.ok(body.includes('&lt;script&gt;'));
   assert.doesNotMatch(body, /<script>/);
   const empty = renderStaticInformationBody('contact','tr',{});

@@ -34,23 +34,22 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe('mobile footer', () => {
-  it('uses the existing small brand logo with the original available for high-density screens', () => {
+  it('shares the original cropped brand mark with the header and loads it lazily', () => {
     render(<Footer />);
     const image = within(screen.getByRole('link', { name: 'MegaRadio' })).getByTitle('MegaRadio');
-    expect(image).toHaveAttribute('src', '/header-logo-80w.webp');
-    expect(image).toHaveAttribute('srcset', '/header-logo-80w.webp 80w, /images/logo-icon.webp 194w');
-    expect(image).toHaveAttribute('sizes', '(min-width: 1024px) 80px, (min-width: 768px) 64px, (min-width: 640px) 48px, 40px');
+    expect(image).toHaveAttribute('src', '/logo-icon.webp');
     expect(image).toHaveAttribute('loading', 'lazy');
-    expect(image).toHaveClass('w-10', 'h-10', 'lg:w-20', 'lg:h-20', 'object-contain');
+    expect(image.closest('.footer-brand')).not.toBeNull();
   });
 
   it.each(ACTIVE_SITEMAP_LANGUAGES)('retains localized navigation and 14 language choices for %s', language => {
     state.language = language;
     render(<Footer />);
     expect(screen.getByRole('contentinfo')).toHaveAttribute('lang', language);
-    for (const path of ['/about', '/applications', '/contact', '/recommendations', '/users', '/terms-and-conditions', '/privacy-policy', '/regions', '/regions/europe/germany', '/regions/europe/turkey', '/regions/europe/austria']) {
+    for (const path of ['/about', '/contact', '/recommendations', '/users', '/terms-and-conditions', '/privacy-policy', '/genres', '/feedback', '/request-station']) {
       expect(document.querySelector(`footer a[href="/${language}${path}"]`)).not.toBeNull();
     }
+    expect(document.querySelector(`footer a[href="/${language}/applications"]`)).toBeNull();
     fireEvent.click(screen.getByTestId('footer-language-selector'));
     expect(screen.getAllByTestId(/^language-option-/)).toHaveLength(14);
     expect(screen.getByTestId(`language-option-${language}`)).toHaveAttribute('aria-pressed', 'true');
@@ -115,13 +114,24 @@ describe('mobile footer', () => {
     expect(screen.getByRole('contentinfo').getAttribute('style')).toContain('safe-area-inset-bottom');
     expect(screen.getByRole('link', { name: 'Allgemeine Geschäftsbedingungen' }).className).toContain('[overflow-wrap:anywhere]');
     expect(screen.getByRole('link', { name: 'Allgemeine Geschäftsbedingungen' }).className).toContain('min-h-11');
-    expect(screen.getAllByRole('link', { name: 'Spain' })[0].className).toContain('lg:hidden');
     fireEvent.click(screen.getByTestId('footer-language-selector'));
     expect(screen.getByRole('region').className).toContain('max-w-[calc(100vw_-_2rem)]');
     expect(screen.getByRole('region').className).toContain('max-h-[min(320px,60dvh)]');
     expect(screen.getByRole('link', { name: 'youtube' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'facebook' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'MXRTOKEN' })).not.toBeInTheDocument();
+  });
+
+  it('selects footer countries through the shared filter without linking to a retired region', () => {
+    const onCountryChange = vi.fn();
+    const scrollTo = vi.fn();
+    vi.stubGlobal('scrollTo', scrollTo);
+    render(<Footer selectedCountry="Germany" onCountryChange={onCountryChange} />);
+    expect(screen.getByRole('button', { name: 'Germany' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('link', { name: 'Austria' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Austria' }));
+    expect(onCountryChange).toHaveBeenCalledWith('Austria');
+    expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'instant' });
   });
 
   it('does not reserve an empty player gap when no station is selected', () => {

@@ -3,21 +3,22 @@ import './header-brand.css';
 
 interface HeaderBrandProps {
   href: string;
-  variant?: 'public' | 'profile';
+  variant?: 'public' | 'profile' | 'footer';
 }
 
-/** The public header's brand lockup; footer and admin sizing stay independent. */
+/** Shared crop for the header and footer brand mark. */
 export function HeaderBrand({ href, variant = 'public' }: HeaderBrandProps) {
   return (
-    <Link href={href} aria-label="MegaRadio" className={`not-active header-brand${variant === 'profile' ? ' header-brand--profile' : ''}`}>
+    <Link href={href} aria-label="MegaRadio" className={`not-active header-brand${variant === 'profile' ? ' header-brand--profile' : variant === 'footer' ? ' footer-brand' : ''}`}>
       <span className="header-brand__mark" aria-hidden="true">
         <img
           src="/logo-icon.webp"
           width={322}
           height={299}
-          loading="eager"
+          loading={variant === "footer" ? "lazy" : "eager"}
           decoding="async"
           alt=""
+          title={variant === "footer" ? "MegaRadio" : undefined}
           className="header-brand__image"
         />
       </span>

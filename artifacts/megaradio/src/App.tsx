@@ -1,3 +1,5 @@
+import { CountryPickerAnchorContext } from '@/components/layout/country-picker-anchor';
+import { getRetiredRegionDirectoryRedirect } from '@workspace/seo-shared/region-breadcrumbs';
 import React, { Component, type ReactNode } from "react";
 import { Switch, Route, Redirect, Router as WouterRouter } from "wouter";
 
@@ -122,7 +124,6 @@ import { URL_TRANSLATIONS } from "@workspace/seo-shared/url-translations";
 
 // 🚀 LAZY: Modal only loads when user clicks "Add your station" — saves
 // ~120 KB raw + Radix Select/Input deps from the entry chunk.
-const AddYourStationModal = lazy(() => import("@/components/modals/AddYourStationModal"));
 import StructuredData from "@/components/seo/StructuredData";
 
 import { LazyToaster } from '@/components/LazyToaster';
@@ -225,7 +226,7 @@ function AdminRouterContent() {
 }
 
 export function PublicRouter({ selectedCountry, onCountryChange }: { selectedCountry?: string; onCountryChange?: (country: string, isManual?: boolean) => void }) {
-  const { cleanPath, englishPath, currentLanguage } = useSeoRouting();
+  const { cleanPath, englishPath, currentLanguage, getLocalizedUrl } = useSeoRouting();
   const [location, setLocation] = useLocation();
 
   // React 18 useDeferredValue: keeps the previous route visible while the next
@@ -267,13 +268,10 @@ export function PublicRouter({ selectedCountry, onCountryChange }: { selectedCou
     if (pathToUse === '/search') return <LazyRoutes.SearchPage />;
     if (pathToUse === '/faq') return <LazyRoutes.FaqPage />;
     if (pathToUse === '/terms-and-conditions' || pathToUse === '/pages/terms-and-conditions') return <LazyRoutes.TermsAndConditions />;
-    if (pathToUse === '/login') return <LazyRoutes.Login />;
-    if (pathToUse === '/signup') return <LazyRoutes.Signup />;
-    if (pathToUse === '/forgot-password') return <LazyRoutes.ForgotPassword />;
+    if (pathToUse === '/login' || pathToUse === '/auth/login') return <LazyRoutes.Login selectedCountry={selectedCountry} />;
+    if (pathToUse === '/signup' || pathToUse === '/auth/signup') return <LazyRoutes.Signup />;
+    if (pathToUse === '/forgot-password' || pathToUse === '/auth/forgot-password') return <LazyRoutes.ForgotPassword />;
     if (pathToUse === '/reset-password') return <LazyRoutes.ResetPassword />;
-    if (pathToUse === '/auth/login') return <LazyRoutes.LoginPage />;
-    if (pathToUse === '/auth/signup') return <LazyRoutes.SignupPage />;
-    if (pathToUse === '/auth/forgot-password') return <LazyRoutes.ForgotPasswordPage />;
     if (pathToUse === '/radios') return <LazyRoutes.Radios selectedCountry={selectedCountry} onCountryChange={onCountryChange} />;
     if (pathToUse === '/change-password') return <LazyRoutes.ChangePassword />;
     
@@ -350,8 +348,7 @@ export function PublicRouter({ selectedCountry, onCountryChange }: { selectedCou
     if (pathToUse === '/privacy-policy' || pathToUse === '/pages/privacy-policy') return <LazyRoutes.PrivacyPolicy />;
     if (pathToUse === '/notifications') return <LazyRoutes.NotificationSettings />;
     // Regions routing system - TuneIn style navigation
-    if (pathToUse === '/regions') return <LazyRoutes.RegionsPage />;
-    if (pathToUse.match(/^\/regions\/[^\/]+$/) && !pathToUse.includes('/stations')) return <LazyRoutes.RegionCountriesPage />;
+    if (getRetiredRegionDirectoryRedirect(pathToUse)) return <Redirect to={getLocalizedUrl('/')} replace />;
     if (pathToUse.match(/^\/regions\/[^\/]+\/[^\/]+$/) && !pathToUse.includes('/stations')) return <LazyRoutes.CountryCitiesPage />;
     if (pathToUse.match(/^\/regions\/[^\/]+\/[^\/]+\/stations$/)) return <LazyRoutes.RegionStationsPage />;
     if (pathToUse.match(/^\/regions\/[^\/]+\/[^\/]+\/[^\/]+\/stations$/)) return <LazyRoutes.RegionStationsPage />;
@@ -384,7 +381,7 @@ export function PublicRouter({ selectedCountry, onCountryChange }: { selectedCou
 
 
 function PlayerWrapper() {
-  const [showAddStationModal, setShowAddStationModal] = useState(false);
+  const [countryPickerAnchor, setCountryPickerAnchor] = useState<HTMLButtonElement | null>(null);
   const { cleanPath, englishPath, changeLanguage, currentLanguage } = useSeoRouting();
   const { setLanguage: setTranslationLanguage } = useTranslation();
   const [, setLocation] = useLocation();
@@ -496,18 +493,18 @@ function PlayerWrapper() {
   const isTvPairingPage = englishPath === '/tv';
   const isTvPurchasePage = englishPath === '/activate' || englishPath === '/activate/success';
   const isStandaloneTvFlow = isTvPairingPage || isTvPurchasePage;
+  const isAuthPage = /^(?:\/auth)?\/(?:login|signup|forgot-password|reset-password|change-password)$/.test(englishPath);
   const isMessagesPage = englishPath === '/profile/messages' || englishPath.startsWith('/profile/messages/');
 
   return (
-    <SeoPageWrapper pageType={getPageType()}>
+    <CountryPickerAnchorContext.Provider value={{ anchor: countryPickerAnchor, setAnchor: setCountryPickerAnchor }}>
+      <SeoPageWrapper pageType={getPageType()}>
       <BreadcrumbOverrideProvider>
       <div className={`${isMessagesPage ? 'h-[100dvh] min-h-0 overflow-hidden' : 'min-h-screen overflow-x-hidden'} bg-[#0E0E0E] radio-theme flex flex-col w-full`}>
         {/* Header with centered content - header itself is full-width for background */}
         {!isStandaloneTvFlow && <Suspense fallback={<RadioHeaderFallback />}>
           <RadioHeader 
             profileLayout={isProfilePage}
-            showAddStationModal={showAddStationModal}
-            setShowAddStationModal={setShowAddStationModal}
             selectedCountry={selectedCountry}
             onCountryChange={handleCountryChange}
           />
@@ -518,46 +515,43 @@ function PlayerWrapper() {
               client-side counterpart to the SSR breadcrumb in
               api-server/seo-renderer.ts so the BreadcrumbList JSON-LD always
               has matching visible links post-hydration. */}
-          {!isMessagesPage && !isStandaloneTvFlow && !hasProfileContentBreadcrumbs(englishPath) && !/^\/genres\/[^/]+\/?$/.test(englishPath) && <RouteBreadcrumbs />}
+          {!isMessagesPage && !isAuthPage && !isStandaloneTvFlow && !hasProfileContentBreadcrumbs(englishPath) && !/^\/genres\/[^/]+\/?$/.test(englishPath) && <RouteBreadcrumbs />}
           <PublicRouter selectedCountry={selectedCountry} onCountryChange={handleCountryChange} />
         </main>
         {/* Footer - hidden on profile pages per reference (user.vue has no footer) */}
         {!isProfilePage && !isStandaloneTvFlow && (
           <div className="w-full">
             <Suspense fallback={<FooterFallback />}>
-              <Footer />
+              <Footer selectedCountry={selectedCountry} onCountryChange={handleCountryChange} />
             </Suspense>
           </div>
         )}
         {/* 🚀 INTERACTION-GATED: Player chunk only loads after first play */}
         <InteractionGatedGlobalPlayer />
         
-        {/* Modal Components — lazy-loaded so the chunk only fetches on first open */}
-        {showAddStationModal && (
-          <Suspense fallback={null}>
-            <AddYourStationModal 
-              isOpen={showAddStationModal} 
-              onClose={() => setShowAddStationModal(false)} 
-            />
-          </Suspense>
-        )}
-        
         {/* Notification System */}
         <NotificationContainer position="top-right" />
       </div>
       </BreadcrumbOverrideProvider>
     </SeoPageWrapper>
+    </CountryPickerAnchorContext.Provider>
   );
 }
 
 function ApplicationsWrapper() {
-  const [showAddStationModal, setShowAddStationModal] = useState(false);
-  const [showRequestStationModal, setShowRequestStationModal] = useState(false);
-  const [selectedCountry, setSelectedCountry] = useState("all");
+  const [selectedCountry, setSelectedCountry] = useState(() => {
+    try { return localStorage.getItem('selectedCountry') || 'all'; }
+    catch { return 'all'; }
+  });
   const [initialLoadDone, setInitialLoadDone] = useState(false);
 
-  const handleCountryChange = (country: string, isManual: boolean = true) => {
+  const handleCountryChange = (country: string, isManual = true) => {
+    setInitialLoadDone(true);
     setSelectedCountry(country);
+    try {
+      localStorage.setItem('selectedCountry', country);
+      if (isManual) localStorage.setItem('countryPreference', 'manual');
+    } catch { /* A blocked store must not prevent the country change. */ }
   };
 
   // Geolocation detection - same as RadioFrontend
@@ -601,8 +595,6 @@ function ApplicationsWrapper() {
         {/* Header with centered content */}
         <Suspense fallback={<RadioHeaderFallback />}>
           <RadioHeader 
-            showAddStationModal={showAddStationModal}
-            setShowAddStationModal={setShowAddStationModal}
             selectedCountry={selectedCountry}
             onCountryChange={handleCountryChange}
           />
@@ -618,21 +610,11 @@ function ApplicationsWrapper() {
         {/* Footer */}
         <div className="w-full">
           <Suspense fallback={<FooterFallback />}>
-            <Footer />
+            <Footer selectedCountry={selectedCountry} onCountryChange={handleCountryChange} />
           </Suspense>
         </div>
         {/* 🚀 INTERACTION-GATED: Player chunk only loads after first play */}
         <InteractionGatedGlobalPlayer />
-        
-        {/* Modal Components — lazy-loaded so the chunk only fetches on first open */}
-        {showAddStationModal && (
-          <Suspense fallback={null}>
-            <AddYourStationModal 
-              isOpen={showAddStationModal} 
-              onClose={() => setShowAddStationModal(false)} 
-            />
-          </Suspense>
-        )}
         
         {/* Notification System */}
         <NotificationContainer position="top-right" />
@@ -1272,8 +1254,7 @@ function App() {
         import("@/pages/profile-settings"),
         import("@/pages/notifications-view"),
         import("@/pages/login"),
-        import("@/pages/auth/login"),
-        import("@/pages/auth/signup"),
+        import("@/pages/signup"),
       ]);
     };
     const events: Array<[EventTarget, string]> = [

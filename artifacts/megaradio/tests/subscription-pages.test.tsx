@@ -78,9 +78,11 @@ it.each([[null, null, true], ['month', 1, false], [null, 7, false]] as const)('s
   else expect(card.textContent).not.toContain('/mo');
   expect(state.checkout).not.toHaveBeenCalled();
 });
-it('keeps the billing return path on the signup login link and disables unimplemented OAuth', () => {
+it('keeps the billing return path on the signup login link and links the supported OAuth providers', () => {
   window.history.replaceState({}, '', '/de/signup?returnTo=%2Fde%2Factivate%3Fcode%3D123456');
   mount(<SignupPage />);
   expect(screen.getByRole('link', { name: 'Already have an account?' }).getAttribute('href')).toBe('/de/login?returnTo=%2Fde%2Factivate%3Fcode%3D123456');
-  expect((screen.getByRole('button', { name: 'GitHub sign-in is not available' }) as HTMLButtonElement).disabled).toBe(true);
+  for (const provider of ['apple', 'facebook', 'google']) {
+    expect(screen.getByTestId(`social-login-${provider}`)).toHaveAttribute('href', `/api/auth/${provider}?returnTo=%2Fde%2Factivate%3Fcode%3D123456`);
+  }
 });

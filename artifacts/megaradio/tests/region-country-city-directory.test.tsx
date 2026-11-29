@@ -170,7 +170,7 @@ describe('country cities browsing', () => {
     const berlin = await screen.findByRole('link', { name: /Berlin/ });
     expect(berlin).toHaveAttribute('href', `/tr${translateUrl('/regions/europe/germany/berlin/stations', 'tr')}`);
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Almanya');
-    expect(view.container.querySelector(`a[href="/tr${translateUrl('/regions/europe', 'tr')}"]`)).not.toBeNull();
+    expect(view.container.querySelector(`a[href="/tr/"]`)).not.toBeNull();
     expect(cardNames(view.container)).toEqual(['Cologne', 'Berlin', 'Hamburg']);
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'name' } });
     expect(cardNames(view.container)).toEqual(['Berlin', 'Cologne', 'Hamburg']);

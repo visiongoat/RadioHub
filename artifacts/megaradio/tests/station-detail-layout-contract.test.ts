@@ -45,7 +45,7 @@ it.each(['auth-loading', 'auth-error', 'google', 'manual', 'failed-manual', 'laz
     const container = document.createElement('div');
     container.innerHTML = renderToStaticMarkup(React.createElement(exports.Fixture!, { isAdFree, showAdvertisements, advertisements }));
     const frame = container.querySelector<HTMLElement>('[data-testid="station-desktop-ad-frame"]')!;
-    expect(frame.className).toContain(isAdFree ? 'hidden md:block' : 'hidden md:grid');
+    expect(frame.className).toContain(isAdFree ? 'hidden lg:block' : 'hidden lg:grid');
     expect(frame.style.width).toBe(isAdFree ? '' : '224px');
     expect(frame.style.flexShrink).toBe(isAdFree ? '' : '0');
     expect(frame.style.gridTemplateRows).toBe(isAdFree ? '' : 'minmax(274px, auto)');
@@ -65,18 +65,19 @@ it.each(['auth-loading', 'auth-error', 'google', 'manual', 'failed-manual', 'laz
       expect(inner.style.minHeight).toBe('0px');
       expect(inner.style.getPropertyPriority('min-height')).toBe('important');
       expect(frame.style.gridTemplateRows).toBe('minmax(274px, auto)');
-      expect(frame.className).toContain('hidden md:grid');
+      expect(frame.className).toContain('hidden lg:grid');
       expect(frame.style.width).toBe('224px');
     }
   });
 
 it('desktop ad placeholders match the existing resolved carousel and AdSense minimum heights', () => {
-  const desktop = station.slice(station.indexOf('{/* Desktop Ad Space'), station.indexOf('{/* Player About Section'));
+  const desktop = station.slice(station.indexOf('data-testid="station-desktop-ad-frame"'), station.indexOf('<section className="station-about"'));
   expect(carousel).toMatch(/case 'desktop_sidebar':\s*return 'w-\[218px\] h-\[218px\]/);
   expect(desktop).toMatch(/fallback=\{<div className="[^"]*w-\[218px\] h-\[218px\][^"]*" \/>\}[\s\S]*?<AdCarousel/);
   expect(desktop).toMatch(/fallback=\{<div className="[^"]*w-56 h-\[250px\][^"]*" \/>\}[\s\S]*?<AdSenseUnit[^>]*className="min-h-\[250px\]"/);
   expect(desktop).not.toMatch(/aspect-square h-56/);
-  expect(desktop).toContain('hidden md:block');
+  expect(station).toContain("text-center sm:mt-0 hidden lg:block");
+  expect(station).toContain("text-center sm:mt-0 hidden lg:grid");
   expect(desktop).toContain('showAdvertisements &&');
   expect(station).toContain('const showAdvertisements = !isAdFree && !premiumLoading && !premiumError');
   expect(station).toContain("getAdSensePageType(window.location.pathname + window.location.search) === 'station'");

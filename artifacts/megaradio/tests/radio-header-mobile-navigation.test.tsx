@@ -11,7 +11,6 @@ vi.mock('@/hooks/usePremiumStatus', () => ({ usePremiumStatus: () => ({ isPremiu
 vi.mock('@/hooks/useTranslation', () => ({ useTranslation: () => ({ t: (_key: string, fallback?: string) => fallback ?? _key, setLanguage: vi.fn() }) }));
 vi.mock('@/hooks/useSeoRouting', () => ({ useSeoRouting: () => ({ getLocalizedUrl: (path: string) => `/de${path === '/' ? '' : path}`, cleanPath: '/', navigateTranslated: vi.fn(), currentLanguage: 'de' }) }));
 vi.mock('@/components/ui/UserMenuDropdown', () => ({ UserMenuDropdown: () => null }));
-vi.mock('@/components/modals/AddYourStationModal', () => ({ default: () => <input aria-label="Station submission" autoFocus /> }));
 vi.mock('@/components/HighlightMatch', () => ({ HighlightMatch: ({ text }: { text: string }) => <>{text}</> }));
 vi.mock('wouter', () => ({
   Link: ({ children, onClick, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement>) => <a {...props} onClick={event => { event.preventDefault(); onClick?.(event); }}>{children}</a>,
@@ -51,29 +50,12 @@ describe('RadioHeader mobile navigation integration', () => {
     expect(document.body).not.toHaveAttribute('data-scroll-locked');
   });
 
-  it('opens the internal Add Station modal when no parent modal controller was supplied', async () => {
+  it('does not repeat footer station actions in navigation', async () => {
     const user = userEvent.setup();
     renderHeader();
-    const trigger = screen.getByTestId('button-mobile-menu');
-    await user.click(trigger);
-    const drawer = await screen.findByRole('dialog');
-    await user.click(within(drawer).getByRole('button', { name: 'Add your station' }));
-    expect(await screen.findByRole('textbox', { name: 'Station submission' })).toHaveFocus();
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(trigger).toHaveAttribute('aria-expanded', 'false');
-    expect(trigger).not.toHaveFocus();
-  });
-
-  it('preserves the parent-controlled Add Station callback', async () => {
-    const user = userEvent.setup();
-    const setShowAddStationModal = vi.fn();
-    renderHeader({ setShowAddStationModal });
     await user.click(screen.getByTestId('button-mobile-menu'));
     const drawer = await screen.findByRole('dialog');
-    await user.click(within(drawer).getByRole('button', { name: 'Add your station' }));
-    expect(setShowAddStationModal).toHaveBeenCalledTimes(1);
-    expect(setShowAddStationModal).toHaveBeenCalledWith(true);
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(screen.queryByRole('textbox', { name: 'Station submission' })).not.toBeInTheDocument();
+    expect(within(drawer).queryByRole('button', { name: /add your station/i })).not.toBeInTheDocument();
+    expect(within(drawer).queryByRole('link', { name: /request a station/i })).not.toBeInTheDocument();
   });
 });

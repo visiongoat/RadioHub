@@ -1,5 +1,5 @@
 import { genreDisplayName, genreSearchQuery } from '@workspace/seo-shared/genre-localization';
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { GenrePageTitle } from "@/components/layout/genre-page-title";
@@ -9,6 +9,8 @@ import { useGenreMobileViewport, useGenrePagination } from '@/hooks/useGenrePage
 import { getGenrePageLabels } from '@/utils/genre-page-labels';
 import { Swiper, SwiperSlide } from 'swiper/react';
 import { FreeMode } from 'swiper/modules';
+import type { Swiper as GenreSwiper } from 'swiper';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import 'swiper/css';
 import 'swiper/css/free-mode';
 
@@ -100,14 +102,23 @@ export default function GenresPage({
   const totalGenres = genresResponse?.count || 0;
   const totalPages = genresResponse?.totalPages || 1;
 
+  const popularTrack = useRef<GenreSwiper | null>(null);
+  const [trackEdges, setTrackEdges] = useState({ atStart: true, atEnd: true });
+  const updateTrackEdges = (swiper: GenreSwiper, progress = swiper.progress) => {
+    const atStart = swiper.isLocked || progress <= 0.01;
+    const atEnd = swiper.isLocked || progress >= 0.99;
+    setTrackEdges(previous => previous.atStart === atStart && previous.atEnd === atEnd
+      ? previous : { atStart, atEnd });
+  };
+
   const searchLabel = t('search_genre', 'Search genre');
 
   return (
     <div>
       <GenrePageTitle title={labels.genres} />
       <div className="container pb-10 pt-4 text-white max-sm:!px-5 md:pt-5">
-        <div className="mb-2.5 grid gap-4 overflow-hidden rounded-[8px] bg-[#2f2f2f] pb-3 ps-[11px] pt-3 md:mb-5 md:min-h-[91px] md:grid-cols-[minmax(0,453px)_minmax(0,1fr)] md:items-center md:gap-[35px] md:py-5 md:ps-[18px]">
-          <label className="me-[11px] flex h-[34px] min-w-0 items-center gap-2.5 rounded-[5px] bg-[#454545] px-2.5 focus-within:ring-2 focus-within:ring-[#ff4199] md:me-0 md:h-[45px] md:gap-4 md:px-6">
+        <div className="mb-2.5 grid gap-4 overflow-hidden rounded-[8px] bg-[#2f2f2f] pb-3 ps-[11px] pt-3 md:mb-5 md:min-h-[91px] md:grid-cols-[minmax(0,453px)_minmax(0,1fr)] md:items-center md:gap-[35px] md:py-5 md:ps-[18px] md:pe-3">
+          <label className="me-[11px] flex h-[34px] min-w-0 items-center gap-2.5 rounded-[5px] bg-[#454545] px-2.5 focus-within:ring-2 focus-within:ring-inset focus-within:ring-[#8f8f95] md:me-0 md:h-[45px] md:gap-4 md:px-6">
             <img src="/icons/search-normal.svg" width="20" height="20" alt="" className="size-4 shrink-0 opacity-70 md:size-6" />
             <input
               type="search"
@@ -120,30 +131,49 @@ export default function GenresPage({
           </label>
 
           <div className="flex min-w-0 flex-col gap-2.5 md:flex-row md:items-center md:gap-6">
-            <span className="shrink-0 text-sm font-medium text-[#ff4fa0] md:text-xl md:font-normal">{t('popular', 'Popular')}</span>
-            <div className="min-w-0 flex-1">
+            <span className="shrink-0 text-sm font-medium text-[#ff4fa0] md:text-xl">{t('popular', 'Popular')}</span>
+            <div className="flex min-w-0 flex-1 items-center gap-2">
               {popularGenres.length > 0 ? (
+                <>
                 <Swiper
                   modules={[FreeMode]}
+                  cssMode
+                  onSwiper={swiper => { popularTrack.current = swiper; updateTrackEdges(swiper); }}
+                  onProgress={updateTrackEdges}
+                  onResize={swiper => updateTrackEdges(swiper)}
+                  onLock={swiper => updateTrackEdges(swiper)}
+                  onUnlock={swiper => updateTrackEdges(swiper)}
                   spaceBetween={10}
                   slidesPerView="auto"
                   freeMode
-                  grabCursor
                   watchOverflow
                   breakpoints={{ 768: { spaceBetween: 20 } }}
-                  className="popular-genres-swiper w-full"
+                  className="popular-genres-swiper min-w-0 flex-1"
                 >
                   {popularGenres.map((genre: Genre, index: number) => (
                     <SwiperSlide key={genre._id || index} className="!w-auto">
                       <Link
                         href={getLocalizedUrl(`/genres/${genre.slug}`)}
-                        className="inline-flex min-h-8 min-w-[83px] items-center justify-center whitespace-nowrap rounded-[5px] bg-[#454545] px-3 text-xs text-white/80 transition-colors hover:bg-[#505050] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white md:min-h-[45px] md:min-w-[147px] md:text-xl"
+                        className="inline-flex min-h-8 min-w-[83px] items-center justify-center whitespace-nowrap rounded-[5px] bg-[#454545] px-3 text-xs text-white/80 transition-colors hover:bg-[#505050] hover:text-[#ff4199] focus-visible:text-[#ff4199] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white md:min-h-[45px] md:min-w-[147px] md:text-xl"
                       >
                         {genreDisplayName(genre, language)}
                       </Link>
                     </SwiperSlide>
                   ))}
                 </Swiper>
+                <div className="hidden shrink-0 gap-1 md:flex">
+                  <button type="button" aria-label={labels.previous} disabled={trackEdges.atStart}
+                    onClick={() => popularTrack.current?.slidePrev()}
+                    className="grid size-8 place-items-center rounded-full text-white/80 hover:bg-white/10 focus-visible:outline focus-visible:outline-white disabled:opacity-30">
+                    <ChevronLeft size={18} className="rtl:rotate-180" aria-hidden="true" />
+                  </button>
+                  <button type="button" aria-label={labels.next} disabled={trackEdges.atEnd}
+                    onClick={() => popularTrack.current?.slideNext()}
+                    className="grid size-8 place-items-center rounded-full text-white/80 hover:bg-white/10 focus-visible:outline focus-visible:outline-white disabled:opacity-30">
+                    <ChevronRight size={18} className="rtl:rotate-180" aria-hidden="true" />
+                  </button>
+                </div>
+                </>
               ) : popularLoading ? (
                 <div className="flex gap-2.5 overflow-hidden md:gap-5">
                   {Array.from({ length: 4 }, (_, index) => (
@@ -172,9 +202,9 @@ export default function GenresPage({
               <Link
                 key={genre._id || i}
                 href={getLocalizedUrl(`/genres/${genre.slug}`)}
-                className="flex min-h-[78px] flex-col justify-center gap-1 rounded-[10px] bg-[#2f2f2f] px-3.5 py-3 text-white transition-colors hover:bg-[#3f3f3f] md:px-5 lg:min-h-[130px]"
+                className="group flex min-h-[78px] flex-col justify-center gap-1 rounded-[10px] bg-[#2f2f2f] px-3.5 py-3 text-white transition-colors hover:bg-[#3f3f3f] md:px-5 lg:min-h-[130px]"
               >
-                <h2 className="text-base font-medium leading-tight md:text-[24px]">
+                <h2 className="text-base font-medium leading-tight group-hover:text-[#ff4199] group-focus-visible:text-[#ff4199] md:text-[24px]">
                   {genreDisplayName(genre, language)}
                 </h2>
                 <p className="text-sm font-normal text-white/75 md:text-[15px]">

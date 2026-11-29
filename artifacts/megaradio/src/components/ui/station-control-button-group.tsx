@@ -59,22 +59,25 @@ const NextIcon = () => (
 interface StationControlButtonGroupProps {
   className?: string;
   currentPageStation?: any; // Station from the current detail page
-  size?: 'default' | 'mobile'; // Figma: default=50px, mobile=33.46px
+  size?: 'default' | 'compact' | 'mobile';
   labels?: StationControlLabels;
   appearance?: 'default' | 'mini-player' | 'playing-section';
+  hideVote?: boolean;
 }
 
-export default function StationControlButtonGroup({ className, currentPageStation, size = 'default', labels = getStationControlLabels(), appearance = 'default' }: StationControlButtonGroupProps) {
+export default function StationControlButtonGroup({ className, currentPageStation, size = 'default', labels = getStationControlLabels(), appearance = 'default', hideVote = false }: StationControlButtonGroupProps) {
   const miniPlayer = appearance === 'mini-player';
   const playingSection = appearance === 'playing-section';
   const useFigmaIcons = miniPlayer || playingSection;
-  const iconSuffix = size === 'mobile' ? '-mobile' : '';
-  const miniIcon = (name: string) => <img src={`/icons/mini-player/${name}${iconSuffix}.svg`} alt="" aria-hidden="true" />;
-  // Size configurations based on Figma
-  const buttonSize = size === 'mobile' ? '33.46px' : '50px';
-  const buttonRadius = size === 'mobile' ? '16.73px' : '25px';
-  const iconScale = size === 'mobile' ? 0.67 : 1;
-  const gap = miniPlayer ? 'var(--mini-player-control-gap, 12px)' : size === 'mobile' ? '6px' : playingSection ? '12px' : '10px';
+  const compact = size === 'compact';
+  const controlSize = size === 'mobile' ? 'mobile' : 'default';
+  const iconSuffix = controlSize === 'mobile' ? '-mobile' : '';
+  const miniIcon = (name: string) => <img src={`/icons/mini-player/${name}${iconSuffix}.svg`}
+    width={compact ? 23 : undefined} height={compact ? 23 : undefined} alt="" aria-hidden="true" />;
+  const buttonSize = { mobile: '33.46px', compact: '38px', default: '50px' }[size];
+  const surfaceSize = { mobile: 'size-[33.46px]', compact: 'size-[38px]', default: 'size-[50px]' }[size];
+  const iconScale = { mobile: 0.67, compact: 0.78, default: 1 }[size];
+  const gap = miniPlayer ? 'var(--mini-player-control-gap, 12px)' : size === 'mobile' ? '6px' : playingSection ? 'var(--station-transport-gap, 12px)' : '10px';
   const { 
     currentStation, 
     isPlaying, 
@@ -129,7 +132,7 @@ export default function StationControlButtonGroup({ className, currentPageStatio
       {/* Previous Station Button */}
       <button 
         className="flex items-center justify-center bg-black hover:opacity-80 transition-opacity"
-        style={{ width: buttonSize, height: buttonSize, borderRadius: buttonRadius }}
+        style={{ width: buttonSize, height: buttonSize, borderRadius: '50%' }}
         onClick={playPreviousStation}
         aria-label={labels.previous}
         title={labels.previous}
@@ -144,7 +147,7 @@ export default function StationControlButtonGroup({ className, currentPageStatio
         disabled={playbackDisabled}
         aria-describedby={currentPageStation?.isListVisible === false || isStationInformationPage(currentPageStation) ? 'station-stream-unavailable' : undefined}
         className="flex items-center justify-center bg-black hover:opacity-80 transition-opacity"
-        style={{ width: buttonSize, height: buttonSize, borderRadius: buttonRadius }}
+        style={{ width: buttonSize, height: buttonSize, borderRadius: '50%' }}
         aria-label={isDisplayStationPlaying ? labels.stop : labels.play}
         title={isDisplayStationPlaying ? labels.stop : labels.play}
         data-testid="button-play-stop"
@@ -155,7 +158,7 @@ export default function StationControlButtonGroup({ className, currentPageStatio
       {/* Next Station Button */}
       <button 
         className="flex items-center justify-center bg-black hover:opacity-80 transition-opacity"
-        style={{ width: buttonSize, height: buttonSize, borderRadius: buttonRadius }}
+        style={{ width: buttonSize, height: buttonSize, borderRadius: '50%' }}
         onClick={playNextStation}
         aria-label={labels.next}
         title={labels.next}
@@ -165,20 +168,20 @@ export default function StationControlButtonGroup({ className, currentPageStatio
       </button>
 
       {/* Vote Button */}
-      <VoteButton 
+      {!hideVote && <VoteButton
         stationId={displayStation._id} 
         label={labels.vote}
-        className={size === 'mobile' ? 'w-[33.46px] h-[33.46px] rounded-[16.73px]' : 'w-[50px] h-[50px] rounded-[25px]'}
-        size={size}
-      />
+        className={surfaceSize}
+        size={controlSize}
+      />}
 
       {/* Favorite Button - Figma: 50x50 container, 34x34 icon (desktop), 33.46x33.46 container, 22px icon (mobile) */}
       <FavoriteButton 
         stationId={displayStation._id} 
-        className={size === 'mobile' ? 'w-[33.46px] h-[33.46px] rounded-[16.73px]' : 'w-[50px] h-[50px] rounded-[40.28px]'}
+        className={surfaceSize}
         customIcon={useFigmaIcons ? `/icons/mini-player/heart${iconSuffix}.svg` : favIcon}
         appearance={useFigmaIcons ? 'mini-player' : 'default'}
-        size={size}
+        size={controlSize}
         iconSizeOverride={useFigmaIcons ? undefined : size === 'mobile' ? '28px' : '40px'}
         borderWidth={size === 'mobile' ? (useFigmaIcons ? '1.338px' : '1.5px') : '2px'}
       />

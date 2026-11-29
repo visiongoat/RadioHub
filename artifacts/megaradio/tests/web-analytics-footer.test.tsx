@@ -44,12 +44,12 @@ it.each(ACTIVE_SITEMAP_LANGUAGES)('%s: inserts a full-width inline notice before
   const footer = screen.getByRole('contentinfo');
   const notice = screen.getByTestId('web-analytics-notice');
   expect(notice.parentElement).toBe(footer);
-  expect(notice.nextElementSibling).toHaveClass('container', 'mx-auto');
-  expect(notice.nextElementSibling?.querySelector('.md\\:grid-cols-12')).not.toBeNull();
+  expect(notice.nextElementSibling).toHaveClass('footer-main');
+  expect(notice.nextElementSibling?.querySelector('.footer-main__inner')).not.toBeNull();
   expect(notice).toHaveAttribute('dir', getWebAnalyticsCopy(language).direction);
   expect(footer.getAttribute('style')).toContain('144px');
   expect(footer.getAttribute('style')).toContain('safe-area-inset-bottom');
-  expect(screen.getByRole('link', { name: 'Privacy', exact: true })).toHaveAttribute('href', `/${language}/privacy-policy`);
+  expect(screen.getByRole('link', { name: 'Privacy Policy', exact: true })).toHaveAttribute('href', `/${language}/privacy-policy`);
   expect(screen.getByTestId('privacy-settings')).toBeVisible();
   expect(screen.queryByRole('dialog')).toBeNull();
 });
@@ -65,7 +65,7 @@ it('leaves all existing footer geometry untouched when no notice is eligible', (
   view.rerender(<Footer />);
   expect(footer.getAttribute('style')).toBe(style);
   expect(screen.queryByTestId('privacy-settings')).toBeNull();
-  expect(footer.querySelector('.md\\:grid-cols-12')).not.toBeNull();
+  expect(footer.querySelector('.footer-main__inner')).not.toBeNull();
   expect(markup).toContain('footer-privacy-settings');
 });
 

@@ -1,3 +1,4 @@
+import { getRetiredRegionDirectoryRedirect } from '@workspace/seo-shared/region-breadcrumbs';
 import { installTvDiagnosticsBoundary } from './lib/tv-diagnostics-boundary';
 import { applyPublicStreamCors } from "./lib/public-stream-cors";
 if (!process.env.FONTCONFIG_FILE || process.env.FONTCONFIG_FILE === '/dev/null') {
@@ -301,6 +302,12 @@ app.use((req, res, next) => {
   next();
 });
 
+app.get(/.*/, (req, res, next) => {
+  const redirectTo = getRetiredRegionDirectoryRedirect(req.path);
+  if (!redirectTo) return next();
+  res.setHeader('Cache-Control', 'no-store');
+  return res.redirect(302, redirectTo);
+});
 app.use(urlRedirectMiddleware);
 app.use(stationCountryValidator);
 

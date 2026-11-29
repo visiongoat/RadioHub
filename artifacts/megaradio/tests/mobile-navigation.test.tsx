@@ -20,15 +20,13 @@ vi.mock('wouter', () => ({
 
 import MobileNavigation from '../src/components/layout/mobile-navigation';
 
-function Harness({ authenticated = false, loading = false, onAddStation = vi.fn() }: { authenticated?: boolean; loading?: boolean; onAddStation?: () => void }) {
+function Harness({ authenticated = false, loading = false }: { authenticated?: boolean; loading?: boolean }) {
   const [open, setOpen] = useState(false);
-  const [stationForm, setStationForm] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   return <>
     <button ref={triggerRef} data-testid="open-menu" aria-expanded={open} onClick={() => setOpen(true)}>Open navigation</button>
     <input aria-label="Background search" />
-    {open && <MobileNavigation open={open} onOpenChange={setOpen} triggerRef={triggerRef} isAuthenticated={authenticated} authLoading={loading} onAddStation={() => { onAddStation(); setOpen(false); setStationForm(true); }} />}
-    {stationForm && <input aria-label="Station name" autoFocus />}
+    {open && <MobileNavigation open={open} onOpenChange={setOpen} triggerRef={triggerRef} isAuthenticated={authenticated} authLoading={loading} />}
   </>;
 }
 
@@ -103,7 +101,7 @@ describe('Mobile navigation drawer', () => {
   it('traps keyboard focus, hides the background and releases its scroll lock on Escape', async () => {
     const { user, dialog, trigger } = await openNavigation();
     const first = within(dialog).getByRole('button', { name: 'Schließen' });
-    const last = within(dialog).getByRole('button', { name: 'Deinen Sender hinzufügen' });
+    const last = within(dialog).getByRole('link', { name: 'Registrieren' });
     expect(first).toHaveFocus();
     expect(trigger.closest('[aria-hidden="true"]')).not.toBeNull();
     expect(document.body).toHaveAttribute('data-scroll-locked');
@@ -146,13 +144,8 @@ describe('Mobile navigation drawer', () => {
     expect(document.body).not.toHaveAttribute('data-scroll-locked');
   });
 
-  it('hands focus to the station form without returning it to the closed menu trigger', async () => {
-    const onAddStation = vi.fn();
-    const { user, dialog, trigger } = await openNavigation({ onAddStation });
-    await user.click(within(dialog).getByRole('button', { name: 'Deinen Sender hinzufügen' }));
-    expect(onAddStation).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Station name' })).toHaveFocus());
-    expect(trigger).not.toHaveFocus();
+  it('leaves station submission actions in the footer', async () => {
+    const { dialog } = await openNavigation();
+    expect(within(dialog).queryByRole('button', { name: 'Deinen Sender hinzufügen' })).not.toBeInTheDocument();
   });
 });

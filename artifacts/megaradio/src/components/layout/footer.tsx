@@ -1,10 +1,12 @@
+import { knownCountryCode } from '@/utils/country-flag';
+import { HeaderBrand } from './header-brand';
 import { Link, useLocation, useSearch } from "wouter";
 import { useState, Suspense, lazy, useEffect, useRef, useId } from "react";
 import { useGlobalPlayer } from "@/hooks/useGlobalPlayer";
 import { useTranslation } from "@/hooks/useTranslation";
 import { useSeoRouting } from "@/hooks/useSeoRouting";
 import { useQuery } from "@tanstack/react-query";
-import { SEO_LANGUAGES, ACTIVE_SITEMAP_LANGUAGES } from "@workspace/seo-shared/seo-config";
+import { SEO_LANGUAGES, ACTIVE_SITEMAP_LANGUAGES, CODE_TO_COUNTRY } from "@workspace/seo-shared/seo-config";
 import { BLOG_LABELS, isBlogLocale, blogPath } from '@workspace/seo-shared/blog-manifest';
 import { resolveFaqPageText } from '@workspace/seo-shared/faq-schema';
 // 🚀 LAZY: modals only load on first open — keeps Radix Select/Input
@@ -71,7 +73,23 @@ const getSocialIcon = (platform: string) => {
   }
 };
 
-export default function Footer() {
+const footerCountries = [
+  ['us', 'footer_united_states', 'United States'],
+  ['de', 'footer_germany', 'Germany'],
+  ['tr', 'footer_turkey', 'Türkiye'],
+  ['at', 'footer_austria', 'Austria'],
+  ['gb', 'footer_united_kingdom', 'United Kingdom'],
+  ['fr', 'footer_france', 'France'],
+  ['es', 'footer_spain', 'Spain'],
+  ['it', 'footer_italy', 'Italy'],
+] as const;
+
+interface FooterProps {
+  selectedCountry?: string;
+  onCountryChange?: (country: string) => void;
+}
+
+export default function Footer({ selectedCountry = 'all', onCountryChange }: FooterProps) {
   useLocation();
   useSearch();
   const adPageType = getAdSensePageType(window.location.pathname + window.location.search);
@@ -157,6 +175,11 @@ export default function Footer() {
     staleTime: 30 * 60 * 1000,
   });
   const visibleSocialLinks = socialLinks.filter(isRenderableFooterSocialLink);
+  const activeCountryCode = selectedCountry === 'all' ? '' : knownCountryCode(selectedCountry);
+  const selectCountry = (code: string) => {
+    onCountryChange?.(CODE_TO_COUNTRY[code]);
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  };
   
   // Modal states
   const [showAddStationModal, setShowAddStationModal] = useState(false);
@@ -201,9 +224,8 @@ export default function Footer() {
     <footer 
       ref={footerRef}
       lang={currentLanguage}
-      className="border-t border-white/10 bg-black bg-[length:auto_100%] bg-no-repeat text-white"
+      className="border-t border-white/10 bg-black text-white"
       style={{
-        backgroundImage: bgLoaded ? 'linear-gradient(180deg, rgba(0,0,0,.5), rgba(0,0,0,.85)), url(/images/footer-bg.webp)' : 'none',
         paddingBottom: `calc(${isPlayerEnabled ? '144px' : '0px'} + env(safe-area-inset-bottom, 0px))`,
       }}
     >
@@ -212,238 +234,72 @@ export default function Footer() {
       {showCatalogAdvertisement && <AdSenseUnit adSlot={AD_SLOTS.catalogFooter} adFormat="horizontal"
         fullWidthResponsive={true} className={`${usesInlineMobileCatalogAd(window.location.pathname + window.location.search) ? 'hidden md:block ' : ''}w-full max-w-[1206px] mx-auto px-4 pt-8 mb-8`} />}
       <WebAnalyticsConsentNotice language={currentLanguage} />
-      <div className="container mx-auto">
-        {/* Main footer grid - responsive from mobile to 4K */}
-        <div className="relative flex flex-col gap-8 pb-6 pt-8 sm:pt-12 md:pt-16 lg:pt-20 xl:pt-24
-                        md:grid md:grid-cols-12 md:gap-4 md:pb-8 lg:gap-6 xl:gap-8">
-          
-          {/* Logo and Megaradio Brand - Responsive sizing */}
-          <div className="flex min-w-0 justify-start md:col-span-3 md:self-end md:mb-[47px]">
-            <Link href={getLocalizedUrl("/")} aria-label="MegaRadio" className="inline-flex min-w-0 items-center gap-2.5 md:gap-2 lg:gap-3 xl:gap-4 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4199]">
-              <img 
-                loading="lazy"
-                width="97"
-                height="97"
-                  className="w-10 h-10 sm:w-12 sm:h-12 md:w-16 md:h-16 lg:w-20 lg:h-20 object-contain flex-shrink-0"
-                src="/header-logo-80w.webp"
-                srcSet="/header-logo-80w.webp 80w, /images/logo-icon.webp 194w"
-                sizes="(min-width: 1024px) 80px, (min-width: 768px) 64px, (min-width: 640px) 48px, 40px"
-                alt=""
-                title="MegaRadio"
-              />
-              <div className="flex min-w-0 items-center">
-                <span 
-                  className="font-bold"
-                  style={{ 
-                    fontFamily: 'Ubuntu, sans-serif',
-                    fontWeight: 700,
-                    lineHeight: '100%',
-                    letterSpacing: '0%'
-                  }}
-                >
-                  <span className="text-[26px] md:text-lg lg:text-2xl xl:text-[32px]">mega</span>
-                </span>
-                <span 
-                  style={{ 
-                    fontFamily: 'Ubuntu, sans-serif',
-                    fontWeight: 400,
-                    lineHeight: '100%',
-                    letterSpacing: '0%'
-                  }}
-                >
-                  <span className="text-[26px] md:text-lg lg:text-2xl xl:text-[32px]">radio</span>
-                </span>
-              </div>
-            </Link>
-          </div>
-
-          {/* PAGE LINKS - COMPANY AND REGIONS - Responsive columns */}
-          <div className="min-w-0 md:col-span-6">
-            <div className="grid grid-cols-2 gap-x-6 gap-y-6 text-left md:gap-x-4 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,.7fr)] lg:gap-x-5 xl:gap-x-8">
-              {/* Company Column */}
-              <div className="flex min-w-0 flex-col gap-2">
-                {translationsLoading ? (
-                  <>
-                    <div className="animate-pulse bg-gray-700 rounded h-5 w-20 mb-2"></div>
-                    <div className="grid grid-cols-1 gap-1.5">
-                      {Array(7).fill(0).map((_, index) => (
-                        <div key={index} className="animate-pulse bg-gray-700 rounded h-4 w-24"></div>
-                      ))}
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <h2 className="text-sm sm:text-base font-medium mb-1 text-white break-words">
-                      {ft('footer_company', 'Company')}
-                    </h2>
-                    <div className="grid min-w-0 grid-cols-1 gap-0.5 md:gap-1.5 [&>button]:min-w-0 [&>button]:text-sm [&>button]:leading-5 [&>button]:[overflow-wrap:anywhere] [&>button]:hyphens-auto">
-                      <Link to={getLocalizedUrl("/about")} className={footerLinkClass}>
-                        {ft('footer_about_us', 'About Us')}
-                      </Link>
-                      <Link to={blogPath(isBlogLocale(currentLanguage) ? currentLanguage : 'en')} className={footerLinkClass}>
-                        {BLOG_LABELS[isBlogLocale(currentLanguage) ? currentLanguage : 'en']}
-                      </Link>
-                      <Link to={getLocalizedUrl("/applications")} className={footerLinkClass}>
-                        {ft('footer_applications', 'Applications')}
-                      </Link>
-                      <Link to={getLocalizedUrl("/contact")} className={footerLinkClass}>
-                        {ft('footer_contact', 'Contact')}
-                      </Link>
-                      <Link to={getLocalizedUrl('/faq')} className={footerLinkClass} data-testid="footer-faq">
-                        {resolveFaqPageText(currentLanguage, localeTranslations).label}
-                      </Link>
-                      {/* Internal-link boost: Semrush flagged ~60+ localized
-                          URLs (per the May 2026 audit) for /lang/recommendations
-                          and /lang/users as having only one internal link
-                          site-wide. Linking them from the global footer gives
-                          most public pages a discovery edge to both (the
-                          footer is intentionally hidden on profile/admin/
-                          standalone views), which should clear the warning
-                          on the next crawl. */}
-                      <Link to={getLocalizedUrl("/recommendations")} className={footerLinkClass}>
-                        {ft('footer_recommendations', t('nav_for_you', 'Recommendations'))}
-                      </Link>
-                      <Link to={getLocalizedUrl("/users")} className={footerLinkClass}>
-                        {ft('footer_users', t('users', 'Listeners'))}
-                      </Link>
-                      {/* Link to the CANONICAL legal URLs (not the /pages/*
-                          duplicates). Both /terms-and-conditions and
-                          /pages/terms-and-conditions render the same component
-                          and each self-canonicals; the sitemap lists the clean
-                          form, so the footer must match it to avoid duplicate-
-                          content signals and split link equity. */}
-                      <Link to={getLocalizedUrl("/terms-and-conditions")} className={footerLinkClass}>
-                        {ft('footer_terms', 'Terms and Co.')}
-                      </Link>
-                      <Link to={getLocalizedUrl("/privacy-policy")} className={footerLinkClass}>
-                        {ft('footer_privacy', 'Privacy')}
-                      </Link>
-                      <PrivacySettingsButton language={currentLanguage} />
-                      <button
-                        type="button"
-                        className={`${footerLinkClass} bg-transparent border-0 m-0 cursor-pointer`}
-                        onClick={() => setShowAddStationModal(true)}
-                      >
-                        {ft('footer_add_station', 'Add Your Station')}
-                      </button>
-                    </div>
-                  </>
-                )}
-              </div>
-              
-              {/* Regions Column */}
-              <div className="flex min-w-0 flex-col gap-2">
-                {translationsLoading ? (
-                  <>
-                    <div className="animate-pulse bg-gray-700 rounded h-5 w-16 mb-2"></div>
-                    <div className="grid grid-cols-1 gap-1.5">
-                      {Array(7).fill(0).map((_, index) => (
-                        <div key={index} className="animate-pulse bg-gray-700 rounded h-4 w-20"></div>
-                      ))}
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <h2 className="text-sm sm:text-base font-medium mb-1 text-white break-words">
-                      {ft('footer_regions', 'Regions')}
-                    </h2>
-                    <div className="grid min-w-0 grid-cols-1 gap-0.5 md:gap-1.5">
-                      <Link to={getLocalizedUrl("/regions")} className={footerLinkClass}>
-                        {ft('footer_all_regions', 'All Regions')}
-                      </Link>
-                      <Link to={getLocalizedUrl("/regions/north-america/united-states")} className={footerLinkClass}>
-                        {ft('footer_united_states', 'United States')}
-                      </Link>
-                      <Link to={getLocalizedUrl("/regions/europe/germany")} className={footerLinkClass}>
-                        {ft('footer_germany', 'Germany')}
-                      </Link>
-                      <Link to={getLocalizedUrl("/regions/europe/turkey")} className={footerLinkClass}>
-                        {ft('footer_turkey', 'Türkiye')}
-                      </Link>
-                      <Link to={getLocalizedUrl("/regions/europe/austria")} className={footerLinkClass}>
-                        {ft('footer_austria', 'Austria')}
-                      </Link>
-                      <Link to={getLocalizedUrl("/regions/europe/united-kingdom")} className={footerLinkClass}>
-                        {ft('footer_united_kingdom', 'United Kingdom')}
-                      </Link>
-                      <Link to={getLocalizedUrl("/regions/europe/france")} className={footerLinkClass}>
-                        {ft('footer_france', 'France')}
-                      </Link>
-                      <Link to={getLocalizedUrl("/regions/europe/spain")} className={`${footerLinkClass} lg:hidden`}>
-                        {ft('footer_spain', 'Spain')}
-                      </Link>
-                      <Link to={getLocalizedUrl("/regions/europe/italy")} className={`${footerLinkClass} lg:hidden`}>
-                        {ft('footer_italy', 'Italy')}
-                      </Link>
-                    </div>
-                  </>
-                )}
-              </div>
-              
-              {/* Additional Regions Column - Hidden on small screens */}
-              <div className="hidden min-w-0 lg:flex flex-col gap-2">
-                {translationsLoading ? (
-                  <>
-                    <div className="animate-pulse bg-gray-700 rounded h-5 w-16 mb-2 invisible"></div>
-                    <div className="grid grid-cols-1 gap-1.5">
-                      {Array(2).fill(0).map((_, index) => (
-                        <div key={index} className="animate-pulse bg-gray-700 rounded h-4 w-20"></div>
-                      ))}
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <div aria-hidden="true" className="text-sm sm:text-base font-medium mb-1 text-white invisible">
-                      &nbsp;
-                    </div>
-                    <div className="grid min-w-0 grid-cols-1 gap-0.5 md:gap-1.5">
-                      <Link to={getLocalizedUrl("/regions/europe/spain")} className={footerLinkClass}>
-                        {ft('footer_spain', 'Spain')}
-                      </Link>
-                      <Link to={getLocalizedUrl("/regions/europe/italy")} className={footerLinkClass}>
-                        {ft('footer_italy', 'Italy')}
-                      </Link>
-                    </div>
-                  </>
-                )}
-              </div>
+      <div className="footer-main" data-background={bgLoaded ? 'ready' : undefined}>
+        <div className="container footer-main__inner">
+          <HeaderBrand href={getLocalizedUrl('/')} variant="footer" />
+          <nav className="footer-main__links" aria-label={ft('footer_company', 'Company')}>
+            <div>
+              <Link href={getLocalizedUrl('/about')} className={footerLinkClass}>{ft('footer_about_us', 'About Us')}</Link>
+              <Link href={getLocalizedUrl('/privacy-policy')} className={footerLinkClass}>{ft('footer_privacy', 'Privacy Policy')}</Link>
+              <Link href={getLocalizedUrl('/terms-and-conditions')} className={footerLinkClass}>{ft('footer_terms', 'Terms and Conditions')}</Link>
+              <Link href={getLocalizedUrl('/feedback')} className={footerLinkClass}>{ft('footer_feedback', 'Feedback')}</Link>
             </div>
-          </div>
-
-          {/* SOCIAL MEDIA LINKS - Responsive and bottom aligned with menu */}
-          {visibleSocialLinks.length > 0 && <div className="flex min-w-0 justify-start border-t border-white/10 pt-6 md:border-0 md:pt-0 md:justify-end md:col-span-3 md:self-end md:mb-[47px]">
-            <div className="flex min-w-0 flex-col items-start">
-              <div className="mb-[14px] text-base font-medium leading-[19px] break-words">
-                {translationsLoading ? (
-                  <div className="animate-pulse bg-gray-700 rounded h-5 w-28"></div>
-                ) : (
-                  ft('footer_social_media', 'Share Mega Radio')
-                )}
-              </div>
-              <div className="flex gap-6 flex-wrap justify-start">
-                {visibleSocialLinks.map((link) => (
-                  <a
-                    key={link._id}
-                    href={link.url}
-                    target="_blank"
-                    rel="noopener noreferrer nofollow"
-                    className="inline-flex items-center justify-center w-12 h-12 rounded-full text-white transition-opacity flex-shrink-0 hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4199] focus-visible:ring-offset-2 focus-visible:ring-offset-black"
-                    style={figmaSocialIcons[link.platform] ? undefined : { backgroundColor: platformColors[link.platform] || '#FF4199' }}
-                    aria-label={link.platform}
-                    title={link.platform}
-                  >
-                    {getSocialIcon(link.platform)}
-                  </a>
-                ))}
-              </div>
+            <div>
+              <Link href={getLocalizedUrl('/contact')} className={footerLinkClass}>{ft('footer_contact', 'Contact')}</Link>
+              <Link href={getLocalizedUrl('/')} className={footerLinkClass}>{ft('footer_play_radio', 'Play Radio')}</Link>
+              <Link href={getLocalizedUrl('/request-station')} className={footerLinkClass}>{t('modal_request_station_title', 'Request a Station')}</Link>
+              <button type="button" className={footerLinkClass} onClick={() => setShowAddStationModal(true)}>
+                {t('nav_add_your_station', 'Add Your Station')}
+              </button>
+            </div>
+          </nav>
+          {visibleSocialLinks.length > 0 && <div className="footer-social">
+            <h2 className="text-base font-medium">{ft('footer_social_media', 'Social Media')}</h2>
+            <div className="flex flex-wrap justify-center gap-6 md:justify-start">
+              {visibleSocialLinks.map(link => (
+                <a key={link._id} href={link.url} target="_blank" rel="noopener noreferrer nofollow"
+                  className="inline-flex size-12 shrink-0 items-center justify-center rounded-full text-white transition-opacity hover:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+                  style={figmaSocialIcons[link.platform] ? undefined : { backgroundColor: platformColors[link.platform] || '#FF4199' }}
+                  aria-label={link.platform} title={link.platform}>
+                  {getSocialIcon(link.platform)}
+                </a>
+              ))}
             </div>
           </div>}
         </div>
-        
-        {/* COPYRIGHT & LANGUAGE SELECTOR - Below social media */}
-        <div className="border-t border-white/10 pb-6 pt-5 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-5">
+      </div>
+
+      <div className="container footer-secondary">
+        {onCountryChange && <div className="footer-secondary__countries">
+          <h2 className="shrink-0 text-sm font-medium text-white">{t('countries', currentLanguage === 'tr' ? 'Ülkeler' : 'Countries')}</h2>
+          <ul className="flex flex-wrap justify-center gap-x-4 md:justify-start">
+            {footerCountries.map(([code, key, name]) => (
+              <li key={code}>
+                <button type="button" className={footerLinkClass} aria-pressed={activeCountryCode === code}
+                  onClick={() => selectCountry(code)}>
+                  {ft(key, name)}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>}
+        <div className="footer-secondary__links">
+          <Link href={getLocalizedUrl('/genres')} className={footerLinkClass}>{t('nav_genres', 'Genres')}</Link>
+          <Link href={blogPath(isBlogLocale(currentLanguage) ? currentLanguage : 'en')} className={footerLinkClass}>
+            {BLOG_LABELS[isBlogLocale(currentLanguage) ? currentLanguage : 'en']}
+          </Link>
+          <Link href={getLocalizedUrl('/faq')} className={footerLinkClass} data-testid="footer-faq">
+            {resolveFaqPageText(currentLanguage, localeTranslations).label}
+          </Link>
+          <Link href={getLocalizedUrl('/recommendations')} className={footerLinkClass}>
+            {ft('footer_recommendations', t('nav_for_you', 'Recommendations'))}
+          </Link>
+          <Link href={getLocalizedUrl('/users')} className={footerLinkClass}>{ft('footer_users', t('users', 'Listeners'))}</Link>
+          <PrivacySettingsButton language={currentLanguage} />
+        </div>
+        <div className="footer-bottom">
           {/* Language Selector */}
-          <div className="relative min-w-0 w-fit max-w-full sm:shrink-0" ref={languageDropdownRef}>
+          <div className="relative min-w-0 w-fit max-w-full" ref={languageDropdownRef}>
             <button
               type="button"
               ref={languageTriggerRef}
@@ -465,7 +321,7 @@ export default function Footer() {
             
             {/* Language Dropdown */}
             {isLanguageDropdownOpen && (
-              <div id={languageDropdownId} role="region" aria-label={t('search_language', 'Search language...')} className="footer-language-panel absolute bottom-full mb-2 left-0 w-72 max-w-[calc(100vw_-_2rem)] max-h-[min(320px,60dvh)] flex flex-col border border-white/15 rounded-xl shadow-2xl overflow-hidden z-50">
+              <div id={languageDropdownId} role="region" aria-label={t('search_language', 'Search language...')} className="footer-language-panel absolute bottom-full mb-2 start-1/2 -translate-x-1/2 md:start-0 md:translate-x-0 w-72 max-w-[calc(100vw_-_2rem)] max-h-[min(320px,60dvh)] flex flex-col border border-white/15 rounded-xl shadow-2xl overflow-hidden z-50">
                 <div className="p-2 border-b border-[#333]">
                   <input
                     type="text"
@@ -474,7 +330,7 @@ export default function Footer() {
                     value={languageSearchQuery}
                     onChange={(e) => setLanguageSearchQuery(e.target.value)}
                     placeholder={t('search_language', 'Search language...')}
-                    className="min-h-11 w-full px-3 py-2 bg-[#1A1A1A] border border-[#444] rounded-lg text-white text-base sm:text-sm placeholder-gray-400 focus:outline-none focus:border-[#FF4199]"
+                    className="min-h-11 w-full px-3 py-2 bg-[#1A1A1A] border border-[#444] rounded-lg text-white text-base sm:text-sm placeholder-gray-400 focus:outline-none focus:border-[#8f8f95]"
                     data-testid="language-search-input"
                   />
                 </div>
@@ -508,7 +364,7 @@ export default function Footer() {
           {translationsLoading ? (
             <div className="animate-pulse bg-gray-700 rounded h-4 w-48"></div>
           ) : (
-            <p className="min-w-0 text-xs sm:text-sm leading-5 text-left sm:text-right text-[#a5a5ad] [overflow-wrap:anywhere]">
+            <p className="min-w-0 text-xs sm:text-sm leading-5 text-center text-[#a5a5ad] [overflow-wrap:anywhere]">
               © {new Date().getFullYear()} Megaradio · {ft('footer_copyright', 'All rights reserved')}
             </p>
           )}

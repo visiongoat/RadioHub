@@ -58,9 +58,9 @@ for (const [filename, width, height, format] of expectedImages) {
 }
 
 test('the deferred footer background is a decodable public asset with identical browser and crawler responses', async () => {
-  const footer = await readFile(path.resolve(import.meta.dirname, '../../megaradio/src/components/layout/footer.tsx'), 'utf8');
+  const footer = await readFile(path.resolve(import.meta.dirname, '../../megaradio/src/components/layout/footer-controls.css'), 'utf8');
   const pathname = '/images/footer-bg.webp';
-  assert.ok(footer.includes(`url(${pathname})`));
+  assert.ok(footer.includes(`url('${pathname}')`));
   const bytes = await readFile(path.join(publicDirectory, pathname));
   const { info } = await sharp(bytes).raw().toBuffer({ resolveWithObject: true });
   assert.equal(info.width, 673);

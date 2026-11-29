@@ -8,7 +8,7 @@ export const LEGAL_LOCALES = ['en', 'es', 'fr', 'de', 'pt', 'it', 'ru', 'ar', 'z
 export type LegalLocale = typeof LEGAL_LOCALES[number];
 export type LegalPageKind = 'privacy' | 'terms';
 export interface LegalGroup { title: string; text: string; items: readonly string[] }
-export interface LegalSection { title: string; text?: string; items?: readonly string[]; groups?: readonly LegalGroup[]; contact?: boolean }
+export interface LegalSection { id?: 'data-deletion'; title: string; text?: string; items?: readonly string[]; groups?: readonly LegalGroup[]; contact?: boolean }
 export interface LegalPageCopy { title: string; subtitle: string; sections: readonly LegalSection[] }
 export interface LegalLocaleCopy { email: string; privacy: LegalPageCopy; terms: LegalPageCopy }
 
@@ -21,6 +21,7 @@ export const EN_LEGAL_CONTENT: LegalLocaleCopy = {
   email: 'Email',
   privacy: {
     title: 'Privacy Policy', subtitle: 'Your privacy and data protection information', sections: [
+      { id: 'data-deletion', title: 'Delete your account and Facebook data', text: 'In the MegaRadio mobile app, open Profile → Delete Account and complete the deletion confirmation. If you cannot access your account, send a request to delete your account and Facebook sign-in data from your registered email address to privacy@themegaradio.com. Do not send passwords or sign-in codes.' },
       { title: 'Introduction', text: 'At Mega Radio ("we," "our," or "us"), we respect your privacy and are committed to protecting your personal data. This privacy policy explains how we collect, use, and safeguard your information when you use our radio streaming service.' },
       { title: 'Information We Collect', groups: [
         { title: 'Personal Information', text: 'When you create an account or contact us, we may collect:', items: ['Name and email address', 'Username and password', 'Profile information and preferences', 'Communication history with our support team'] },
@@ -58,6 +59,7 @@ export const EN_LEGAL_CONTENT: LegalLocaleCopy = {
 export const DE_LEGAL_CONTENT: LegalLocaleCopy = {
   email: 'E-Mail',
   privacy: { title: 'Datenschutzerklärung', subtitle: 'Informationen zu Ihrer Privatsphäre und zum Datenschutz', sections: [
+    { id: 'data-deletion', title: 'Konto und Facebook-Daten löschen', text: 'Öffne in der MegaRadio-App Profil → Konto löschen und bestätige die Löschung. Falls du keinen Zugriff auf dein Konto hast, sende deine Anfrage zur Löschung des Kontos und der Facebook-Anmeldedaten von deiner registrierten E-Mail-Adresse an privacy@themegaradio.com. Sende keine Passwörter oder Anmeldecodes.' },
     { title: 'Einleitung', text: 'Bei Mega Radio („wir“, „uns“ oder „unser“) achten wir Ihre Privatsphäre und setzen uns für den Schutz Ihrer personenbezogenen Daten ein. Diese Datenschutzerklärung erläutert, wie wir Ihre Informationen erfassen, verwenden und schützen, wenn Sie unseren Radio-Streaming-Dienst nutzen.' },
     { title: 'Welche Informationen wir erfassen', groups: [
       { title: 'Personenbezogene Informationen', text: 'Wenn Sie ein Konto erstellen oder uns kontaktieren, können wir Folgendes erfassen:', items: ['Name und E-Mail-Adresse', 'Benutzername und Passwort', 'Profilinformationen und Einstellungen', 'Kommunikationsverlauf mit unserem Supportteam'] },
@@ -92,6 +94,7 @@ export const DE_LEGAL_CONTENT: LegalLocaleCopy = {
 export const TR_LEGAL_CONTENT: LegalLocaleCopy = {
   email: 'E-posta',
   privacy: { title: 'Gizlilik Politikası', subtitle: 'Gizliliğiniz ve kişisel verilerin korunması hakkında bilgiler', sections: [
+    { id: 'data-deletion', title: 'Hesap ve Facebook verilerini silme', text: 'MegaRadio mobil uygulamasında Profil → Hesabı Sil yolunu açıp silme onayını tamamlayabilirsin. Hesabına erişemiyorsan, hesabında kayıtlı e-posta adresinden privacy@themegaradio.com adresine hesap ve Facebook giriş verilerini silme talebini gönder. Şifreni veya giriş kodlarını gönderme.' },
     { title: 'Giriş', text: 'Mega Radio olarak („biz“, „bize“ veya „bizim“) gizliliğinize saygı duyuyor ve kişisel verilerinizi korumayı taahhüt ediyoruz. Bu gizlilik politikası, radyo yayın hizmetimizi kullandığınızda bilgilerinizi nasıl topladığımızı, kullandığımızı ve koruduğumuzu açıklar.' },
     { title: 'Topladığımız bilgiler', groups: [
       { title: 'Kişisel bilgiler', text: 'Hesap oluşturduğunuzda veya bizimle iletişime geçtiğinizde şunları toplayabiliriz:', items: ['Ad ve e-posta adresi', 'Kullanıcı adı ve şifre', 'Profil bilgileri ve tercihler', 'Destek ekibimizle iletişim geçmişi'] },

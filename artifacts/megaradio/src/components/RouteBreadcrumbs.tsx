@@ -119,7 +119,7 @@ function computeItems(params: {
   lastItemName?: string;
 }): BreadcrumbItem[] {
   const { language, cleanPath, t, localeTranslations, lastItemName } = params;
-  if (!cleanPath || cleanPath === '/' || cleanPath === '') return [];
+  if (!cleanPath || cleanPath === '/' || cleanPath === '/about') return [];
   // The shared editorial renderer owns the fully localized breadcrumb and
   // matching JSON-LD, including article titles rather than slug-derived text.
   if (cleanPath === '/blog' || cleanPath.startsWith('/blog/')) return [];

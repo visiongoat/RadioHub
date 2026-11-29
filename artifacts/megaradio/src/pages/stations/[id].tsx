@@ -1,10 +1,9 @@
+import {PlaybackSubtitle,playbackTrack} from '@/components/playback-subtitle';
 import { useRoute, Link, useLocation, useSearch } from "wouter";
 import { useQuery } from "@tanstack/react-query";
-import { useState, useEffect, lazy, Suspense, memo, useCallback, useMemo } from "react";
+import { useState, useEffect, lazy, Suspense, memo, useCallback, useMemo, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
-import { useAuth } from "@/hooks/useAuth";
-import { useStationRatings } from '@/hooks/useStationRatings';
 import { useStationRelatedStations, useStationDetailExpansion } from '@/hooks/useStationRelatedStations';
 import { usePremiumStatus } from "@/hooks/usePremiumStatus";
 import { getAdSensePageType } from '@/lib/adsense-runtime';
@@ -13,12 +12,15 @@ import { useTranslation } from "@/hooks/useTranslation";
 import { stationQueryFreshness } from '@/lib/station-query-policy';
 import { useGlobalPlayer } from "@/hooks/useGlobalPlayer";
 import FavoriteButton from "@/components/ui/favorite-button";
+import VoteButton from "@/components/ui/vote-button";
+import { countryFlagUrl } from "@/utils/country-flag";
 import { useSeoRouting } from "@/hooks/useSeoRouting";
 import { SeoHead } from "@/components/SeoHead";
 import { useBreadcrumbLastItemName } from "@/components/RouteBreadcrumbs";
 import { getStationUrl } from "@/utils/slugs";
+import { PlaybackVolumeControl } from '@/components/ui/playback-volume-control';
 import StationControlButtonGroup from "@/components/ui/station-control-button-group";
-import MusicServiceIcon from "@/components/ui/music-service-icon";
+import { StationTrackLinks } from "@/components/stations/station-track-links";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { StationStreamAvailability } from '@/components/StationStreamAvailability';
 import { StationArticle } from '@/components/stations/station-article';
@@ -38,12 +40,12 @@ import { selectStationVisibleDescription } from '@workspace/seo-shared/station-d
 import { getStationCountryName, getStationCountryQuery, getRetiredLocaleFromPath } from '@workspace/seo-shared/seo-config';
 import { getStationRelatedHeading, getStationInformationCopy, isStationInformationPage } from '@workspace/seo-shared/station-page-copy';
 import AnimatedEqualizer from "@/components/ui/animated-equalizer";
-import { StarRating } from "@/components/star-rating";
 import { ListeningTimer } from "@/components/ui/listening-timer";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import "@/components/stations/station-playing-section.css";
 
 // Lazy load below-the-fold components for performance
+const StationLiveChat = lazy(() => import('@/components/stations/station-live-chat'));
 const AdCarousel = lazy(() => import("@/components/ad-carousel").then(m => ({ default: m.AdCarousel })));
 const AdSenseUnit = lazy(() => import("@/components/ads/AdSenseUnit"));
 
@@ -176,14 +178,13 @@ export default function StationDetails() {
     gcTime: 10 * 60 * 1000, // Keep in cache for 10 minutes
   });
   
-  const { user, isAuthenticated } = useAuth();
   const { isActive: isAdFree, isLoading: premiumLoading, error: premiumError } = usePremiumStatus();
   const showAdvertisements = !isAdFree && !premiumLoading && !premiumError
     && getAdSensePageType(window.location.pathname + window.location.search) === 'station';
   const { t, language, localeTranslations } = useTranslation();
   const controlLabels = useMemo(() => getStationControlLabels(language, localeTranslations), [language, localeTranslations]);
   const { toast } = useToast();
-  const { currentStation, isPlaying, playStation, pauseStation, stopStation, stationMeta, hasError } = useGlobalPlayer();
+  const { currentStation, isPlaying, playStation, pauseStation, stopStation, stationMeta, hasError, isLoading: playbackLoading } = useGlobalPlayer();
 
   // Apply radio theme
   useEffect(() => {
@@ -252,7 +253,15 @@ export default function StationDetails() {
   const canUseBootstrap = !(apiStatus >= 400 && apiStatus < 500 && apiStatus !== 408 && apiStatus !== 429);
   const station = apiStation ?? (canUseBootstrap ? bootstrapStation : undefined);
   const stationEditorial = getStationEditorial(station, language, window.location.pathname);
-  const stationRatings = useStationRatings(station?._id, user?._id);
+  const [chatStationId, setChatStationId] = useState<string | null>(null);
+  const chatTrigger = useRef<HTMLButtonElement>(null);
+  const chatOpen = Boolean(station && chatStationId === station._id);
+  const chatAvailable = /^[a-f0-9]{24}$/i.test(station?._id ?? '');
+  const chatLabel = t('station_live_chat', language === 'tr' ? 'Canlı sohbet' : 'Live chat');
+
+  useEffect(() => {
+    setChatStationId(null);
+  }, [identifier]);
 
   // Task #371: publish the station name into the layout breadcrumb so the
   // last crumb shows the real name (matches SSR's stationData.name) instead
@@ -283,6 +292,7 @@ export default function StationDetails() {
   // Get detected country for similar stations filtering
   const detectedCountry = (locationData as any)?.location?.country;
   const stationCountryName = getStationCountryName(station || {}, language);
+  const stationFlag = countryFlagUrl(station?.countryCode);
   const stationCountryQuery = getStationCountryQuery(station || {});
   const targetCountry = stationCountryQuery || getStationCountryQuery({ country: detectedCountry });
 
@@ -397,6 +407,10 @@ export default function StationDetails() {
 
 
   const isCurrentStationPlaying = currentStation?._id === station?._id && isPlaying;
+  const pageStationMeta = currentStation?._id === station?._id ? stationMeta : null;
+  const pageTrack = station ? playbackTrack(pageStationMeta,station.name) : undefined;
+  const rawTags: unknown = station?.tags;
+  const stationTags = typeof rawTags === 'string' ? rawTags.split(',').map(tag => tag.trim()).filter(Boolean).slice(0, 3) : [];
 
 
   const handleShare = () => {
@@ -412,25 +426,6 @@ export default function StationDetails() {
         title: t('success_link_copied', 'Link Copied'),
         description: t('success_station_link_copied', 'Station link copied to clipboard'),
       });
-    }
-  };
-
-  const submitRating = async (rating: number, comment?: string) => {
-    try {
-      await stationRatings.submitRating(rating, comment);
-      toast({ 
-        title: `${station.name}: ${t('success_rating_saved', 'Rating saved')}`,
-        description: t('success_thank_you_feedback', 'Thank you for your feedback!') 
-      });
-      return true;
-    } catch (error) {
-      console.error('Rating submission error:', error);
-      toast({ 
-        title: t('error_rating_failed', 'Rating failed'), 
-        description: t('error_try_again', 'Please try again later.'),
-        variant: "destructive"
-      });
-      return false;
     }
   };
 
@@ -575,21 +570,23 @@ export default function StationDetails() {
                 opacity: 1,
                 backgroundImage: `url(${bgGradient})`,
                 backgroundSize: '100% 100%',
-                backgroundRepeat: 'no-repeat'
+                backgroundRepeat: 'no-repeat',
+                ...(chatOpen && { maskImage: 'linear-gradient(to bottom, #000 68%, transparent)' }),
               }}
             />
             <div className="container m-auto relative z-10">
-              <div className="items-center justify-between gap-4 py-2 md:py-[38.5px] md:min-h-[351px] md:flex bg-[#151515] md:bg-transparent rounded">
+              <div className={chatOpen
+                ? 'grid items-start gap-5 rounded bg-[#151515] p-2 md:bg-transparent md:px-0 md:py-[27px] lg:grid-cols-[minmax(0,1fr)_minmax(0,43%)]'
+                : 'items-start justify-between gap-4 py-2 md:pb-[14px] md:pt-[63px] md:min-h-[351px] md:flex bg-[#151515] md:bg-transparent rounded'}>
+                <div className={`min-w-0 flex-1 ${chatOpen ? 'lg:pt-9' : ''}`}>
                 {/* Mobile: Full width, Desktop: flex to use available width */}
-                <div className="flex p-4 md:p-0 w-full max-w-full md:flex-1 md:h-[224px]">
+                <div className={`station-playing-main p-4 md:p-0 ${chatOpen ? 'station-playing-main--with-chat' : ''}`}>
                   {/* Station Image - Figma: Mobile 79x79, Desktop 224x224, border-radius 11.14px, border 2.24px */}
                   <div 
-                    className="w-[79px] h-[79px] md:w-[224px] md:h-[224px] flex-shrink-0 overflow-hidden border-[#424242]"
-                    style={{
-                      borderRadius: '11.14px',
-                      borderWidth: '2.24px',
-                      borderStyle: 'solid'
-                    }}
+                    data-testid="station-playing-cover"
+                    className={`station-playing-cover relative size-[79px] shrink-0 overflow-hidden rounded-[7.9px] border-[1.6px] border-[#424242] ${chatOpen
+                      ? 'md:size-[146px]'
+                      : 'md:size-[224px] md:rounded-[11.144px] md:border-[2.24px] md:shadow-[0_6.686px_53.491px_#04282c]'}`}
                   >
                     <StationLogo 
                       station={station} 
@@ -597,26 +594,37 @@ export default function StationDetails() {
                       priority={true}
                       className="w-full h-full"
                     />
+                    {station.bitrate >= 128 && <img className="absolute start-1.5 top-1.5 md:start-3 md:top-3"
+                      src="/icons/playing-section/hq.svg" width="28" height="16" alt="HQ" />}
                   </div>
 
                   {/* Station Info and Controls - Figma Layout */}
-                  <div className="flex-1 flex flex-col justify-between pl-3 md:pl-6 md:py-2 pt-2 md:pt-3 min-w-0 overflow-hidden">
+                  <div className={`station-playing-info relative min-w-0 pt-1 ${chatOpen ? 'md:pt-0' : 'md:pt-[9px]'}`}>
                     {/* Top Section: Equalizer + Station Name + Vote Count */}
-                    <div className="min-w-0 overflow-hidden">
-                      {/* Equalizer Row */}
-                      <div className="flex items-center mb-1">
-                        {/* Equalizer Animation - Pink #FF4199 */}
+                    <div className="min-w-0">
+                      <div className="station-playing-equalizer" aria-hidden="true">
                         <AnimatedEqualizer isPlaying={isCurrentStationPlaying} color="#FF4199" />
+                      </div>
+                      <div className="station-playing-actions" data-testid="station-playing-actions">
+                        <VoteButton stationId={station._id} label={controlLabels.vote} appearance="plain"
+                          className="size-9" size={isMobile ? 'mobile' : 'default'} />
+                        {chatAvailable && <button type="button" ref={chatTrigger}
+                          className="station-chat-trigger"
+                          data-invite={!chatOpen || undefined}
+                          aria-label={chatLabel} aria-expanded={chatOpen}
+                          aria-controls={chatOpen ? 'station-live-chat' : undefined}
+                          onClick={() => setChatStationId(chatOpen ? null : station._id)}>
+                          <span className="station-chat-trigger__glyph" aria-hidden="true" />
+                        </button>}
                       </div>
 
                       {/* Station Name + Vote Count Row - bottom aligned */}
-                      <div className="flex items-end gap-2 md:gap-3">
+                      <div className="mt-2 flex items-end gap-2 md:mt-[9px] md:gap-3">
                         {/* Station Name - Figma: Mobile 16px/700 | Desktop 32px/500 - NO truncate */}
                         <h1 
-                          className="text-white text-left text-base md:text-[32px] font-bold md:font-medium"
+                          className="text-white text-left text-base md:text-[32px] font-bold md:font-medium min-w-0 break-words leading-none md:leading-[38px]"
                           style={{ 
-                            fontFamily: "'Ubuntu', system-ui, sans-serif",
-                            lineHeight: '100%'
+                            fontFamily: "'Ubuntu', system-ui, sans-serif"
                           }}
                         >
                           {station.name}
@@ -634,101 +642,32 @@ export default function StationDetails() {
                       {/* Now Playing Meta or Country - Figma: Mobile 14px/500 | Desktop 16px/500 */}
                       {/* Mobile: 35 char limit for song title */}
                       <div 
-                        className="text-gray-300 truncate mt-1 text-left text-sm md:text-base max-w-full overflow-hidden"
+                        className="text-gray-300 truncate mt-1 md:mt-[6px] text-left text-sm leading-4 md:text-base md:leading-[18px] max-w-full overflow-hidden"
                         style={{ 
                           fontFamily: "'Ubuntu', system-ui, sans-serif",
-                          fontWeight: 500,
-                          lineHeight: '100%'
+                          fontWeight: 500
                         }}
                       >
-                        {stationMeta && stationMeta.title ? (
-                          stationMeta.artist && stationMeta.artist !== stationMeta.title ? (
-                            <>
-                              {/* Mobile: 35 char limit */}
-                              <span className="md:hidden">
-                                {(`${stationMeta.artist} - ${stationMeta.title}`).length > 35 
-                                  ? (`${stationMeta.artist} - ${stationMeta.title}`).substring(0, 35) + '...'
-                                  : `${stationMeta.artist} - ${stationMeta.title}`}
-                              </span>
-                              {/* Desktop: full text */}
-                              <span className="hidden md:inline">{stationMeta.artist} - {stationMeta.title}</span>
-                            </>
-                          ) : (
-                            <>
-                              {/* Mobile: 35 char limit */}
-                              <span className="md:hidden">
-                                {stationMeta.title.length > 35 
-                                  ? stationMeta.title.substring(0, 35) + '...'
-                                  : stationMeta.title}
-                              </span>
-                              {/* Desktop: full text */}
-                              <span className="hidden md:inline">{stationMeta.title}</span>
-                            </>
-                          )
-                        ) : (
-                          <span>{stationCountryName}</span>
-                        )}
+                        <PlaybackSubtitle className="station-playing-subtitle" stationId={station._id} stationName={station.name} metadata={pageStationMeta} playing={isPlaying} buffering={playbackLoading} error={hasError} active={currentStation?._id===station._id} fallback={stationCountryName}/>
                       </div>
                     </div>
 
-                    {/* Meta Actions - Desktop (YouTube, Spotify, Deezer, Chromecast, Share) */}
-                    <div className="py-2 hidden md:flex items-center gap-3">
-                      {stationMeta && stationMeta.title && (
-                        <>
-                          {/* YouTube Button - 26x26 */}
-                          <button 
-                            onClick={() => {
-                              const query = encodeURIComponent(`${stationMeta.artist || ''} ${stationMeta.title || ''}`.trim());
-                              window.open(`https://www.youtube.com/results?search_query=${query}`, '_blank');
-                            }}
-                            className="hover:opacity-80 transition-opacity flex-shrink-0"
-                            title={t('button_search_youtube', 'Search on YouTube')}
-                          >
-                            <MusicServiceIcon service="youtube" />
-                          </button>
-                          
-                          {/* Spotify Button - 26x26 */}
-                          <button 
-                            onClick={() => {
-                              const query = encodeURIComponent(`${stationMeta.artist || ''} ${stationMeta.title || ''}`.trim());
-                              window.open(`https://open.spotify.com/search/${query}`, '_blank');
-                            }}
-                            className="hover:opacity-80 transition-opacity flex-shrink-0"
-                            title={t('button_search_spotify', 'Search on Spotify')}
-                          >
-                            <MusicServiceIcon service="spotify" />
-                          </button>
-                          
-                          {/* Deezer Button - 26x26 */}
-                          <button 
-                            onClick={() => {
-                              const query = encodeURIComponent(`${stationMeta.artist || ''} ${stationMeta.title || ''}`.trim());
-                              window.open(`https://www.deezer.com/search/${query}`, '_blank');
-                            }}
-                            className="hover:opacity-80 transition-opacity flex-shrink-0"
-                            title={t('button_search_deezer', 'Search on Deezer')}
-                          >
-                            <MusicServiceIcon service="deezer" />
-                          </button>
-                        </>
-                      )}
-                      
-                      {/* Share Button - 26x26 */}
-                      <button 
-                        onClick={handleShare}
-                        className="hover:opacity-80 transition-opacity flex-shrink-0" 
-                        title={controlLabels.share}
-                        aria-label={controlLabels.share}
-                      >
-                        <img src={shareIcon} alt={controlLabels.share} style={{ width: 26, height: 26 }} />
+                    <div className={`hidden items-center gap-[9px] md:flex ${chatOpen ? 'mt-[10px]' : 'mt-[19px]'}`}>
+                      <StationTrackLinks track={pageTrack} />
+                      <button type="button" onClick={handleShare}
+                        className="shrink-0 rounded-full hover:opacity-80"
+                        title={controlLabels.share} aria-label={controlLabels.share}>
+                        <img src={shareIcon} alt="" width={26} height={26} />
                       </button>
                     </div>
 
-                    {/* Station Control Buttons - extra margin on mobile */}
-                    <div className="mt-4 md:mt-0">
-                      <StationControlButtonGroup currentPageStation={station} labels={controlLabels} appearance="playing-section" size={isMobile ? 'mobile' : 'default'} />
-                      <StationStreamAvailability station={station} language={language} />
+                  </div>
+                  <div className="station-playing-controls">
+                    <div className="station-playing-transport">
+                      <StationControlButtonGroup currentPageStation={station} labels={controlLabels} appearance="playing-section" hideVote size={isMobile ? 'mobile' : chatOpen ? 'compact' : 'default'} />
+                      <PlaybackVolumeControl className="station-playing-volume hidden md:flex" />
                     </div>
+                    <StationStreamAvailability station={station} language={language} />
                   </div>
                 </div>
 
@@ -739,49 +678,10 @@ export default function StationDetails() {
 
                 {/* Mobile Meta Actions - Left: YouTube, Spotify, Deezer | Right: Chromecast, Share */}
                 <div className="flex justify-between items-center px-4 pt-4 pb-2 md:hidden">
-                  {/* Left side - Music search buttons */}
                   <div className="flex items-center gap-4">
-                    {stationMeta && stationMeta.title && (
-                      <>
-                        {/* Mobile YouTube Button - 26x26 */}
-                        <button 
-                          onClick={() => {
-                            const query = encodeURIComponent(`${stationMeta.artist || ''} ${stationMeta.title || ''}`.trim());
-                            window.open(`https://www.youtube.com/results?search_query=${query}`, '_blank');
-                          }}
-                          className="hover:opacity-80 transition-opacity flex-shrink-0"
-                          title={t('button_search_youtube', 'Search on YouTube')}
-                        >
-                          <MusicServiceIcon service="youtube" />
-                        </button>
-                        
-                        {/* Mobile Spotify Button - 26x26 */}
-                        <button 
-                          onClick={() => {
-                            const query = encodeURIComponent(`${stationMeta.artist || ''} ${stationMeta.title || ''}`.trim());
-                            window.open(`https://open.spotify.com/search/${query}`, '_blank');
-                          }}
-                          className="hover:opacity-80 transition-opacity flex-shrink-0"
-                          title={t('button_search_spotify', 'Search on Spotify')}
-                        >
-                          <MusicServiceIcon service="spotify" />
-                        </button>
-                        
-                        {/* Mobile Deezer Button - 26x26 */}
-                        <button 
-                          onClick={() => {
-                            const query = encodeURIComponent(`${stationMeta.artist || ''} ${stationMeta.title || ''}`.trim());
-                            window.open(`https://www.deezer.com/search/${query}`, '_blank');
-                          }}
-                          className="hover:opacity-80 transition-opacity flex-shrink-0"
-                          title={t('button_search_deezer', 'Search on Deezer')}
-                        >
-                          <MusicServiceIcon service="deezer" />
-                        </button>
-                      </>
-                    )}
+                    <StationTrackLinks track={pageTrack} />
                   </div>
-                  
+
                   {/* Right side - Share */}
                   <div className="flex items-center gap-4">
                     {/* Mobile Share Button - 26x26 */}
@@ -791,18 +691,25 @@ export default function StationDetails() {
                       aria-label={controlLabels.share}
                       title={controlLabels.share}
                     >
-                      <img src={shareIcon} alt={controlLabels.share} style={{ width: 26, height: 26 }} />
+                      <img src={shareIcon} alt="" style={{ width: 26, height: 26 }} />
                     </button>
                   </div>
                 </div>
 
-                {/* Desktop Ad Space - reserve the 250px slot + 24px top margin
-                    in a grid track: responsive AdSense rewrites ancestor height
-                    and min-height. The 218px carousel and premium layout stay unchanged. */}
-                <div className={isAdFree ? 'mt-4 text-center sm:mt-0 hidden md:block' : 'mt-4 text-center sm:mt-0 hidden md:grid'}
+                </div>
+                {chatOpen ? (
+                  <Suspense fallback={<div role="status" className="grid min-h-[408px] place-items-center rounded-lg bg-[#262626] text-white">{t('general_loading', 'Loading…')}</div>}>
+                    <StationLiveChat key={station._id} stationId={station._id} onClose={() => {
+                      setChatStationId(null);
+                      requestAnimationFrame(() => chatTrigger.current?.focus({ preventScroll: true }));
+                    }} />
+                  </Suspense>
+                ) : (
+                /* Desktop Ad Space */
+                <div className={isAdFree ? 'mt-4 text-center sm:mt-0 hidden lg:block' : 'mt-4 text-center sm:mt-0 hidden lg:grid'}
                   data-testid="station-desktop-ad-frame"
                   style={isAdFree ? undefined : { width: '224px', flexShrink: 0, gridTemplateRows: 'minmax(274px, auto)' }}>
-                  <div className="mt-6" style={isAdFree ? undefined : { minHeight: '250px' }}>
+                  <div style={isAdFree ? undefined : { minHeight: '250px' }}>
                     {showAdvertisements && (advertisements && advertisements.some((ad: any) => ad.position === 'desktop_sidebar' && ad.isActive) ? (
                       <Suspense fallback={<div className="bg-gray-800 rounded flex items-center justify-center text-gray-400 w-[218px] h-[218px] flex-none animate-pulse" />}>
                         <AdCarousel
@@ -820,132 +727,38 @@ export default function StationDetails() {
                     ))}
                   </div>
                 </div>
+                )}
               </div>
             </div>
           </div>
 
-          {/* Player About Section - Exact match to original GitHub repository */}
-          <div className="bg-[#101010] md:bg-[#151515]">
-            <div className="container m-auto">
-              <div className="block items-center justify-between py-4 md:flex md:py-8">
-                <div>
-                  <div className="mb-2 text-base font-bold text-white">{t('station_about_station', 'About the station')}</div>
-                  <div className="mb-2 w-full text-white">
-                    {isStationInformationPage(station) && (
-                      <p className="station-intro mb-3">{getStationInformationCopy(language, station.name).intro}</p>
-                    )}
-                    {/* Keep the complete article in the DOM; only its visual height is clamped. */}
-                    <StationArticle
-                      text={stationEditorial?.summary ?? selectStationVisibleDescription(station, language, getStationCountryName(station, 'en'))}
-                      expanded={isAboutExpanded}
-                      onExpandedChange={setIsAboutExpanded}
-                      moreLabel={t('general_more', 'more')}
-                      lessLabel={t('faq_show_less', 'less')}
-                    />
-                  </div>
-
-                  {/* Genuine listener ratings, scoped to station and viewer.
-                      Radio-Browser popularity votes are not star ratings. */}
-                  <div className="py-2" data-testid="station-rating-widget">
-                    <StarRating
-                      stationId={station._id}
-                      ratingScopeKey={stationRatings.ratingScopeKey}
-                      initialRating={stationRatings.userRating?.rating ?? 0}
-                      initialComment={stationRatings.userRating?.comment ?? ''}
-                      averageRating={stationRatings.stats?.averageRating ?? 0}
-                      totalRatings={stationRatings.stats?.totalRatings ?? 0}
-                      statsStatus={stationRatings.statsStatus}
-                      onRatingSubmit={submitRating}
-                      showStats={true}
-                      editable={true}
-                    />
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2 md:gap-3 py-3">
-                    {/* Country Flag - Figma: 20x20, perfectly circular, no border - only show if countryCode exists */}
-                    {stationCountryName && station.countryCode && station.countryCode.trim() !== '' && (
-                      <TooltipProvider delayDuration={200}>
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <div 
-                              style={{ 
-                                width: '20px', 
-                                height: '20px', 
-                                borderRadius: '50%',
-                                overflow: 'hidden',
-                                flexShrink: 0,
-                                cursor: 'pointer'
-                              }}
-                            >
-                              <img 
-                                src={`https://flagcdn.com/w80/${station.countryCode.toLowerCase()}.png`}
-                                srcSet={`https://flagcdn.com/w40/${station.countryCode.toLowerCase()}.png 1x, https://flagcdn.com/w80/${station.countryCode.toLowerCase()}.png 2x`}
-                                alt={stationCountryName}
-                                width={20}
-                                height={20}
-                                loading="lazy"
-                                decoding="async"
-                                style={{ 
-                                  width: '100%', 
-                                  height: '100%', 
-                                  maxWidth: '100%',
-                                  objectFit: 'cover',
-                                  display: 'block'
-                                }}
-                                onError={(e) => {
-                                  (e.target as HTMLImageElement).src = '/images/no-image.webp';
-                                }}
-                              />
-                            </div>
-                          </TooltipTrigger>
-                          <TooltipContent 
-                            side="top" 
-                            className="bg-[#1A1A1A] text-white border border-[#333333] px-3 py-1.5 text-sm font-medium"
-                            style={{ 
-                              boxShadow: '0 4px 12px rgba(0, 0, 0, 0.4)',
-                              fontFamily: 'Ubuntu, sans-serif'
-                            }}
-                          >
-                            {stationCountryName}
-                          </TooltipContent>
-                        </Tooltip>
-                      </TooltipProvider>
-                    )}
-                    
-                    {station.codec && station.codec !== '' && (
-                      <button 
-                        className="rounded bg-[#4D4D4D] px-3 py-1 text-white font-sans whitespace-nowrap"
-                        style={{ fontWeight: 500, fontSize: '14px', lineHeight: '100%' }}
-                      >
-                        {station.codec}
-                      </button>
-                    )}
-                    
-                    {station.bitrate && station.bitrate !== 0 && (
-                      <button 
-                        className="rounded bg-[#4D4D4D] px-3 py-1 text-white font-sans whitespace-nowrap"
-                        style={{ fontWeight: 500, fontSize: '14px', lineHeight: '100%' }}
-                      >
-                        {station.bitrate} kbps
-                      </button>
-                    )}
-                    
-                    {(station as any).tags && (station as any).tags.split(',').slice(0, 3).map((tag: string, index: number) => (
-                      <button 
-                        key={index} 
-                        className="rounded bg-[#4D4D4D] px-3 py-1 capitalize text-white font-sans whitespace-nowrap"
-                        style={{ fontWeight: 500, fontSize: '14px', lineHeight: '100%' }}
-                      >
-                        {tag.trim()}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                
-                {/* Download App section removed from here - it exists at bottom with proper gradient design */}
+          <section className="station-about" aria-labelledby="station-about-title">
+            <div className="container">
+              <h2 id="station-about-title" className="station-about__title">{t('station_about_station', 'About the station')}</h2>
+              <div className="station-about__copy">
+                {isStationInformationPage(station) && (
+                  <p className="station-intro mb-3">{getStationInformationCopy(language, station.name).intro}</p>
+                )}
+                <StationArticle
+                  text={stationEditorial?.summary ?? selectStationVisibleDescription(station, language, getStationCountryName(station, 'en'))}
+                  expanded={isAboutExpanded}
+                  onExpandedChange={setIsAboutExpanded}
+                  moreLabel={t('general_more', 'more')}
+                  lessLabel={t('faq_show_less', 'less')}
+                />
               </div>
+              <ul className="station-about__details">
+                {stationFlag && <li>
+                  <img className="station-about__flag" src={stationFlag} alt={stationCountryName}
+                    width={20} height={20} loading="lazy" decoding="async" />
+                </li>}
+                {Number(station.bitrate) > 0 && <li className="station-about__tag">{station.bitrate} kbps</li>}
+                {station.codec?.trim() && <li className="station-about__tag">{station.codec}</li>}
+                {stationFlag && <li className="station-about__tag">{station.countryCode?.trim().toUpperCase()}</li>}
+                {stationTags.map((tag, index) => <li key={index} className="station-about__tag">{tag}</li>)}
+              </ul>
             </div>
-          </div>
+          </section>
 
           <div className="container m-auto space-y-4 pb-10 text-white">
             {/* Similar Radios Section - Independent Loading */}

@@ -3,8 +3,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 export const SIGNUP_PROMPT_STORAGE_KEY = 'megaradio:signup-prompt:next-eligible-at:v1';
 export const SIGNUP_PROMPT_INTERVAL_MS = 24 * 60 * 60 * 1000;
 export const SIGNUP_PROMPT_SNOOZE_MS = 7 * SIGNUP_PROMPT_INTERVAL_MS;
-export const SIGNUP_BANNER_DELAY_MS = 60 * 1000;
 export const SIGNUP_MODAL_DELAY_MS = 2 * 60 * 1000;
+export const SIGNUP_IDLE_MS = 15 * 1000;
+const PROMPT_RECHECK_MS = 1000;
+const ACTIVITY_EVENTS = ['pointerdown', 'keydown', 'scroll'] as const;
+const BLOCKING_SURFACES = '[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"], dialog[open], [data-country-dropdown], [data-testid="hero-search-backdrop"]';
 const PREFERENCE_EVENT = 'megaradio:signup-prompt-preference';
 
 // Remounts must respect Later even when private-mode storage is unavailable.
@@ -64,15 +67,29 @@ export function useSignupPrompt({ eligible, delayMs }: SignupPromptOptions) {
     setIsOpen(false);
     if (!eligible || !visible || Date.now() < nextEligibleAt()) return;
 
-    const timer = window.setTimeout(() => {
+    let lastInteraction = 0;
+    const recordInteraction = () => { lastInteraction = Date.now(); };
+    for (const event of ACTIVITY_EVENTS) document.addEventListener(event, recordInteraction, { capture: true, passive: true });
+    let timer: number;
+    const tryShowing = () => {
       // Recheck at delivery: another tab may have shown/dismissed an invitation.
       if (document.visibilityState !== 'visible' || Date.now() < nextEligibleAt()) return;
-      if (document.querySelector('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]')) return;
-      if (document.activeElement?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return;
+      const idleRemaining = lastInteraction + SIGNUP_IDLE_MS - Date.now();
+      const consentDialog = document.querySelector('.fc-consent-root .fc-dialog');
+      const openSurface = document.querySelector(BLOCKING_SURFACES) || consentDialog?.getClientRects().length;
+      const editing = document.activeElement?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])');
+      if (idleRemaining > 0 || openSurface || editing) {
+        timer = window.setTimeout(tryShowing, Math.max(idleRemaining, PROMPT_RECHECK_MS));
+        return;
+      }
       suppressUntil(Date.now() + SIGNUP_PROMPT_INTERVAL_MS, owner.current);
       setIsOpen(true);
-    }, delayMs);
-    return () => window.clearTimeout(timer);
+    };
+    timer = window.setTimeout(tryShowing, delayMs);
+    return () => {
+      window.clearTimeout(timer);
+      for (const event of ACTIVITY_EVENTS) document.removeEventListener(event, recordInteraction, true);
+    };
   }, [eligible, visible, delayMs, preferenceVersion]);
 
   const dismiss = useCallback(() => {

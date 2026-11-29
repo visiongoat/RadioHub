@@ -108,7 +108,6 @@ it('keeps Stop enabled for an already playing failed station and normalizes noti
 
 it('station details wires localized share/play/alt values while all existing player callers pass parent labels', () => {
   const source = readFileSync(path.resolve(process.cwd(), 'src/pages/stations/[id].tsx'), 'utf8');
-  expect(source.match(/alt=\{controlLabels.share\}/g)).toHaveLength(2);
   expect(source.match(/aria-label=\{controlLabels.share\}/g)).toHaveLength(2);
   expect(source.match(/<span className="sr-only">\{controlLabels.play\}<\/span>/g)).toHaveLength(2);
   expect(source).toContain('getStationImageAlt(similarStation, language, t)');
