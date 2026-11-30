@@ -4,7 +4,9 @@ import { publicUserIdentity } from '../src/utils/public-user-identity';
 
 const cacheCalls: Array<{ key: string; options: { ttl: number } }> = [];
 const rankingCalls: number[] = [];
+const listeningCalls: number[] = [];
 const refreshInputs: any[][] = [];
+const refreshFavoriteRequirements: boolean[] = [];
 const clearedPrefixes: string[] = [];
 const cachedRankings = new Map<string, any[]>();
 let liveProfiles: any[] = [];
@@ -26,18 +28,25 @@ mock.module('../src/data/postgres-engagement-store', { namedExports: {
     rankingCalls.push(limit);
     return [{ _id: 'public-listener', name: 'Cached name', favoriteCount: 2 }];
   },
-  pgRefreshPublicProfiles: async (profiles: any[]) => {
+  pgMostListeningProfiles: async (limit: number) => {
+    listeningCalls.push(limit);
+    return [{ _id: 'public-listener', totalListeningMinutes: 230, favoriteStationsCount: 0 }];
+  },
+  pgRefreshPublicProfiles: async (profiles: any[], requireFavorites = true) => {
     refreshInputs.push(profiles);
+    refreshFavoriteRequirements.push(requireFavorites);
     if (refreshFails) throw new Error('Live privacy check failed');
     return liveProfiles;
   },
 } });
-const { getCommunityProfiles, invalidateCommunityProfiles } = await import('../src/services/community-profiles');
+const { getCommunityProfiles, getMostListeningProfiles, invalidateCommunityProfiles } = await import('../src/services/community-profiles');
 
 beforeEach(() => {
   cacheCalls.length = 0;
   rankingCalls.length = 0;
+  listeningCalls.length = 0;
   refreshInputs.length = 0;
+  refreshFavoriteRequirements.length = 0;
   clearedPrefixes.length = 0;
   cachedRankings.clear();
   liveProfiles = [{ _id: 'public-listener', name: 'Current name', favoriteCount: 2 }];
@@ -64,6 +73,16 @@ test('bounds caller limits before forming the cache key and executing the rankin
   assert.deepEqual(rankingCalls, [100, 1, 6, 20]);
   await getCommunityProfiles();
   assert.equal(cacheCalls.at(-1)!.key, 'community-profiles:recent:v1:100');
+});
+
+test('listening ranking uses a separate bounded cache and rechecks privacy without requiring a favorite', async () => {
+  assert.deepEqual(await getMostListeningProfiles(1000), liveProfiles);
+  assert.deepEqual(cacheCalls, [{ key: 'community-profiles:listening:v1:100', options: { ttl: 60 } }]);
+  assert.equal(refreshInputs[0][0].totalListeningMinutes, 230);
+  liveProfiles = [];
+  assert.deepEqual(await getMostListeningProfiles(100), []);
+  assert.deepEqual(listeningCalls, [100]);
+  assert.deepEqual(refreshFavoriteRequirements, [false, false]);
 });
 
 test('invalidates all community limits using only the community cache prefix', async () => {
