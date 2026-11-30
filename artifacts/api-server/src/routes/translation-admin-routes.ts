@@ -31,7 +31,7 @@ import { triggerGenreStationCountsRecompute } from '../services/genre-station-co
 import { buildManualStationMergePreview, ManualStationMergeError, parseManualStationMerge } from '../utils/manual-station-merge-review';
 import { getPhaseCTranslations } from "../data/phase-c-translations";
 import { UserEngagementService } from "../services/user-engagement-service";
-import { getCommunityProfiles, getMostListeningProfiles } from '../services/community-profiles';
+import { getCommunityProfiles } from '../services/community-profiles';
 import { publicUserIdentity } from '../utils/public-user-identity';
 import { pgAddRecentlyPlayed, pgFavoriteStationsForUser, pgFindStationRating, pgIsFavorite, pgRateStationIdentity, pgRecentlyPlayedStations, pgStationRatingsDetailed, } from "../data/postgres-engagement-store";
 import { ensurePostgresUser } from "../data/auth-token-store";
@@ -2070,6 +2070,7 @@ ${keysText}`;
             const search=typeof req.query.search==='string'?req.query.search.trim():'';
             if(search.length>100)return void res.status(400).json({error:'Search is too long'});
             if (!search && req.query.sort === 'listening') {
+                const { getMostListeningProfiles } = await import('../services/community-profiles');
                 return void res.json({ sort: 'listening', data: await getMostListeningProfiles(Number(req.query.limit) || 100) });
             }
             if(req.query.sort==='discovery'&&!search)return void res.json(await (await import('../services/community-discovery')).getCommunityDiscovery(Number(req.query.limit)||24,Number(req.query.page)||1));
