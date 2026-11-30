@@ -446,16 +446,47 @@ export async function pgPopularProfiles(limit: number): Promise<any[]> {
   }));
 }
 
+export async function pgMostListeningProfiles(limit: number): Promise<any[]> {
+  const result = await pool().query(
+    `WITH listeners AS MATERIALIZED (
+      SELECT u.id AS _id, u.full_name AS "fullName", u.username, u.slug, u.avatar,
+        u.source->>'profileImageUrl' AS "profileImageUrl", u.created_at AS "createdAt",
+        CASE WHEN jsonb_typeof(u.source->'listeningTotalSeconds')='number'
+             AND (u.source->>'listeningTotalSeconds')::numeric >= 0
+          THEN (u.source->>'listeningTotalSeconds')::numeric
+          ELSE GREATEST(
+            CASE WHEN jsonb_typeof(u.source->'totalListeningTime')='number'
+              THEN (u.source->>'totalListeningTime')::numeric * 60 ELSE 0 END,
+            (SELECT COALESCE(sum(h.listen_duration),0) FROM listening_history h
+              WHERE h.user_id=u.id AND h.interaction_type='listen')
+          )
+        END AS seconds
+      FROM users u WHERE u.is_public_profile IS TRUE AND u.status='active'
+    ), ranked AS (
+      SELECT * FROM listeners WHERE seconds > 0 ORDER BY seconds DESC, _id LIMIT $1
+    )
+    SELECT r.*, (r.seconds / 60)::float8 AS "totalListeningMinutes", (
+      SELECT count(*)::int FROM user_favorites f JOIN stations s ON s.id=f.station_id
+      WHERE f.user_id=r._id AND (s.is_list_visible IS TRUE OR COALESCE(s.visibility_expires_at<=now(),false))
+    ) AS "favoriteStationsCount"
+    FROM ranked r ORDER BY seconds DESC, _id`,
+    [Math.max(1, Math.min(100, Math.trunc(Number(limit)) || 20))],
+  );
+  return result.rows.map(({ seconds, ...row }) => ({
+    ...row, ...publicUserIdentity(row), id: row._id,
+  }));
+}
+
 /** Cached discovery order must never expose an account that has since gone private. */
-export async function pgRefreshPublicProfiles(profiles: any[]): Promise<any[]> {
+export async function pgRefreshPublicProfiles(profiles: any[], requireFavorites = true): Promise<any[]> {
   if (!profiles.length) return [];
   const result = await pool().query(
     `SELECT u.id,u.full_name AS "fullName",u.username,u.slug,u.avatar,
        u.source->>'profileImageUrl' AS "profileImageUrl"
      FROM users u WHERE u.id=ANY($1::text[]) AND u.is_public_profile=true AND u.status='active'
-       AND EXISTS(SELECT 1 FROM user_favorites f JOIN stations s ON s.id=f.station_id
-         WHERE f.user_id=u.id AND (s.is_list_visible IS TRUE OR COALESCE(s.visibility_expires_at<=now(),false)))`,
-    [profiles.map(profile => profile._id)],
+       AND (NOT $2::boolean OR EXISTS(SELECT 1 FROM user_favorites f JOIN stations s ON s.id=f.station_id
+         WHERE f.user_id=u.id AND (s.is_list_visible IS TRUE OR COALESCE(s.visibility_expires_at<=now(),false))))`,
+    [profiles.map(profile => profile._id), requireFavorites],
   );
   const visible = new Map(result.rows.map(row => [row.id, row]));
   return profiles.flatMap(profile => {
