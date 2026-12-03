@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'wouter';
+import { useHistoryState } from 'wouter/use-browser-location';
 import { getLanguageFromPath, getRetiredLocaleFromPath } from '@workspace/seo-shared/seo-config';
 import { URL_TRANSLATIONS } from '@workspace/seo-shared/url-translations';
 import { buildRegionBreadcrumbItems } from '@workspace/seo-shared/region-breadcrumbs';
@@ -9,6 +10,8 @@ import { resolveFaqPageText } from '@workspace/seo-shared/faq-schema';
 import { StationDirectoryContext } from '@/hooks/useStationDirectory';
 import { preserveInitialSsrHead } from '@/utils/ssr-seo-head';
 import { getLegacyStationGuideRoute } from '@workspace/seo-shared/legacy-station-guide-routes';
+import { genreDisplayName } from '@workspace/seo-shared/genre-localization';
+import { isStationNavigationPath, readStationOrigin } from '@/lib/station-navigation';
 
 /**
  * Visible breadcrumb trail rendered on every non-home page in the React app —
@@ -126,6 +129,7 @@ function computeItems(params: {
 
   const lang = language || 'en';
   const langTranslations = (URL_TRANSLATIONS[lang] || {}) as Record<string, string>;
+  const genreSlug = /^\/genres\/([^/]+)\/?$/.exec(cleanPath)?.[1];
   const regionItems = buildRegionBreadcrumbItems({
     language: lang, cleanPath, lastItemName,
     getLocalizedText: (key, fallback) => key === 'nav_home' || key === 'nav_regions'
@@ -170,7 +174,9 @@ function computeItems(params: {
       const baseName = segment === 'faq' ? resolveFaqPageText(lang, { ...localeTranslations }).navLabel : accountLabelIndex >= 0
         ? localeTranslations?.[translationKey]?.trim() || (accountBreadcrumbLabels[lang] || accountBreadcrumbLabels.en)[accountLabelIndex]
         : t(translationKey, fallback);
-      const displayName = isLastSegment && lastItemName ? lastItemName : baseName;
+      const displayName = isLastSegment
+        ? lastItemName || (genreSlug ? genreDisplayName({ slug: genreSlug }, lang) : baseName)
+        : baseName;
       const path = i === 0 && segment === 'profile'
         ? `/${lang}/${translateSeg('profile')}/${translateSeg('settings')}`
         : `/${lang}${currentPath}`;
@@ -198,8 +204,21 @@ function computeItems(params: {
   return items;
 }
 
+export function getStationBreadcrumbParents(state: unknown, destination: string, t: (key: string, fallback?: string) => string,
+  localeTranslations?: Readonly<Record<string, string>>): BreadcrumbItem[] | undefined {
+  if (!isStationNavigationPath(destination) || getRetiredLocaleFromPath(destination)) return;
+  const source = readStationOrigin(state, destination);
+  if (!source) return;
+  const { language, cleanPath } = getLanguageFromPath(source.split('?')[0]);
+  const parents = computeItems({ language: language || 'en', cleanPath, t, localeTranslations });
+  if (!parents.length) return [{ name: t('nav_home', 'Home'), path: source }];
+  parents[parents.length - 1].path = source;
+  return parents;
+}
+
 export function RouteBreadcrumbs({ placement = 'page' }: { placement?: 'page' | 'content' } = {}) {
   const [location] = useLocation();
+  const historyState = useHistoryState<unknown>();
   const { t, localeTranslations } = useTranslation();
   const { override } = useContext(BreadcrumbOverrideContext);
   const seoPage = useContext(StationDirectoryContext);
@@ -227,9 +246,11 @@ export function RouteBreadcrumbs({ placement = 'page' }: { placement?: 'page' | 
         lastItemName: override.lastItemName,
       });
       if (stationCanonicalPath && result.length) result[result.length - 1].path = stationCanonicalPath;
+      const parents = getStationBreadcrumbParents(historyState, location, t, localeTranslations);
+      if (parents && result.length > 1) return [...parents, result[result.length - 1]];
       return result;
     },
-    [language, cleanPath, t, localeTranslations, override.lastItemName, stationCanonicalPath],
+    [language, cleanPath, t, localeTranslations, override.lastItemName, stationCanonicalPath, historyState, location],
   );
 
   if (items.length === 0 || (getLegacyStationGuideRoute(location) && seoPage?.query.data?.legacyGuideId)) return null;

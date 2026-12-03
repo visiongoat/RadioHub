@@ -7,6 +7,7 @@ import StationCard from '@/components/ui/station-card';
 import { GenrePageTitle } from '@/components/layout/genre-page-title';
 import { CODE_TO_COUNTRY, SEO_LANGUAGES, GENRE_STATIONS_PAGE_SIZE, MAX_GENRE_DIRECTORY_PAGE } from '@workspace/seo-shared/seo-config';
 import { useTranslation } from '@/hooks/useTranslation';
+import { useGlobalPlayer } from '@/hooks/useGlobalPlayer';
 import { useSeoRouting } from '@/hooks/useSeoRouting';
 import { useGenreMobileViewport, useGenreDirectoryPagination } from '@/hooks/useGenrePageState';
 import { getGenrePageLabels } from '@/utils/genre-page-labels';
@@ -42,6 +43,7 @@ function PaginationControl({ href, onClick, disabled, children, ...props }: {
 
 export default function GenreLanding({ selectedCountry, onCountryChange }: GenreLandingProps) {
   const { language, localeTranslations } = useTranslation();
+  const { playStation } = useGlobalPlayer();
   const labels = getGenrePageLabels(language, localeTranslations);
   const { getLocalizedUrl } = useSeoRouting();
   const { slug: paramsSlug } = useParams<{ slug: string }>();
@@ -159,6 +161,7 @@ export default function GenreLanding({ selectedCountry, onCountryChange }: Genre
                     <StationCard
                       key={station._id}
                       station={station}
+                      onPlay={selected => playStation(selected, stations)}
                       variant="genre"
                       headingLevel={2}
                     />

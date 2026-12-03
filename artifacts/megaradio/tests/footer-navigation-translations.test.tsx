@@ -36,15 +36,13 @@ it('brand link opens the localized home with one language-neutral accessible nam
 it('uses verified existing German navigation translations without changing destinations', () => {
   render(<Footer />);
   expect(screen.getByRole('link', { name: 'Für Sie' })).toHaveAttribute('href', '/de/recommendations');
-  expect(screen.getByRole('link', { name: 'Nutzer' })).toHaveAttribute('href', '/de/users');
   expect(screen.queryByRole('link', { name: 'Recommendations' })).toBeNull();
   expect(screen.queryByRole('link', { name: 'Listeners' })).toBeNull();
 });
 it('preserves custom footer translations over the shared-label fallback', () => {
-  state.values.footer_recommendations = 'Eigene Empfehlungen'; state.values.footer_users = 'Unsere Hörergemeinschaft';
+  state.values.footer_recommendations = 'Eigene Empfehlungen';
   render(<Footer />);
   expect(screen.getByRole('link', { name: 'Eigene Empfehlungen' })).toHaveAttribute('href', '/de/recommendations');
-  expect(screen.getByRole('link', { name: 'Unsere Hörergemeinschaft' })).toHaveAttribute('href', '/de/users');
 });
 
 it('offers exactly the 14 supported public locales, not legacy redirect-only choices', () => {

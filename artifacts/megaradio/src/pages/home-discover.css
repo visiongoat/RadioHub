@@ -42,6 +42,20 @@
   gap: 16px 21px;
 }
 
+.home-see-more {
+  min-height: 45px;
+  padding: 14px 21px;
+  border-radius: 25px;
+  background: rgb(255 255 255 / 20%);
+  color: #fff;
+  font: 700 15px/17px Ubuntu, sans-serif;
+  transition: background-color 160ms ease;
+}
+
+.home-see-more:hover:enabled { background: rgb(255 255 255 / 30%); }
+.home-see-more:focus-visible { outline: 2px solid #ff4199; outline-offset: 3px; }
+.home-see-more:disabled { opacity: 0.6; cursor: wait; }
+
 @media (max-width: 639px) {
   .home-discover .container { padding-inline: 20px; }
 

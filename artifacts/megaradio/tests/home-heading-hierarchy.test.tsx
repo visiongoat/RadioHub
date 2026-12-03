@@ -106,7 +106,7 @@ it('renders one hero H1, H2 catalog sections and H3 genre, station and community
     ['Your Favorites', 'section-header flex items-center space-x-2'],
     ['Discover Genres', 'section-header pb-4'],
     ['Community Favorites', 'section-header'],
-    ['All Stations', 'section-header flex flex-wrap items-baseline gap-x-2 pb-5 md:pb-[30px]'],
+    ['All Stations', 'section-header pb-5 md:pb-[30px]'],
   ];
   for (const [name, className] of sections) expect(sectionHeading(name)).toHaveAttribute('class', className);
 
@@ -124,7 +124,7 @@ it('renders one hero H1, H2 catalog sections and H3 genre, station and community
   expect(rock).toHaveClass('home-genre-title');
   expect(rock.closest('.home-genre-tile')).toBeInTheDocument();
   expect(screen.getByRole('heading', { level: 3, name: 'Discovery Jazz' }))
-    .toHaveAttribute('class', 'font-bold text-white leading-tight drop-shadow-lg');
+    .toBe(container.querySelector('.discoverable-genre-copy h3'));
   expect(container.querySelector('h4, h5, h6')).toBeNull();
 
   const faq = screen.getByTestId('home-faq');
@@ -149,7 +149,7 @@ it('keeps recently played, discovery and community viewport/loading placeholders
   expect(screen.queryByRole('heading', { name: 'Community Listener' })).toBeNull();
   expect(screen.queryByRole('heading', { name: 'Discovery Jazz' })).toBeNull();
   expect(screen.queryByRole('heading', { name: 'Recent Radio' })).toBeNull();
-  expect(container.querySelectorAll('.animate-pulse')).toHaveLength(17);
+  expect(container.querySelectorAll('.animate-pulse, .motion-safe\\:animate-pulse')).toHaveLength(17);
   expect(container.querySelector('h4, h5, h6')).toBeNull();
 });
 
@@ -163,11 +163,9 @@ it('keeps the in-view community request placeholder at the same H2 level as the 
 });
 
 it('uses H2 for the pending popular section and reserves the same grid as the cards', () => {
-  const { container } = mount(<PopularStationsSection stations={[]} isPending activeCountry="all" onPlay={vi.fn()} />);
+  const { container } = mount(<PopularStationsSection stations={[]} isPending country="all" pageCount={0} onPlay={vi.fn()} />);
   expect(sectionHeading('Popular Stations')).toHaveClass('section-header');
-  expect(container.querySelector('.min-h-\\[1400px\\]')).toHaveClass('lg:min-h-[750px]', 'xl:min-h-[530px]');
-  expect(container.querySelectorAll('.animate-pulse')).toHaveLength(12);
-  expect(container.querySelector('.home-station-grid')).toContainElement(container.querySelector('.animate-pulse'));
+  expect(container.querySelector('.home-station-grid')?.children).toHaveLength(18);
 });
 
 it('preserves shared station card H4 defaults and identical markup/classes when home opts into H3', () => {
@@ -181,17 +179,13 @@ it('preserves shared station card H4 defaults and identical markup/classes when 
   expect(container.innerHTML.replaceAll('h3', 'h4')).toBe(original);
 });
 
-it('preserves discovery H4 defaults and typography at all breakpoints when home opts into H3', () => {
+it('uses the same discovery card layout when home opts into H3', () => {
   const location = memoryLocation({ path: '/en' });
   const tree = (headingLevel?: 3 | 4) => <Router hook={location.hook}><DiscoverableGenreSlider genres={[discoverGenre]} headingLevel={headingLevel} /></Router>;
   const { container, rerender } = render(tree());
-  expect(screen.getByRole('heading', { level: 4, name: discoverGenre.name })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { level: 4, name: discoverGenre.name }))
+    .toBe(container.querySelector('.discoverable-genre-card .discoverable-genre-copy h4'));
   const original = container.innerHTML;
-  const css = container.querySelector('style')!.textContent!;
-  expect(css.match(/\.discoverable-genre-slider :is\(h3, h4\)/g)).toHaveLength(3);
-  expect(css).toMatch(/:is\(h3, h4\)\s*\{[^}]*font-size: 30px;[^}]*line-height: 1;/);
-  expect(css).toMatch(/@media \(min-width: 640px\)\s*\{\s*\.discoverable-genre-slider :is\(h3, h4\)\s*\{\s*font-size: 24px;/);
-  expect(css).toMatch(/@media \(min-width: 1024px\)\s*\{\s*\.discoverable-genre-slider :is\(h3, h4\)\s*\{\s*font-size: clamp\(32px, 3vw, 44px\);/);
   rerender(tree(3));
   expect(screen.getByRole('heading', { level: 3, name: discoverGenre.name })).toBeInTheDocument();
   expect(container.innerHTML.replaceAll('<h3', '<h4').replaceAll('</h3', '</h4')).toBe(original);

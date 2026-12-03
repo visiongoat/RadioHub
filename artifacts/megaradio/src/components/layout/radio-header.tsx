@@ -1107,10 +1107,8 @@ export default function RadioHeader({
                       <span className="font-ubuntu font-bold text-white truncate flex-1 text-left" style={{ fontSize: '15px', lineHeight: '100%', marginLeft: '9px' }}>
                         {selectedCountryDisplayName}
                       </span>
-                      {/* Arrow - Figma: 20x20px, pointing down */}
-                      <svg className="text-white flex-shrink-0" style={{ width: '20px', height: '20px', marginRight: '10px' }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                      </svg>
+                      <img src="/icons/country-disclosure.svg" alt="" width={20} height={20}
+                        className={`me-[10px] shrink-0 transition-transform motion-reduce:transition-none ${isCountryDropdownOpen ? 'rotate-90' : '-rotate-90'}`} />
                     </button>
                   </div>
                   
@@ -1203,10 +1201,8 @@ export default function RadioHeader({
                       <span className="font-ubuntu font-bold text-white truncate flex-1 text-left" style={{ fontSize: '15px', lineHeight: '100%', marginLeft: '9px' }}>
                         {selectedCountryDisplayName}
                       </span>
-                      {/* Arrow - Figma: 20x20px, pointing down */}
-                      <svg className="text-white flex-shrink-0" style={{ width: '20px', height: '20px', marginRight: '10px' }} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                      </svg>
+                      <img src="/icons/country-disclosure.svg" alt="" width={20} height={20}
+                        className={`me-[10px] shrink-0 transition-transform motion-reduce:transition-none ${isCountryDropdownOpen ? 'rotate-90' : '-rotate-90'}`} />
                     </button>
                   </div>
                   

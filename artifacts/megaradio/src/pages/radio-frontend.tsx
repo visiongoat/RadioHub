@@ -23,7 +23,7 @@ import { useGlobalPlayer } from "@/hooks/useGlobalPlayer";
 import { useTranslation } from "@/hooks/useTranslation";
 import { useAuth } from "@/hooks/useAuth";
 import { apiRequest, getQueryFn } from '@/lib/queryClient';
-import { communityDisplayName, communityFavoriteCount, communityLabels, type CommunityProfile } from '@/lib/community-profile';
+import { communityDisplayName, communityFavoriteCount, communityLabels, communityListeningDuration, type CommunityProfile } from '@/lib/community-profile';
 import { PublicProfileAvatar } from '@/components/ui/public-profile-avatar';
 import { MapPin, ThumbsUp, Heart } from "lucide-react";
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -63,7 +63,7 @@ import { InView } from "@/components/ui/in-view";
 import { useSeoRouting } from "@/hooks/useSeoRouting";
 import { decodeHtmlEntities } from "@/lib/utils";
 import { Swiper, SwiperSlide } from 'swiper/react';
-import { FreeMode, Navigation } from 'swiper/modules';
+import { FreeMode, Mousewheel, Navigation } from 'swiper/modules';
 // AddYourStationModal/RequestStationModal eager imports were dead code on
 // this page (state was declared but no JSX rendered them) — removed entirely.
 import ListStructuredData from "@/components/seo/ListStructuredData";
@@ -74,7 +74,6 @@ const PageSocialShare = lazy(() => import("@/components/social/PageSocialShare")
 const AuthModal = lazy(() => import('@/components/auth/auth-modal'));
 import { SeoHead } from "@/components/SeoHead";
 import { logger } from '@/lib/logger';
-import { getLocalizedCountryDisplayName } from '@/utils/localized-country';
 import 'swiper/css';
 import 'swiper/css/free-mode';
 import 'swiper/css/navigation';
@@ -127,6 +126,12 @@ function PublicUsersSection({ inViewFromParent }: { inViewFromParent: boolean })
     refetchInterval: inViewFromParent && isVisible ? 60_000 : false,
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
+  });
+  const { data: listeningProfiles } = useQuery<{ sort?: string; data: CommunityProfile[] }>({
+    queryKey: ['/api/public-profiles', { sort: 'listening', limit: 6 }],
+    enabled: inViewFromParent,
+    staleTime: 60_000,
+    retry: false,
   });
 
   const handleFollowToggle = async (e: React.MouseEvent, userId: string) => {
@@ -214,7 +219,11 @@ function PublicUsersSection({ inViewFromParent }: { inViewFromParent: boolean })
     );
   }
 
-  const publicProfiles = (publicProfilesData?.data || []).filter(profile => profile.isPublicProfile !== false);
+  const recentProfiles = (publicProfilesData?.data ?? []).filter(profile => profile.isPublicProfile !== false);
+  const featuredListeners = (listeningProfiles?.sort === 'listening' ? listeningProfiles.data : []).filter(profile =>
+    profile.isPublicProfile !== false && profile._id !== currentUser?._id && (profile.totalListeningMinutes ?? 0) >= 1).slice(0, 3);
+  const listenerIds = new Set(featuredListeners.map(profile => profile._id));
+  const publicProfiles = [...recentProfiles.filter(profile => !listenerIds.has(profile._id)).slice(0, 6 - featuredListeners.length), ...featuredListeners];
 
   if (publicProfiles.length === 0) {
     return <div ref={sectionRef} />; // Keep visibility observation attached for subsequent cache updates.
@@ -233,17 +242,20 @@ function PublicUsersSection({ inViewFromParent }: { inViewFromParent: boolean })
       
       {/* Users 3x3 Grid Layout - Optimized mobile height */}
       <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-x-[21px] gap-y-3 md:gap-y-[20px]">
-        {publicProfiles.slice(0, 6).map((user) => (
-          <div
+        {publicProfiles.slice(0, 6).map((user) => {
+          const duration = communityListeningDuration(user.totalListeningMinutes, language);
+          return <div
             key={`public-user-${user._id}`}
-            className="flex min-h-20 items-center rounded-[10px] bg-[#2F2F2F] px-3 py-3 transition-colors hover:bg-[#3A3A3A] md:px-4 lg:min-h-[130px] lg:px-[23px]"
+            className={`flex min-h-20 items-center rounded-[10px] bg-[#2F2F2F] px-3 py-3 transition-colors hover:bg-[#3A3A3A] md:px-4 lg:min-h-[130px] lg:px-[23px]${duration ? ' community-listening-card' : ''}`}
           >
             <Link href={getLocalizedUrl(`/users/${user.slug || user._id}`)} className="flex min-w-0 flex-1 items-center">
             <PublicProfileAvatar profile={user} name={communityDisplayName(user, t('user_anonymous', 'Anonymous'))}
               className="size-12 shrink-0 rounded-full shadow-inner md:size-14 lg:size-16" />
             <div className="min-w-0 flex-1 ps-3 md:ps-4 lg:ps-[22px]">
               <h3 className="text-base md:text-lg font-medium text-white truncate">{communityDisplayName(user, t('user_anonymous', 'Anonymous'))}</h3>
-              <p className="text-xs md:text-sm font-medium text-gray-400 truncate">{communityFavoriteCount(user).toLocaleString(language)} {labels.radios}</p>
+              <p className="text-xs md:text-sm font-medium text-gray-400 truncate">
+                {duration || `${communityFavoriteCount(user).toLocaleString(language)} ${labels.radios}`}
+              </p>
             </div>
             </Link>
             {/* Follow Button - Apple-style Animation */}
@@ -270,7 +282,7 @@ function PublicUsersSection({ inViewFromParent }: { inViewFromParent: boolean })
               />
             </button>}
           </div>
-        ))}
+        })}
       </div>
       {authOpen && <Suspense fallback={null}><AuthModal isOpen onClose={() => setAuthOpen(false)} /></Suspense>}
     </div>
@@ -720,19 +732,12 @@ export default function RadioFrontend({
     }
   });
 
-  // Popular is the first twelve of the same ordered first page used below.
-  // A separate observer keeps it on page one when All Stations loads page two,
-  // while TanStack shares the initial request/cache (no extra gate or download).
-  const { data: popularStationsData, isPending: popularStationsPending } = useQuery({
+  // Share the initial catalog request. Refreshing Popular can reuse later pages.
+  const { data: popularPage, isPending: popularStationsPending } = useQuery({
     ...homeStationPageOptions(selectedCountry),
     enabled: countryReady,
-    select: (page) => page.stations,
   });
-
-  // PERF: `extendedPopularStationsData` removed — it duplicated the exact same
-  // /api/stations/precomputed call as the initial popular query (different cache key only),
-  // wasting 5+ seconds and 16KB on mobile. Alias kept so downstream consumers don't break.
-  const extendedPopularStationsData = popularStationsData;
+  const popularStationsData = popularPage?.stations;
 
   // Use global player for proper audio handling - MOVE TO TOP TO FIX INITIALIZATION
   const { favorites } = useGlobalPlayer();
@@ -749,25 +754,26 @@ export default function RadioFrontend({
   });
 
   const genres = (genresResponse as any)?.data || [];
-  const discoverableGenres = (discoverableGenresResponse as any) || [];
+  const folkBanner = {
+    _id: 'genre-folk', name: 'Folk Music', slug: 'folk',
+    discoverableImage: '/uploads/genres/discoverable/genre-4bb1ec26-df03-4398-a3c5-a7ecf8f3b63d.png',
+  };
+  const discoverableGenres = (Array.isArray(discoverableGenresResponse) ? discoverableGenresResponse : [])
+    .filter(genre => genre.slug !== 'rock' && genre.slug !== 'folk').concat(folkBanner);
   
   // PROGRESSIVE DATA: Use extended data if available, fallback to initial
   const stations = (extendedStationsData as any)?.stations || (stationsData as any)?.stations || [];
-  const popularStations = (extendedPopularStationsData as any) || (popularStationsData as any) || []; // All 12 popular stations
+  const popularStations = popularStationsData || [];
   const userFavoriteStations = (userFavoritesData as any)?.stations || [];
   
-  // IMMEDIATE DISPLAY: Show 12 popular stations (3x4 grid) and 18 all stations for fast initial render
-  const initialPopularStations = popularStations.slice(0, 12);
   const initialAllStations = stations.slice(0, 18);
   
   // Filter out favorited stations from discovery sections to avoid duplicates
   const favoritesArray = favorites || [];
   const unfavoritedStations = stations.filter((station: any) => !favoritesArray.includes(station._id));
-  const unfavoritedPopularStations = popularStations.filter((station: any) => !favoritesArray.includes(station._id));
   
   // SMART DISPLAY: Show initial data immediately, extended data loads in background
   const allStations = unfavoritedStations.slice(0, 18);
-  const displayPopularStations = unfavoritedPopularStations.length > 0 ? unfavoritedPopularStations : initialPopularStations;
   const displayAllStations = allStations.length > 0 ? allStations : initialAllStations;
   
   // Handle play function with page stations
@@ -902,9 +908,11 @@ export default function RadioFrontend({
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
       setFocusedResultIndex(index => index > 0 ? index - 1 : visibleSearchStations.length - 1);
-    } else if (event.key === 'Enter' && visibleSearchStations[focusedResultIndex]) {
+    } else if (event.key === 'Enter') {
+      const station = visibleSearchStations[focusedResultIndex] ?? (hasSearchTerm ? visibleSearchStations[0] : undefined);
+      if (!station) return;
       event.preventDefault();
-      selectHeroSearchStation(visibleSearchStations[focusedResultIndex]);
+      selectHeroSearchStation(station);
     }
   };
 
@@ -924,23 +932,6 @@ export default function RadioFrontend({
           {/* 🚀 LCP CRITICAL: Hero background image - visible in HTML with high priority for fastest LCP */}
           <HomeHeroPicture />
 
-          {/* 🚀 LCP OPTIMIZATION: Decorative gradients - lazy loaded (not critical for LCP) */}
-          <img 
-            src="/images/bg-gradient-red.svg" 
-            alt="" 
-            className="absolute right-0 top-0 h-full opacity-60 pointer-events-none z-0" 
-            aria-hidden="true"
-            loading="lazy"
-          />
-          <img 
-            src="/images/bg-gradient-blue.svg" 
-            alt="" 
-            className="absolute left-0 top-0 h-full opacity-40 pointer-events-none z-0" 
-            aria-hidden="true"
-            loading="lazy"
-          />
-          
-          
           <HomeHeroCopy language={language} />
 
           {/* Shared hero/header search, styled from Figma's open search component. */}
@@ -1147,7 +1138,8 @@ export default function RadioFrontend({
                   </div>
                 ) : (
                   <Swiper
-                    modules={[FreeMode, Navigation]}
+                    modules={[FreeMode, Mousewheel, Navigation]}
+                    mousewheel={{ forceToAxis: true, releaseOnEdges: true }}
                     freeMode={true}
                     loop={true}
                     spaceBetween={10}
@@ -1200,7 +1192,8 @@ export default function RadioFrontend({
             <RecentlyPlayedSection onPlay={handlePlay} />
 
             {/* 2. POPULAR STATIONS — reserve space while loading, not after an empty/error response. */}
-            <PopularStationsSection stations={displayPopularStations} isPending={popularStationsPending} activeCountry={activeCountry} onPlay={handlePlay} />
+            <PopularStationsSection key={selectedCountry} stations={popularStations} isPending={popularStationsPending}
+              country={selectedCountry} pageCount={popularPage?.pagination.pages ?? 0} onPlay={handlePlay} />
 
             {/* 3. STATIONS NEAR YOU SECTION */}
             {shouldShowNearbyStations && (nearbyStationsData as any)?.stations?.length > 0 && (
@@ -1320,13 +1313,8 @@ export default function RadioFrontend({
 
             {/* 6. ALL STATIONS SECTION - EXACT from AllStations.vue */}
             <div className="container relative">
-              <h2 className="section-header flex flex-wrap items-baseline gap-x-2 pb-5 md:pb-[30px]">
-                <span>{t('homepage_all_stations', 'All Stations')}</span>
-                {activeCountry !== 'all' && (
-                  <span className="text-sm font-normal text-gray-400">
-                    {t('from', 'from')} {getLocalizedCountryDisplayName(activeCountry, language)}
-                  </span>
-                )}
+              <h2 className="section-header pb-5 md:pb-[30px]">
+                {t('homepage_all_stations', 'All Stations')}
               </h2>
 
               {/* All Stations Grid - Always use 3-column grid layout for consistent design */}
@@ -1358,7 +1346,7 @@ export default function RadioFrontend({
                       setLoadMorePage(prev => prev + 1);
                     }}
                     disabled={stationsLoading}
-                    className="px-4 py-2 font-normal text-md bg-white/20 disabled:text-gray-400 disabled:cursor-not-allowed rounded-full text-white hover:bg-white/30 transition-colors"
+                    className="home-see-more"
                   >
                     {stationsLoading ? t('loading', 'Loading...') : t('see_more', 'See more')}
                   </button>

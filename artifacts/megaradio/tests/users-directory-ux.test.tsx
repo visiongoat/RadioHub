@@ -14,7 +14,7 @@ function mount(){vi.spyOn(window,'scrollTo').mockImplementation(()=>{});const c=
 const response=(users:any[]=[])=>new Response(JSON.stringify({users,pagination:{page:1,pages:1}}),{status:200});
 
 it.each(ACTIVE_SITEMAP_LANGUAGES)('supplies complete directory copy for %s',language=>{
-  const copy=usersDirectoryCopy(language);expect(Object.values(copy)).toHaveLength(17);
+  const copy=usersDirectoryCopy(language);expect(Object.values(copy)).toHaveLength(15);
   for(const value of Object.values(copy))expect(value?.length).toBeGreaterThan(0);
   if(language!=='en')expect(copy.search).not.toBe(usersDirectoryCopy('en').search);
 });
@@ -23,8 +23,8 @@ it('uses a separate non-overlapping icon, debounces search, and clears it with f
   mount();await screen.findByText('Radio Friend');
   const input=screen.getByRole('searchbox',{name:'Benutzer suchen'});
   expect(input).toHaveClass('min-w-0','flex-1','p-0','text-base');
-  expect(screen.getByTestId('directory-search-shell')).toHaveClass('flex','gap-3');
-  expect(input.previousElementSibling?.tagName.toLowerCase()).toBe('svg');
+  expect(screen.getByTestId('directory-search-shell')).toHaveClass('flex','gap-2');
+  expect(input.previousElementSibling?.tagName.toLowerCase()).toBe('picture');
   fireEvent.change(input,{target:{value:'Ti'}});fireEvent.change(input,{target:{value:'Tina'}});
   expect(fetch).toHaveBeenCalledTimes(1);
   await waitFor(()=>expect(fetch).toHaveBeenCalledTimes(2));

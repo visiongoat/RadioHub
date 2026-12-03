@@ -495,6 +495,7 @@ function PlayerWrapper() {
   const isStandaloneTvFlow = isTvPairingPage || isTvPurchasePage;
   const isAuthPage = /^(?:\/auth)?\/(?:login|signup|forgot-password|reset-password|change-password)$/.test(englishPath);
   const isMessagesPage = englishPath === '/profile/messages' || englishPath.startsWith('/profile/messages/');
+  const isUsersDirectory = englishPath === '/users';
 
   return (
     <CountryPickerAnchorContext.Provider value={{ anchor: countryPickerAnchor, setAnchor: setCountryPickerAnchor }}>
@@ -515,14 +516,15 @@ function PlayerWrapper() {
               client-side counterpart to the SSR breadcrumb in
               api-server/seo-renderer.ts so the BreadcrumbList JSON-LD always
               has matching visible links post-hydration. */}
-          {!isMessagesPage && !isAuthPage && !isStandaloneTvFlow && !hasProfileContentBreadcrumbs(englishPath) && !/^\/genres\/[^/]+\/?$/.test(englishPath) && <RouteBreadcrumbs />}
+          {!isMessagesPage && !isAuthPage && !isStandaloneTvFlow && !isUsersDirectory && !hasProfileContentBreadcrumbs(englishPath) && !/^\/genres\/[^/]+\/?$/.test(englishPath) && <RouteBreadcrumbs />}
           <PublicRouter selectedCountry={selectedCountry} onCountryChange={handleCountryChange} />
+          {isUsersDirectory && <RouteBreadcrumbs />}
         </main>
         {/* Footer - hidden on profile pages per reference (user.vue has no footer) */}
         {!isProfilePage && !isStandaloneTvFlow && (
           <div className="w-full">
             <Suspense fallback={<FooterFallback />}>
-              <Footer selectedCountry={selectedCountry} onCountryChange={handleCountryChange} />
+              <Footer />
             </Suspense>
           </div>
         )}
@@ -610,7 +612,7 @@ function ApplicationsWrapper() {
         {/* Footer */}
         <div className="w-full">
           <Suspense fallback={<FooterFallback />}>
-            <Footer selectedCountry={selectedCountry} onCountryChange={handleCountryChange} />
+            <Footer />
           </Suspense>
         </div>
         {/* 🚀 INTERACTION-GATED: Player chunk only loads after first play */}

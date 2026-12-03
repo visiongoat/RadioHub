@@ -15,6 +15,8 @@ export interface CommunityProfile {
   favoriteStationsCount?: number;
   favoriteCount?: number;
   favorites_count?: number;
+  totalListeningMinutes?: number;
+  followersCount?: number;
   isPublicProfile?: boolean;
 }
 
@@ -58,10 +60,32 @@ const labels: Record<string, readonly [string, string]> = {
 
 export function communityLabels(language: string, translations?: Readonly<Record<string, string>>) {
   const fallback = labels[language] || labels.en;
+  const radios = translations?.users_radios?.trim();
   return {
-    radios: translations?.users_radios?.trim() || fallback[0],
+    radios: language === 'tr' && radios?.toLocaleLowerCase('tr') === 'radyolar' ? 'radyo' : radios || fallback[0],
     recentFavorites: translations?.users_recent_favorites?.trim() || fallback[1],
   };
+}
+
+const listeningLabels: Record<string, readonly [string, string]> = {
+  en: ['Most listened', '{time} listened'], tr: ['En çok dinleyenler', '{time} dinleme'],
+  de: ['Meiste Hörzeit', '{time} gehört'], fr: ['Durée d’écoute', '{time} d’écoute'],
+  es: ['Mayor tiempo de escucha', '{time} de escucha'], it: ['Più tempo di ascolto', '{time} di ascolto'],
+  pt: ['Maior tempo de escuta', '{time} de escuta'], ru: ['Больше всего слушают', '{time} прослушивания'],
+  ar: ['الأطول استماعًا', '{time} استماع'], he: ['הכי הרבה האזנה', '{time} האזנה'],
+  hi: ['सबसे ज़्यादा सुनने वाले', '{time} सुना'], ja: ['聴取時間の長い順', '聴取 {time}'],
+  ko: ['청취 시간순', '{time} 청취'], zh: ['收听时间最长', '收听 {time}'],
+};
+
+export function communityListeningLabel(language: string) {
+  return (listeningLabels[language.split('-')[0]] ?? listeningLabels.en)[0];
+}
+
+export function communityListeningDuration(minutes: number | undefined, language: string) {
+  if (!minutes || !Number.isFinite(minutes) || minutes < 1) return '';
+  const [unit, divisor] = minutes >= 1440 ? ['day', 1440] as const : minutes >= 60 ? ['hour', 60] as const : ['minute', 1] as const;
+  const time = new Intl.NumberFormat(language, { style: 'unit', unit, unitDisplay: 'short' }).format(Math.floor(minutes / divisor));
+  return (listeningLabels[language.split('-')[0]] ?? listeningLabels.en)[1].replace('{time}', time);
 }
 
 export function invalidateCommunityProfiles(queryClient: QueryClient): void {

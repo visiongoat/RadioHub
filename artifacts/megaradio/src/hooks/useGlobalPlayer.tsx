@@ -7,7 +7,8 @@ import {analyticsSession} from '../lib/analytics-runtime';
 import { logger } from '@/lib/logger';
 import { getStreamProxyUrl, resolveStreamUrl } from '@/lib/utils';
 import { addRecentlyPlayed } from '@/utils/recently-played';
-import { adjacentAvailableStation, availableStations, isExplicitlyFailedStation } from '@/utils/station-availability';
+import { availableStations } from '@/utils/station-availability';
+import { findNextStation, getStationHistoryStep, pickStationCandidate, recordStationVisit, stationPlaybackScope, type StationHistory } from '@/lib/station-playback-navigation';
 import { isStationInformationPage } from '@workspace/seo-shared/station-page-copy';
 import { usePlaybackSpaceShortcut } from './usePlaybackSpaceShortcut';
 import { useLoginPlayback } from './useLoginPlayback';
@@ -28,6 +29,7 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
   const [audioElement, setAudioElement] = useState<HTMLAudioElement | null>(null);
   const listeningHistory = useListeningHistory(audioElement);
   const [volume, setVolumeState] = useState(0.7);
+  const lastAudibleVolume = useRef(0.7);
   const [isMuted, setIsMuted] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -38,8 +40,10 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
     analyticsSession.playback(currentStation?{id:currentStation._id,name:currentStation.name,country:currentStation.country||'',genre:currentStation.tags?.split(',')[0]}:null,
       hasError?'error':isLoading?'buffering':isPlaying?'playing':currentStation?'paused':'idle');
   },[currentStation?._id,isPlaying,isLoading,hasError]);
-  const [stationQueue, setStationQueue] = useState<Station[]>([]);
-  const [currentStationIndex, setCurrentStationIndex] = useState(-1);
+  const stationQueue = useRef<{ stations: Station[]; scope?: ReturnType<typeof stationPlaybackScope> }>({ stations: [] });
+  const stationHistory = useRef<StationHistory>({ stations: [], index: -1 });
+  const playbackGenre = useRef<string | undefined>(undefined);
+  const pendingStationChange = useRef<AbortController | null>(null);
   
   // Simplified state management - minimal refs
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -540,7 +544,8 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
 
     const handleVolumeChange = () => {
       setVolumeState(audio.volume);
-      setIsMuted(audio.muted);
+      setIsMuted(audio.muted || audio.volume === 0);
+      if (audio.volume > 0) lastAudibleVolume.current = audio.volume;
     };
 
     // COMPREHENSIVE ERROR DETECTION AND LOGGING
@@ -737,8 +742,9 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
   const currentCandidateIndexRef = useRef(0);
 
   // VLC-LIKE APPROACH: Resolve playlists and try candidates until one works
-  const playStation = async (station: Station, pageStations?: Station[]) => {
+  const playStation = async (station: Station, pageStations?: Station[], step?: { index?: number; genre?: string }) => {
     if (isStationInformationPage(station)) return;
+    pendingStationChange.current?.abort();
     // Health controls discovery lists, not explicit playback attempts. A user
     // opening a detail URL (or an admin reviewing it) can always try the stream.
     try {
@@ -775,6 +781,17 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
         hlsRef.current = null;
       }
       
+      const scope = stationPlaybackScope();
+      if (pageStations) stationQueue.current = { stations: availableStations(pageStations), scope };
+      if (!step && stationHistory.current.stations[stationHistory.current.index]?._id !== station._id) {
+        playbackGenre.current = scope.genre;
+        if (!pageStations && !stationQueue.current.stations.some(candidate => candidate._id === station._id)) {
+          stationQueue.current = { stations: [] };
+        }
+      } else if (step) {
+        playbackGenre.current = step.genre;
+      }
+      stationHistory.current = recordStationVisit(stationHistory.current, station, step?.index);
       setCurrentStation(station);
       setStationMeta(null); // Clear previous station's metadata immediately
       setHasError(false);
@@ -793,14 +810,6 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
         void apiRequest('POST', '/api/recently-played', { body: { stationId: station._id } }).catch(() => {});
       } catch (e) {}
       
-      // Set up station queue for next/prev
-      if (pageStations) {
-        const availableQueue = availableStations(pageStations);
-        setStationQueue(availableQueue);
-        const currentIndex = availableQueue.findIndex(s => s._id === station._id);
-        setCurrentStationIndex(currentIndex);
-      }
-
       // VLC-LIKE: Resolve stream URL (parse PLS/M3U playlists)
       // Priority: urlResolved (pre-resolved by radio-browser) > url (original)
       const baseStreamUrl = station.urlResolved || station.url || '';
@@ -1060,15 +1069,13 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
   };
 
   // Station queue management
-  const setPageStationQueue = (stations: Station[], currentStation: Station) => {
-    const availableQueue = availableStations(stations);
-    setStationQueue(availableQueue);
-    const currentIndex = availableQueue.findIndex(s => s._id === currentStation._id);
-    setCurrentStationIndex(currentIndex);
+  const setPageStationQueue = (stations: Station[]) => {
+    stationQueue.current = { stations: availableStations(stations), scope: stationPlaybackScope() };
   };
 
   // RADIOLISE STYLE: Radio pause = kill station completely  
   const pause = () => {
+    pendingStationChange.current?.abort();
     listeningHistory.suspend();
     logger.log('⏸️ Radio pause - KILLING STATION (live radio doesn\'t pause)');
     logger.log('🔍 Manual pause called from:', new Error().stack?.split('\n')[2]);
@@ -1113,6 +1120,7 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
   usePlaybackSpaceShortcut({ enabled: !!currentStation, isPlaying, pause: pauseStation, resume: resumeStation });
   
   const stop = () => {
+    pendingStationChange.current?.abort();
     logger.log('⏹️ Manual stop (simple) - USER INITIATED');
     logger.log('🔍 Manual stop called from:', new Error().stack?.split('\n')[2]);
     
@@ -1131,51 +1139,57 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
   };
   const stopStation = () => stop();
 
-  // Simple volume controls (no UI - for future use)
-  const setVolume = (volume: number) => {
-    if (audioRef.current) {
-      if (volume === 0) {
-        audioRef.current.muted = true;
-        setIsMuted(true);
-      } else {
-        audioRef.current.muted = false;
-        setIsMuted(false);
-        audioRef.current.volume = volume;
-      }
-      setVolumeState(volume);
-    }
+  const setVolume = (value: number) => {
+    const audio = audioRef.current;
+    if (!audio || !Number.isFinite(value)) return;
+    const level = Math.min(1, Math.max(0, value));
+    if (level > 0) lastAudibleVolume.current = level;
+    audio.volume = level;
+    audio.muted = level === 0;
+    setVolumeState(level);
+    setIsMuted(audio.muted);
   };
 
   const toggleMute = () => {
-    if (audioRef.current) {
-      const newMutedState = !audioRef.current.muted;
-      audioRef.current.muted = newMutedState;
-      setIsMuted(newMutedState);
+    const audio = audioRef.current;
+    if (!audio) return;
+    if (audio.muted || audio.volume === 0) {
+      setVolume(audio.volume || lastAudibleVolume.current);
+      return;
     }
+    audio.muted = true;
+    setIsMuted(true);
   };
 
-  // Simple station navigation
-  const nextStation = () => {
-    const next = adjacentAvailableStation(stationQueue, currentStation?._id, 1);
-    if (next && next._id !== currentStation?._id) {
-      logger.log('⏭️ Next station:', next.name);
-      playStation(next, stationQueue);
-    } else if (currentStation && !isExplicitlyFailedStation(currentStation)) {
-      logger.log('🔄 Only one station, refreshing current');
-      refreshStream();
+  const moveStation = async (direction: 1 | -1, source = currentStation) => {
+    if (!source) return;
+    pendingStationChange.current?.abort();
+    const routeScope = stationPlaybackScope();
+    const scope = { ...routeScope, genre: routeScope.genre || (source._id === currentStation?._id ? playbackGenre.current : undefined) };
+    const recorded = getStationHistoryStep(stationHistory.current, source._id, direction);
+    if (recorded) {
+      void playStation(recorded.station, undefined, { index: recorded.index, genre: scope.genre });
+      return recorded.station;
     }
+    if (direction === -1) return;
+    const sourceUrl = window.location.href;
+    const request = new AbortController();
+    pendingStationChange.current = request;
+    const excluded = new Set([source._id, ...stationHistory.current.stations.slice(-12).map(station => station._id)]);
+    const queue = stationQueue.current;
+    const index = queue.stations.findIndex(station => station._id === source._id);
+    const queued = index >= 0 && queue.scope?.country === scope.country && queue.scope?.genre === scope.genre
+      ? pickStationCandidate(queue.stations.slice(index + 1), excluded) : undefined;
+    const next = queued || await findNextStation(source, scope, excluded, request.signal);
+    if (pendingStationChange.current !== request || request.signal.aborted) return;
+    pendingStationChange.current = null;
+    if (!next || window.location.href !== sourceUrl || stationPlaybackScope().country !== scope.country) return;
+    void playStation(next, undefined, { genre: scope.genre });
+    return next;
   };
-
-  const previousStation = () => {
-    const prev = adjacentAvailableStation(stationQueue, currentStation?._id, -1);
-    if (prev && prev._id !== currentStation?._id) {
-      logger.log('⏮️ Previous station:', prev.name);
-      playStation(prev, stationQueue);
-    } else if (currentStation && !isExplicitlyFailedStation(currentStation)) {
-      logger.log('🔄 Only one station, refreshing current');
-      refreshStream();
-    }
-  };
+  const nextStation = (source?: Station) => moveStation(1, source);
+  const previousStation = (source?: Station) => moveStation(-1, source);
+  const canGoToPreviousStation = (source = currentStation) => !!source && !!getStationHistoryStep(stationHistory.current, source._id, -1);
 
   // Simple favorites (placeholder)
   const toggleFavorite = (stationId: string) => {
@@ -1186,7 +1200,7 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
   const refreshStream = async () => {
     if (currentStation) {
       logger.log('🔄 Refreshing current stream (simple)');
-      await playStation(currentStation, stationQueue);
+      await playStation(currentStation);
     }
   };
 
@@ -1207,7 +1221,7 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
       
       logger.log('📱 Media Session: Simple handlers registered');
     }
-  }, [stationQueue.length, currentStationIndex]);
+  }, [currentStation]);
 
   const value: GlobalPlayerState = {
     currentStation,
@@ -1231,6 +1245,7 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
     stopStation,
     nextStation,
     previousStation,
+    canGoToPreviousStation,
     toggleFavorite,
     refreshStream,
     hasError,

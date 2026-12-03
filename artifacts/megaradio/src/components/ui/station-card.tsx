@@ -24,11 +24,6 @@ const formatVoteCount = (count: number): string => {
   return count.toString();
 };
 
-const truncateText = (text: string, maxLength: number = 35): string => {
-  if (text.length <= maxLength) return text;
-  return text.slice(0, maxLength).trim() + '...';
-};
-
 // Display-only country name abbreviations (does NOT affect API/database)
 const COUNTRY_DISPLAY_NAMES: Record<string, string> = {
   // 25+ character countries - MUST abbreviate
@@ -96,7 +91,7 @@ const StationCard = memo(function StationCard({
 }: StationCardProps) {
   const Heading = `h${headingLevel}` as const;
   const inGenre = variant === 'genre';
-  const playButtonSize = inGenre ? 'size-11 border-2 border-transparent bg-clip-padding lg:size-10 lg:border-0' : 'w-12 h-12';
+  const playButtonSize = inGenre ? 'size-11 border-2 border-transparent bg-clip-padding lg:size-10 lg:border-0' : 'size-11 lg:size-10';
   const [isFavorite, setIsFavorite] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const { toast } = useToast();
@@ -225,7 +220,7 @@ const StationCard = memo(function StationCard({
           e.preventDefault();
           handleNavigateAndPlay();
         }}
-        className={`${inGenre ? 'ms-[18px] lg:ms-5' : 'ml-3 md:ml-[20px]'} min-w-0 truncate flex-1 cursor-pointer pr-2 flex flex-col justify-center gap-[4px] text-inherit no-underline`}
+        className={`${inGenre ? 'ms-[18px] lg:ms-5 pe-2' : 'ms-3 pe-3 md:ms-5 md:pe-5'} min-w-0 flex-1 cursor-pointer flex flex-col justify-center gap-[4px] text-inherit no-underline`}
       >
         <Heading className="text-base md:text-[20px] font-medium text-white truncate leading-[20px] md:leading-[23px]">
           {station.name}
@@ -238,35 +233,13 @@ const StationCard = memo(function StationCard({
           
           // Full location for tooltip (original country name)
           const fullLocationOriginal = city ? `${originalCountry}, ${city}` : originalCountry;
-          // Display location (abbreviated country name)
-          const displayLocation = city ? `${displayCountry}, ${city}` : displayCountry;
-          
-          const MAX_LOCATION_LENGTH = 25;
-          const isTruncated = displayLocation.length > MAX_LOCATION_LENGTH;
-          const truncatedLocation = truncateText(displayLocation, MAX_LOCATION_LENGTH);
-          
           return (
             <p 
-              className={`text-sm md:text-[15px] font-medium text-white leading-[16px] md:leading-[17px] ${inGenre ? 'truncate' : ''}`}
+              className="truncate text-sm md:text-[15px] font-medium text-white leading-[16px] md:leading-[17px]"
               title={fullLocationOriginal}
             >
-              {isTruncated ? (
-                <>
-                  {truncatedLocation.includes(',') ? (
-                    <>
-                      {truncatedLocation.split(',')[0]}
-                      <span className="font-normal text-gray-400">, {truncatedLocation.split(',').slice(1).join(',')}</span>
-                    </>
-                  ) : (
-                    truncatedLocation
-                  )}
-                </>
-              ) : (
-                <>
-                  {displayCountry}
-                  {city && <span className="font-normal text-gray-400">, {city}</span>}
-                </>
-              )}
+              {displayCountry}
+              {city && <span className="font-normal text-gray-400">, {city}</span>}
             </p>
           );
         })()}
@@ -294,7 +267,7 @@ const StationCard = memo(function StationCard({
         )}
       </Link>
 
-      <div className="ml-auto flex items-center gap-[10px]">
+      <div className="ms-auto flex shrink-0 items-center gap-[10px]">
         {/* Favorite Button - Mobile Only - 44x44 mobile tap target (was 40x40
             in Figma; bumped to meet WCAG 2.5.5 / Apple HIG 44px minimum
             without disturbing the existing visual border-radius look). */}

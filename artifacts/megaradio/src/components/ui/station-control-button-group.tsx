@@ -3,6 +3,7 @@ import { isStationInformationPage } from '@workspace/seo-shared/station-page-cop
 import FavoriteButton from "@/components/ui/favorite-button";
 import VoteButton from "@/components/ui/vote-button";
 import { getStationControlLabels, type StationControlLabels } from '@/utils/station-control-labels';
+import type { StationWithCountry as Station } from '@workspace/db-shared/schema';
 
 // Custom favorite icon from Figma design
 import favIcon from "@assets/fav-icon.png";
@@ -63,9 +64,10 @@ interface StationControlButtonGroupProps {
   labels?: StationControlLabels;
   appearance?: 'default' | 'mini-player' | 'playing-section';
   hideVote?: boolean;
+  onStationChange?: (station: Station) => void;
 }
 
-export default function StationControlButtonGroup({ className, currentPageStation, size = 'default', labels = getStationControlLabels(), appearance = 'default', hideVote = false }: StationControlButtonGroupProps) {
+export default function StationControlButtonGroup({ className, currentPageStation, size = 'default', labels = getStationControlLabels(), appearance = 'default', hideVote = false, onStationChange }: StationControlButtonGroupProps) {
   const miniPlayer = appearance === 'mini-player';
   const playingSection = appearance === 'playing-section';
   const useFigmaIcons = miniPlayer || playingSection;
@@ -87,6 +89,7 @@ export default function StationControlButtonGroup({ className, currentPageStatio
     playStation, 
     nextStation, 
     previousStation,
+    canGoToPreviousStation,
     audioElement
   } = useGlobalPlayer();
   const displayStation = currentPageStation || currentStation;
@@ -114,12 +117,14 @@ export default function StationControlButtonGroup({ className, currentPageStatio
   };
 
 
-  const playPreviousStation = () => {
-    previousStation();
+  const playPreviousStation = async () => {
+    const station = await previousStation(currentPageStation);
+    if (station) onStationChange?.(station);
   };
 
-  const playNextStation = () => {
-    nextStation();
+  const playNextStation = async () => {
+    const station = await nextStation(currentPageStation);
+    if (station) onStationChange?.(station);
   };
 
   // Show controls if we have either a current playing station or a current page station
@@ -131,9 +136,10 @@ export default function StationControlButtonGroup({ className, currentPageStatio
     <div className={`flex items-center w-fit ${className || ''}`} style={{ height: buttonSize, gap }}>
       {/* Previous Station Button */}
       <button 
-        className="flex items-center justify-center bg-black hover:opacity-80 transition-opacity"
+        className="flex items-center justify-center bg-black hover:opacity-80 transition-opacity disabled:opacity-45"
         style={{ width: buttonSize, height: buttonSize, borderRadius: '50%' }}
         onClick={playPreviousStation}
+        disabled={canGoToPreviousStation ? !canGoToPreviousStation(currentPageStation) : undefined}
         aria-label={labels.previous}
         title={labels.previous}
         data-testid="button-previous-station"

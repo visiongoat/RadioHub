@@ -91,7 +91,6 @@
   text-align: center;
 }
 
-.footer-secondary__countries,
 .footer-secondary__links,
 .footer-bottom {
   display: flex;
@@ -101,7 +100,6 @@
   column-gap: 18px;
 }
 
-.footer-secondary__countries button[aria-pressed='true'] { color: #ff4199; }
 .footer-bottom { display: grid; justify-items: center; gap: 14px; padding-top: 8px; }
 
 @media (min-width: 768px) {
@@ -110,7 +108,7 @@
   }
 
   .footer-main__inner {
-    grid-template-columns: minmax(0, 2fr) minmax(0, 2.05fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 2fr) minmax(0, 2.05fr) minmax(176px, 1fr);
     justify-items: start;
     align-items: center;
     column-gap: clamp(24px, 6vw, 96px);
@@ -128,7 +126,7 @@
   .footer-main__links { grid-template-columns: 1fr 1fr; gap: 16px; }
   .footer-main__links > div { justify-items: start; }
   .footer-main__links a, .footer-main__links button { text-align: start; }
-  .footer-secondary__countries, .footer-secondary__links { justify-content: flex-start; }
+  .footer-secondary__links { justify-content: flex-start; }
   .footer-bottom { grid-template-columns: 1fr 2fr 1fr; }
   .footer-bottom > :first-child { justify-self: start; }
   .footer-bottom > :last-child { grid-column: 2; }

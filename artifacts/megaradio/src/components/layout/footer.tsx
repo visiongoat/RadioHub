@@ -1,4 +1,3 @@
-import { knownCountryCode } from '@/utils/country-flag';
 import { HeaderBrand } from './header-brand';
 import { Link, useLocation, useSearch } from "wouter";
 import { useState, Suspense, lazy, useEffect, useRef, useId } from "react";
@@ -6,7 +5,7 @@ import { useGlobalPlayer } from "@/hooks/useGlobalPlayer";
 import { useTranslation } from "@/hooks/useTranslation";
 import { useSeoRouting } from "@/hooks/useSeoRouting";
 import { useQuery } from "@tanstack/react-query";
-import { SEO_LANGUAGES, ACTIVE_SITEMAP_LANGUAGES, CODE_TO_COUNTRY } from "@workspace/seo-shared/seo-config";
+import { SEO_LANGUAGES, ACTIVE_SITEMAP_LANGUAGES } from "@workspace/seo-shared/seo-config";
 import { BLOG_LABELS, isBlogLocale, blogPath } from '@workspace/seo-shared/blog-manifest';
 import { resolveFaqPageText } from '@workspace/seo-shared/faq-schema';
 // 🚀 LAZY: modals only load on first open — keeps Radix Select/Input
@@ -73,23 +72,7 @@ const getSocialIcon = (platform: string) => {
   }
 };
 
-const footerCountries = [
-  ['us', 'footer_united_states', 'United States'],
-  ['de', 'footer_germany', 'Germany'],
-  ['tr', 'footer_turkey', 'Türkiye'],
-  ['at', 'footer_austria', 'Austria'],
-  ['gb', 'footer_united_kingdom', 'United Kingdom'],
-  ['fr', 'footer_france', 'France'],
-  ['es', 'footer_spain', 'Spain'],
-  ['it', 'footer_italy', 'Italy'],
-] as const;
-
-interface FooterProps {
-  selectedCountry?: string;
-  onCountryChange?: (country: string) => void;
-}
-
-export default function Footer({ selectedCountry = 'all', onCountryChange }: FooterProps) {
+export default function Footer() {
   useLocation();
   useSearch();
   const adPageType = getAdSensePageType(window.location.pathname + window.location.search);
@@ -163,6 +146,7 @@ export default function Footer({ selectedCountry = 'all', onCountryChange }: Foo
   const ft = (key: string, fallback: string): string => {
     const v = t(key, fallback);
     if (FOOTER_LABEL_FIXES[v]) return FOOTER_LABEL_FIXES[v];
+    if (currentLanguage === 'tr' && key === 'footer_play_radio' && v === 'Play Radio') return 'Radyo Dinle';
     return v.replace(/^(Altbilgi|Alt ?Menü)\s+/u, '');
   };
 
@@ -175,11 +159,6 @@ export default function Footer({ selectedCountry = 'all', onCountryChange }: Foo
     staleTime: 30 * 60 * 1000,
   });
   const visibleSocialLinks = socialLinks.filter(isRenderableFooterSocialLink);
-  const activeCountryCode = selectedCountry === 'all' ? '' : knownCountryCode(selectedCountry);
-  const selectCountry = (code: string) => {
-    onCountryChange?.(CODE_TO_COUNTRY[code]);
-    window.scrollTo({ top: 0, behavior: 'instant' });
-  };
   
   // Modal states
   const [showAddStationModal, setShowAddStationModal] = useState(false);
@@ -246,6 +225,7 @@ export default function Footer({ selectedCountry = 'all', onCountryChange }: Foo
             </div>
             <div>
               <Link href={getLocalizedUrl('/contact')} className={footerLinkClass}>{ft('footer_contact', 'Contact')}</Link>
+              <Link href={getLocalizedUrl('/applications')} className={footerLinkClass}>{t('footer_applications', currentLanguage === 'tr' ? 'Uygulamalar' : t('applications_page_title', 'Applications'))}</Link>
               <Link href={getLocalizedUrl('/')} className={footerLinkClass}>{ft('footer_play_radio', 'Play Radio')}</Link>
               <Link href={getLocalizedUrl('/request-station')} className={footerLinkClass}>{t('modal_request_station_title', 'Request a Station')}</Link>
               <button type="button" className={footerLinkClass} onClick={() => setShowAddStationModal(true)}>
@@ -255,7 +235,7 @@ export default function Footer({ selectedCountry = 'all', onCountryChange }: Foo
           </nav>
           {visibleSocialLinks.length > 0 && <div className="footer-social">
             <h2 className="text-base font-medium">{ft('footer_social_media', 'Social Media')}</h2>
-            <div className="flex flex-wrap justify-center gap-6 md:justify-start">
+            <div className="flex flex-wrap justify-center gap-4 md:justify-start xl:gap-6">
               {visibleSocialLinks.map(link => (
                 <a key={link._id} href={link.url} target="_blank" rel="noopener noreferrer nofollow"
                   className="inline-flex size-12 shrink-0 items-center justify-center rounded-full text-white transition-opacity hover:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
@@ -270,21 +250,7 @@ export default function Footer({ selectedCountry = 'all', onCountryChange }: Foo
       </div>
 
       <div className="container footer-secondary">
-        {onCountryChange && <div className="footer-secondary__countries">
-          <h2 className="shrink-0 text-sm font-medium text-white">{t('countries', currentLanguage === 'tr' ? 'Ülkeler' : 'Countries')}</h2>
-          <ul className="flex flex-wrap justify-center gap-x-4 md:justify-start">
-            {footerCountries.map(([code, key, name]) => (
-              <li key={code}>
-                <button type="button" className={footerLinkClass} aria-pressed={activeCountryCode === code}
-                  onClick={() => selectCountry(code)}>
-                  {ft(key, name)}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>}
         <div className="footer-secondary__links">
-          <Link href={getLocalizedUrl('/genres')} className={footerLinkClass}>{t('nav_genres', 'Genres')}</Link>
           <Link href={blogPath(isBlogLocale(currentLanguage) ? currentLanguage : 'en')} className={footerLinkClass}>
             {BLOG_LABELS[isBlogLocale(currentLanguage) ? currentLanguage : 'en']}
           </Link>
@@ -294,7 +260,6 @@ export default function Footer({ selectedCountry = 'all', onCountryChange }: Foo
           <Link href={getLocalizedUrl('/recommendations')} className={footerLinkClass}>
             {ft('footer_recommendations', t('nav_for_you', 'Recommendations'))}
           </Link>
-          <Link href={getLocalizedUrl('/users')} className={footerLinkClass}>{ft('footer_users', t('users', 'Listeners'))}</Link>
           <PrivacySettingsButton language={currentLanguage} />
         </div>
         <div className="footer-bottom">

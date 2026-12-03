@@ -3,15 +3,25 @@ import { useSeoRouting } from '@/hooks/useSeoRouting';
 import { useTranslation } from '@/hooks/useTranslation';
 import './home-signup-banner.css';
 
+const signupSubtitles: Record<string, string> = {
+  en: 'Favorites, listening stats and more', tr: 'Favoriler, dinleme istatistikleri ve daha fazlası',
+  de: 'Favoriten, Hörstatistiken und mehr', es: 'Favoritos, estadísticas de escucha y más',
+  fr: 'Favoris, statistiques d’écoute et plus encore', it: 'Preferiti, statistiche di ascolto e altro',
+  pt: 'Favoritos, estatísticas de escuta e muito mais', ru: 'Избранное, статистика прослушиваний и многое другое',
+  ar: 'المفضلة وإحصاءات الاستماع والمزيد', he: 'מועדפים, נתוני האזנה ועוד',
+  hi: 'पसंदीदा स्टेशन, सुनने के आँकड़े और बहुत कुछ', ja: 'お気に入り、聴取データなど',
+  ko: '즐겨찾기, 청취 통계 등', zh: '收藏、收听统计等更多功能',
+};
+
 export default function HomeSignupBanner() {
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
   const { getLocalizedUrl } = useSeoRouting();
 
   return (
     <div className="home-signup-banner" data-testid="signup-banner">
       <div className="home-signup-banner__copy">
         <h2 className="home-signup-banner__title">{t('sign_up_for_more_features', 'Sign up for more features')}</h2>
-        <p>{t('favorites_recording_statistics_and_more', 'Favorites, recording, statistics and more')}</p>
+        <p>{t('favorites_listening_stats_and_more', signupSubtitles[language] ?? signupSubtitles.en)}</p>
         <Link href={getLocalizedUrl('/signup')} className="home-signup-banner__button" data-testid="signup-banner-button">
           {t('sign_up', 'Sign Up')}
         </Link>

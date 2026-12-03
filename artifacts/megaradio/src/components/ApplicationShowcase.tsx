@@ -3,12 +3,10 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowUpRight, Download } from 'lucide-react';
 import { useTranslation } from '@/hooks/useTranslation';
 import { apiFetch } from '@/lib/queryClient';
-import { applicationStoreUrl, desktopInstallerUrl } from '@/lib/application-downloads';
+import { ANDROID_APP_LISTING, APPLE_APP_LISTING, applicationStoreUrl, desktopInstallerUrl } from '@/lib/application-downloads';
 import './application-showcase.css';
 
 const artworkPath = '/images/about-applications/';
-const appleListing = 'https://apps.apple.com/app/id6759302561';
-const androidListing = 'https://play.google.com/store/apps/details?id=com.megaradio';
 
 type Platform = {
   id: string;
@@ -97,10 +95,10 @@ export function ApplicationShowcase() {
 
   const openStore = t('applications_store_open', tr ? 'Mağazada aç' : 'View in store');
   const mobile: Platform[] = [
-    { id: 'ios', title: 'iPhone & iPad', logo: 'apple', listing: applicationStoreUrl(manifest, 'ios') || appleListing + '?platform=iphone' },
-    { id: 'android', title: 'Google Play', logo: 'google-play', listing: androidListing },
+    { id: 'ios', title: 'iPhone & iPad', logo: 'apple', listing: applicationStoreUrl(manifest, 'ios') || APPLE_APP_LISTING + '?platform=iphone' },
+    { id: 'android', title: 'Google Play', logo: 'google-play', listing: ANDROID_APP_LISTING },
   ];
-  const watch: Platform = { id: 'watch', title: 'Apple Watch', logo: 'apple', listing: appleListing + '?platform=watch' };
+  const watch: Platform = { id: 'watch', title: 'Apple Watch', logo: 'apple', listing: APPLE_APP_LISTING + '?platform=watch' };
   const androidTvListing = applicationStoreUrl(manifest, 'androidtv');
   const televisions: Platform[] = [
     { id: 'samsung', title: 'Samsung TV', logo: 'samsung' },

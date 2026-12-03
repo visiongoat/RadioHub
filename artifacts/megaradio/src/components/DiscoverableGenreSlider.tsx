@@ -39,50 +39,6 @@ export default function DiscoverableGenreSlider({ genres, headingLevel = 4 }: Di
 
   return (
     <div className="discoverable-genre-slider">
-      {/* Mobile-first: Full width cards with horizontal scroll */}
-      <style>{`
-        .discoverable-genre-slider .swiper-pagination {
-          position: relative !important;
-          bottom: auto !important;
-          margin-top: 16px !important;
-        }
-        .discoverable-genre-slider :is(h3, h4) {
-          /* Industry-standard typography scaling */
-          font-size: 30px;
-          line-height: 1;
-          white-space: nowrap;
-          overflow: hidden;
-          text-overflow: ellipsis;
-        }
-        @media (min-width: 640px) {
-          .discoverable-genre-slider :is(h3, h4) {
-            font-size: 24px;
-          }
-        }
-        @media (min-width: 1024px) {
-          .discoverable-genre-slider :is(h3, h4) {
-            font-size: clamp(32px, 3vw, 44px);
-          }
-        }
-        .discoverable-genre-slider p {
-          /* Industry-standard subtitle typography */
-          font-size: 15px;
-          line-height: 1;
-          white-space: nowrap;
-          overflow: hidden;
-          text-overflow: ellipsis;
-        }
-        @media (min-width: 640px) {
-          .discoverable-genre-slider p {
-            font-size: 14px;
-          }
-        }
-        @media (min-width: 1024px) {
-          .discoverable-genre-slider p {
-            font-size: clamp(16px, 1.6vw, 24px);
-          }
-        }
-      `}</style>
       <div className="w-full overflow-hidden">
         <Swiper
           modules={[Pagination, Mousewheel]}
@@ -118,25 +74,22 @@ export default function DiscoverableGenreSlider({ genres, headingLevel = 4 }: Di
             <SwiperSlide key={genre._id || index}>
               <Link
                 to={getLocalizedUrl(`/genres/${genre.slug || genre._id}`)}
-                className="relative flex aspect-[16/7] sm:aspect-[16/8] md:aspect-[593/214] lg:aspect-[593/214] items-center rounded-xl overflow-hidden group"
+                className="discoverable-genre-card relative block aspect-[16/7] sm:aspect-[16/8] md:aspect-[593/214] rounded-[10px] overflow-hidden"
               >
                 {/* Keep a visible background when an uploaded image is unavailable. */}
                 <div
-                  className="absolute inset-0 rounded-xl"
+                  className="absolute inset-0"
                   style={{
                     backgroundImage: getGenreGradient(index),
                   }}
                 />
                 <DiscoverableGenreImage key={JSON.stringify(imageSources)} sources={imageSources} />
                 
-                {/* Text content - right half, left aligned inside */}
-                <div 
-                  className="relative z-10 flex flex-col items-start justify-center h-full w-1/2 ml-auto px-3 sm:px-4 md:px-5 lg:px-8"
-                >
-                  <Heading className="font-bold text-white leading-tight drop-shadow-lg">
+                <div className="discoverable-genre-copy">
+                  <Heading>
                     {genreDisplayName(genre, language)}
                   </Heading>
-                  <p className="text-white mt-1 sm:mt-2 md:mt-3 font-medium drop-shadow-md">
+                  <p>
                     {((!language || language === 'en') && genre.discoverable_label) || t('discover_all_stations', 'Discover all the stations')}
                   </p>
                 </div>

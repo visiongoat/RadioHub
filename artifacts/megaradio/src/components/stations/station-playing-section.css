@@ -84,6 +84,10 @@
   background: #101010;
   color: white;
 }
+.station-about__layout {
+  display: grid;
+  gap: 22px;
+}
 .station-about__title {
   margin-block-end: 8px;
   font-size: 14px;
@@ -122,7 +126,42 @@
   font-weight: 500;
   line-height: 19px;
 }
+.station-about__apps {
+  width: min(100%, 276px);
+}
+.station-about__apps h3 {
+  margin-block-end: 10px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+}
+.station-about__badges {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.station-about__badges a {
+  display: flex;
+  min-block-size: 42px;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 7px;
+  border: 1px solid #797979;
+  border-radius: 5px;
+  background: rgb(255 255 255 / 9%);
+  color: inherit;
+  font-family: system-ui, sans-serif;
+  font-size: 10.733px;
+  line-height: 1.2;
+}
+.station-about__badges a:hover { background: rgb(255 255 255 / 15%); }
+.station-about__badges a:focus-visible { outline: 2px solid #ff4199; outline-offset: 2px; }
+.station-about__badges img { flex: 0 0 24px; }
+.station-about__badges small,
+.station-about__badges strong { display: block; font-size: inherit; }
 @media (min-width: 768px) {
   .station-about { min-block-size: 168px; padding-block: 24px 20px; background: #151515; }
   .station-about__copy { font-size: 12px; }
+  .station-about__layout { grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
+  .station-about__apps { padding-block-start: 24px; width: 276px; }
 }

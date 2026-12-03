@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo } from 'react';
+import { useLayoutEffect, useMemo, type ComponentProps } from 'react';
 import { useQuery } from "@tanstack/react-query";
 import { useSeoRouting } from "@/hooks/useSeoRouting";
 import { SeoHead } from "@/components/seo/SeoHead";
@@ -6,13 +6,43 @@ import { getLanguageFromPath, getRetiredLocaleFromPath } from "@workspace/seo-sh
 import { isStationDirectoryData, isStationDirectoryPath } from '@workspace/seo-shared/station-directory';
 import { StationDirectoryContext, type SeoPagePayload } from '@/hooks/useStationDirectory';
 import { useLocation, useSearch } from "wouter";
+import { useHistoryState } from 'wouter/use-browser-location';
+import { getStationBreadcrumbParents } from '@/components/RouteBreadcrumbs';
+import { useTranslation } from '@/hooks/useTranslation';
 import { preserveInitialSsrHead, ServerSeoHeadContext } from "@/utils/ssr-seo-head";
 import { clearGenreStationLists, clearPageStructuredData, withoutGenreStationLists } from "@/utils/server-structured-data";
 import { getLegacyStationGuideRoute } from '@workspace/seo-shared/legacy-station-guide-routes';
+import { isStationNavigationPath, readStationOrigin } from '@/lib/station-navigation';
 
 interface SeoPageWrapperProps {
   children: React.ReactNode;
   pageType?: string;
+}
+
+function StationOriginSeoHead({ historyState, location, structuredData, ...head }: ComponentProps<typeof SeoHead> & {
+  historyState: unknown;
+  location: string;
+}) {
+  const { t, localeTranslations } = useTranslation();
+  const data = useMemo(() => {
+    const parents = getStationBreadcrumbParents(historyState, location, t, localeTranslations);
+    if (!structuredData || !parents) return structuredData;
+    return {
+      ...structuredData,
+      page: structuredData.page.map(entity => {
+        if (entity['@type'] !== 'BreadcrumbList' || !Array.isArray(entity.itemListElement)) return entity;
+        const station = entity.itemListElement.at(-1);
+        if (typeof station?.item !== 'string' || !/^https?:\/\//.test(station.item)) return entity;
+        return { ...entity, itemListElement: [
+          ...parents.map(({ name, path }, index) => ({
+            '@type': 'ListItem', position: index + 1, name, item: new URL(path, station.item).href,
+          })),
+          { ...station, position: parents.length + 1 },
+        ] };
+      }),
+    };
+  }, [structuredData, historyState, location, t, localeTranslations]);
+  return <SeoHead {...head} structuredData={data} />;
 }
 
 // SSR owns the initial head. Catalog pages also need the exact server list;
@@ -20,10 +50,11 @@ interface SeoPageWrapperProps {
 export function SeoPageWrapper({ children, pageType = 'home' }: SeoPageWrapperProps) {
   const { currentLanguage, englishPath } = useSeoRouting();
   const [location] = useLocation();
+  const historyState = useHistoryState<unknown>();
   const search = useSearch();
   
   const routePath = (englishPath || '').split(/[?#]/)[0];
-  const isStationDetail = /^\/station\/[^/]+$/.test(routePath);
+  const isStationDetail = /^\/station\/[^/]+\/?$/.test(routePath);
   const isGenrePage = /^\/genres(?:\/|$)/.test(routePath);
   const isDirectory = isStationDirectoryPath(routePath, !getRetiredLocaleFromPath(location));
   const isBlog = /^\/[a-z]{2}\/blog(?:\/|$)/.test(location);
@@ -34,6 +65,8 @@ export function SeoPageWrapper({ children, pageType = 'home' }: SeoPageWrapperPr
     ? window.location.pathname + window.location.search
     : `${location}${search ? `?${search}` : ''}`;
   const ssrHeadAlreadyCorrect = preserveInitialSsrHead(fullUrl);
+  const hasStationOrigin = isStationNavigationPath(location) && !getRetiredLocaleFromPath(location)
+    && !!readStationOrigin(historyState, location);
   // useSeoRouting synchronizes its language state in an effect. Wait for it
   // on locale changes instead of requesting the new URL with the old locale.
   const directoryLanguageReady = !isDirectory || currentLanguage === getLanguageFromPath(location).language;
@@ -52,7 +85,7 @@ export function SeoPageWrapper({ children, pageType = 'home' }: SeoPageWrapperPr
   // slim=1 omits dictionaries; only exact catalog routes include the bounded DTO.
   const query = useQuery<SeoPagePayload, Error>({
     queryKey: ['/api/seo/page-data', fullUrl, currentLanguage],
-    enabled: (isDirectory || isLegacyGuideCandidate || !ssrHeadAlreadyCorrect) && directoryLanguageReady,
+    enabled: (isDirectory || isLegacyGuideCandidate || !ssrHeadAlreadyCorrect || hasStationOrigin) && directoryLanguageReady,
     placeholderData: undefined,
     queryFn: async ({ signal }) => {
       const response = await fetch(`/api/seo/page-data?url=${encodeURIComponent(fullUrl)}&slim=1`, { signal });
@@ -88,19 +121,21 @@ export function SeoPageWrapper({ children, pageType = 'home' }: SeoPageWrapperPr
   const seoData = query.data;
   const applyCurrentHead = isLegacyGuideCandidate
     ? query.isSuccess && !query.isFetching && !seoData?.redirectTo
-    : !ssrHeadAlreadyCorrect || ((isDirectory || isBlog) && seoData?.httpStatus === 404);
-  const structuredData = useMemo(() => seoData?.structuredData && isGenrePage
-    ? withoutGenreStationLists(seoData.structuredData) : seoData?.structuredData,
-  [seoData?.structuredData, isGenrePage]);
+    : !ssrHeadAlreadyCorrect || hasStationOrigin || ((isDirectory || isBlog) && seoData?.httpStatus === 404);
+  const structuredData = useMemo(() => isGenrePage && seoData?.structuredData
+    ? withoutGenreStationLists(seoData.structuredData) : seoData?.structuredData, [seoData?.structuredData, isGenrePage]);
+  const clearCanonical = ((isDirectory || isBlog || isLegacyGuideCandidate) && seoData?.httpStatus === 404)
+    || (isLegacyGuideCandidate && seoData?.httpStatus === 410);
 
   return (
     <ServerSeoHeadContext.Provider value={true}>
       <StationDirectoryContext.Provider value={{ active: isDirectory, language: currentLanguage, query }}>
         {/* Never replace a complete SSR head with homepage translation keys or
             the previous route's tags while the current request is pending. */}
-        {applyCurrentHead && seoData?.seoTags
-          && <SeoHead key={fullUrl} seoData={seoData.seoTags} structuredData={structuredData}
-            clearCanonical={((isDirectory || isBlog || isLegacyGuideCandidate) && seoData.httpStatus === 404) || (isLegacyGuideCandidate && seoData.httpStatus === 410)} />}
+        {applyCurrentHead && seoData?.seoTags && (hasStationOrigin
+          ? <StationOriginSeoHead key={fullUrl} seoData={seoData.seoTags} structuredData={structuredData}
+              clearCanonical={clearCanonical} historyState={historyState} location={location} />
+          : <SeoHead key={fullUrl} seoData={seoData.seoTags} structuredData={structuredData} clearCanonical={clearCanonical} />)}
         {children}
       </StationDirectoryContext.Provider>
     </ServerSeoHeadContext.Provider>
