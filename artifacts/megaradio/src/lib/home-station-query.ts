@@ -7,6 +7,8 @@ export interface HomeStationPage {
   pagination: { total: number; pages: number; [key: string]: unknown };
 }
 
+export const HOME_STATION_PAGE_SIZE = 18;
+
 /** Popular and All Stations use the same ordering and first page. Sharing the
  * query avoids a second limit=12 request and the former 500ms popular delay. */
 export function homeStationPageOptions(country: string, page = 1) {
@@ -14,7 +16,7 @@ export function homeStationPageOptions(country: string, page = 1) {
     queryKey: ['/api/stations/precomputed', country, page],
     queryFn: async ({ signal }): Promise<HomeStationPage> => {
       const params = new URLSearchParams({ countryName: country === 'all' ? 'global' : country,
-        page: String(page), limit: '18', slim: '1' });
+        page: String(page), limit: String(HOME_STATION_PAGE_SIZE), slim: '1' });
       const response = await fetch(`/api/stations/precomputed?${params}`, { signal });
       if (!response.ok) throw new Error('Failed to fetch stations');
       const result = await response.json();
@@ -25,4 +27,4 @@ export function homeStationPageOptions(country: string, page = 1) {
   });
 }
 
-export const selectPopularHomeStations = (page: HomeStationPage) => page.stations.slice(0, 12);
+export const selectPopularHomeStations = (page: HomeStationPage) => page.stations.slice(0, HOME_STATION_PAGE_SIZE);

@@ -34,10 +34,10 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe('mobile footer', () => {
-  it('shares the original cropped brand mark with the header and loads it lazily', () => {
+  it('shares the scalable brand mark with the header and loads it lazily', () => {
     render(<Footer />);
     const image = within(screen.getByRole('link', { name: 'MegaRadio' })).getByTitle('MegaRadio');
-    expect(image).toHaveAttribute('src', '/logo-icon.webp');
+    expect(image).toHaveAttribute('src', '/icons/megaradio-brand.svg');
     expect(image).toHaveAttribute('loading', 'lazy');
     expect(image.closest('.footer-brand')).not.toBeNull();
   });
@@ -46,10 +46,9 @@ describe('mobile footer', () => {
     state.language = language;
     render(<Footer />);
     expect(screen.getByRole('contentinfo')).toHaveAttribute('lang', language);
-    for (const path of ['/about', '/contact', '/recommendations', '/users', '/terms-and-conditions', '/privacy-policy', '/genres', '/feedback', '/request-station']) {
+    for (const path of ['/about', '/contact', '/recommendations', '/terms-and-conditions', '/privacy-policy', '/feedback', '/request-station', '/applications']) {
       expect(document.querySelector(`footer a[href="/${language}${path}"]`)).not.toBeNull();
     }
-    expect(document.querySelector(`footer a[href="/${language}/applications"]`)).toBeNull();
     fireEvent.click(screen.getByTestId('footer-language-selector'));
     expect(screen.getAllByTestId(/^language-option-/)).toHaveLength(14);
     expect(screen.getByTestId(`language-option-${language}`)).toHaveAttribute('aria-pressed', 'true');
@@ -122,16 +121,10 @@ describe('mobile footer', () => {
     expect(screen.queryByRole('link', { name: 'MXRTOKEN' })).not.toBeInTheDocument();
   });
 
-  it('selects footer countries through the shared filter without linking to a retired region', () => {
-    const onCountryChange = vi.fn();
-    const scrollTo = vi.fn();
-    vi.stubGlobal('scrollTo', scrollTo);
-    render(<Footer selectedCountry="Germany" onCountryChange={onCountryChange} />);
-    expect(screen.getByRole('button', { name: 'Germany' })).toHaveAttribute('aria-pressed', 'true');
+  it('keeps country controls out of the footer', () => {
+    render(<Footer />);
+    expect(screen.queryByRole('button', { name: 'Germany' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Austria' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Austria' }));
-    expect(onCountryChange).toHaveBeenCalledWith('Austria');
-    expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'instant' });
   });
 
   it('does not reserve an empty player gap when no station is selected', () => {

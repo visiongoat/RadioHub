@@ -22,7 +22,7 @@ function setup(country = 'all', page = 1) {
 }
 const read = (id: string): string[] => JSON.parse(screen.getByTestId(id).textContent!);
 
-it('shares one immediate compact18 request and displays the exact first12 without a timer', async () => {
+it('shares one immediate compact18 request and displays all 18 without a timer', async () => {
   let resolve!: (response: Response) => void;
   const fetcher = vi.fn(() => new Promise<Response>(done => { resolve = done; }));
   vi.stubGlobal('fetch', fetcher);
@@ -33,7 +33,7 @@ it('shares one immediate compact18 request and displays the exact first12 withou
   expect(screen.getByTestId('popular')).toHaveTextContent('pending');
   const stations = rows('global');
   await act(async () => resolve(Response.json({ data: stations, pagination: { total: 50, pages: 3 } })));
-  await waitFor(() => expect(read('popular')).toEqual(stations.slice(0, 12).map(station => station._id)));
+  await waitFor(() => expect(read('popular')).toEqual(stations.map(station => station._id)));
   expect(read('all')).toEqual(stations.map(station => station._id));
   expect(fetcher).toHaveBeenCalledTimes(1);
 });
@@ -45,7 +45,7 @@ it('keeps popular on page1 while All Stations loads page2 and isolates country c
   });
   vi.stubGlobal('fetch', fetcher);
   const view = setup('Austria');
-  await waitFor(() => expect(read('popular')).toHaveLength(12));
+  await waitFor(() => expect(read('popular')).toHaveLength(18));
   const firstPopular = read('popular');
   view.rerender(view.wrap('Austria', 2));
   await waitFor(() => expect(read('all')[0]).toBe('Austria-2-0'));

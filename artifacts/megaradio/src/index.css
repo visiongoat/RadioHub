@@ -1082,6 +1082,25 @@ img[loading="lazy"] {
   }
 }
 
+/* The profile listening icon is decorative; the public total stays in text. */
+.community-listening-card {
+  position: relative;
+  isolation: isolate;
+}
+
+.community-listening-card::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset-inline-end: 12px;
+  inset-block-end: 0;
+  width: 103px;
+  height: 62px;
+  background: url('/icons/profile/listening-activity.svg') center / 103px 62px no-repeat;
+  opacity: 0.23;
+  pointer-events: none;
+}
+
 /* The illustrated cards share the same type scale at either heading level. */
 .discoverable-genre-card { container-type: inline-size; }
 

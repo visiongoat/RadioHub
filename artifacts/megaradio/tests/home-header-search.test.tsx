@@ -230,12 +230,27 @@ it('plays a suggested station only after keyboard selection', async () => {
   const user = userEvent.setup();
   mount();
   await user.click(trigger());
+  await user.keyboard('{Enter}');
+  expect(state.play).not.toHaveBeenCalled();
   await user.keyboard('{ArrowDown}');
   expect(heroInput()).toHaveAttribute('aria-activedescendant', 'hero-search-option-0');
   await user.keyboard('{Enter}');
   expect(state.play).toHaveBeenCalledWith(popular[0], expect.any(Array));
   expect(state.navigate).toHaveBeenCalledWith('/station/radio-0');
   expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+});
+
+it('opens the first ranked result when Enter is pressed after typing a station name', async () => {
+  const user = userEvent.setup();
+  mount();
+  await user.click(trigger());
+  await user.type(heroInput(), 'jazz');
+  await within(results()).findByRole('option', { name: /Jazz One/ });
+
+  await user.keyboard('{Enter}');
+
+  expect(state.play).toHaveBeenCalledWith(jazz, expect.any(Array));
+  expect(state.navigate).toHaveBeenCalledWith('/station/jazz-one');
 });
 
 it('cancels pending text search when cleared and ignores its late response', async () => {

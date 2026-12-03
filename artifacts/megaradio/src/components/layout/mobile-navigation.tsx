@@ -1,7 +1,7 @@
-import { useEffect, type RefObject } from 'react';
+import { useLayoutEffect, useState, type CSSProperties, type RefObject } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { Link, useLocation } from 'wouter';
-import { Home, Music, Compass, Heart, Users, User, ChevronRight, X } from 'lucide-react';
+import { Compass, Users } from 'lucide-react';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useSeoRouting } from '@/hooks/useSeoRouting';
 
@@ -18,37 +18,45 @@ export default function MobileNavigation({ open, onOpenChange, triggerRef, isAut
   const { t } = useTranslation();
   const { getLocalizedUrl } = useSeoRouting();
   const [location] = useLocation();
+  const [layout, setLayout] = useState<{ menuTop?: number; closeButton?: CSSProperties }>({});
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
-    // Do not leave an invisible modal/scroll lock behind at the desktop breakpoint.
-    const closeOnDesktop = () => { if (window.innerWidth >= 1280) onOpenChange(false); };
-    window.addEventListener('resize', closeOnDesktop);
-    closeOnDesktop();
-    return () => window.removeEventListener('resize', closeOnDesktop);
-  }, [open, onOpenChange]);
+    function syncLayout() {
+      if (window.innerWidth >= 1280) {
+        onOpenChange(false);
+        return;
+      }
+      const trigger = triggerRef.current;
+      if (!trigger) return;
+      const { top, left, width, height } = trigger.getBoundingClientRect();
+      setLayout({ menuTop: trigger.closest('nav')?.getBoundingClientRect().bottom, closeButton: { top, left, width, height } });
+    }
+    syncLayout();
+    window.addEventListener('resize', syncLayout);
+    return () => window.removeEventListener('resize', syncLayout);
+  }, [open, onOpenChange, triggerRef]);
 
   const links = [
-    { path: '/', label: t('nav_home', 'Home'), icon: Home },
-    { path: '/genres', label: t('nav_genres', 'Genres'), icon: Music },
-    { path: '/recommendations', label: t('nav_for_you', 'For You'), icon: Compass },
-    { path: '/users', label: t('users', 'Community'), icon: Users },
+    { path: '/', label: t('nav_home', 'Home'), icon: <img alt="" src="/icons/profile/discover.svg" width={24} height={24} /> },
+    { path: '/genres', label: t('nav_genres', 'Genres'), icon: <img alt="" src="/icons/header/musicnote.svg" width={32} height={32} className="max-w-none" /> },
+    { path: '/recommendations', label: t('nav_for_you', 'For You'), icon: <Compass size={22} /> },
+    { path: '/users', label: t('users', 'Community'), icon: <Users size={22} /> },
   ];
   const personalLinks = [
-    { path: '/profile/favorites', label: t('nav_your_favorites', 'Your Favorites'), icon: Heart },
-    { path: '/profile/settings', label: t('user_menu_profile', 'Profile'), icon: User },
+    { path: '/profile/favorites', label: t('nav_your_favorites', 'Your Favorites'), icon: <img alt="" src="/icons/profile/favorites.svg" width={24} height={24} /> },
+    { path: '/profile/settings', label: t('user_menu_profile', 'Profile'), icon: <img alt="" src="/icons/profile/profile.svg" width={24} height={24} /> },
   ];
-  const renderLink = ({ path, label, icon: Icon }: typeof links[number]) => {
+  const renderLink = ({ path, label, icon }: typeof links[number]) => {
     const href = getLocalizedUrl(path);
     const currentPath = location.split(/[?#]/)[0].replace(/\/+$/, '') || '/';
     const targetPath = href.replace(/\/+$/, '') || '/';
     const active = currentPath === targetPath || (path !== '/' && currentPath.startsWith(`${targetPath}/`));
     return (
       <Link key={path} href={href} onClick={() => onOpenChange(false)} aria-current={active ? 'page' : undefined}
-        className={`group flex min-h-14 w-full min-w-0 items-center gap-3 rounded-xl px-3 py-3 text-start text-base font-medium leading-snug transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4199] ${active ? 'bg-[#FF4199]/10 text-[#FF70B2]' : 'text-zinc-100 hover:bg-white/5'}`}>
-        <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${active ? 'bg-[#FF4199]/10' : 'bg-white/5 text-zinc-400 group-hover:text-white'}`}><Icon size={20} aria-hidden="true" /></span>
+        className={`flex min-h-[45px] w-full min-w-0 items-center gap-4 rounded-[5px] px-5 py-2 text-start font-ubuntu text-base font-bold leading-snug transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4199] ${active ? 'bg-[#2D2D2D]' : 'hover:bg-[#242424]'}`}>
+        <span className="flex size-6 shrink-0 items-center justify-center" aria-hidden="true">{icon}</span>
         <span className="min-w-0 flex-1 break-words">{label}</span>
-        <ChevronRight size={16} className="shrink-0 text-zinc-500 rtl:rotate-180" aria-hidden="true" />
       </Link>
     );
   };
@@ -56,30 +64,23 @@ export default function MobileNavigation({ open, onOpenChange, triggerRef, isAut
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[9998] bg-black/65" data-testid="mobile-navigation-backdrop" />
+        <Dialog.Overlay className="fixed inset-x-0 bottom-0 top-[70px] z-[9998] bg-black/65 md:top-[80px] lg:top-[90px]" style={{ top: layout.menuTop }} data-testid="mobile-navigation-backdrop" />
         <Dialog.Content id="mobile-navigation" aria-describedby={undefined}
           onCloseAutoFocus={event => { event.preventDefault(); triggerRef.current?.focus({ preventScroll: true }); }}
-          className="fixed inset-y-0 start-0 z-[9999] flex w-[calc(100%_-_1.25rem)] max-w-sm flex-col border-e border-white/10 bg-[#111113] text-white shadow-2xl outline-none"
-          style={{ paddingTop: 'env(safe-area-inset-top)', paddingBottom: 'env(safe-area-inset-bottom)' }}>
-          <div className="flex shrink-0 items-center justify-between gap-3 border-b border-white/10 px-5 py-4">
-            <Dialog.Title className="flex min-w-0 items-center gap-2.5 text-xl tracking-tight">
-              <img src="/header-logo-80w.webp" alt="" width={36} height={36} className="h-9 w-9 object-contain" />
-              <span><strong className="font-bold">mega</strong><span className="font-normal">radio</span></span>
-              <span className="sr-only">{t('nav_menu', 'Menu')}</span>
-            </Dialog.Title>
-            <Dialog.Close className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/10 text-zinc-300 transition-colors hover:bg-white/10 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4199]" aria-label={t('nav_close', 'Close')}>
-              <X size={21} aria-hidden="true" />
-            </Dialog.Close>
-          </div>
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4">
-            <nav aria-label={t('nav_menu', 'Menu')} className="space-y-1">{links.map(renderLink)}</nav>
-            <div className="mt-4 border-t border-white/10 pt-4">
-              {authLoading ? <div role="status" aria-label={t('loading', 'Loading')} className="h-28 rounded-xl bg-white/5 motion-safe:animate-pulse" /> : isAuthenticated ? (
-                <nav aria-label={t('nav_profile_menu', 'Profile menu')} className="space-y-1">{personalLinks.map(renderLink)}</nav>
+          className="fixed bottom-0 start-0 top-[70px] z-[9999] w-[calc(100%_-_1.25rem)] max-w-[250px] text-white outline-none md:top-[80px] lg:top-[90px]"
+          style={{ top: layout.menuTop }}>
+          <Dialog.Title className="sr-only">{t('nav_menu', 'Menu')}</Dialog.Title>
+          {/* The header draws the X. This hit area keeps that same control in the modal's focus scope. */}
+          <Dialog.Close className="fixed rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#FF4199]" style={layout.closeButton} aria-label={t('nav_close', 'Close')} />
+          <div data-testid="mobile-navigation-panel" className="flex h-full flex-col gap-6 overflow-y-auto overscroll-contain bg-[#151515] px-[30px] pt-7 shadow-2xl motion-safe:animate-in motion-safe:duration-200 motion-safe:slide-in-from-left-full motion-safe:rtl:slide-in-from-right-full" style={{ paddingBottom: 'calc(24px + env(safe-area-inset-bottom, 0px))' }}>
+            <nav aria-label={t('nav_menu', 'Menu')} className="space-y-[14px]">{links.map(renderLink)}</nav>
+            <div className={isAuthenticated ? undefined : 'mt-auto'}>
+              {authLoading ? <div role="status" aria-label={t('loading', 'Loading')} className="h-[98px] rounded-[5px] bg-white/5 motion-safe:animate-pulse" /> : isAuthenticated ? (
+                <nav aria-label={t('nav_profile_menu', 'Profile menu')} className="space-y-[14px]">{personalLinks.map(renderLink)}</nav>
               ) : (
-                <div className="grid gap-2 px-1">
-                  <Link href={`${getLocalizedUrl('/login')}?returnTo=${encodeURIComponent(location)}`} onClick={() => onOpenChange(false)} className="flex min-h-12 items-center justify-center rounded-xl bg-[#D82C80] px-4 py-3 text-center font-semibold text-white hover:bg-[#C32470] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF70B2]">{t('nav_login', 'Log in')}</Link>
-                  <Link href={getLocalizedUrl('/signup')} onClick={() => onOpenChange(false)} className="flex min-h-12 items-center justify-center rounded-xl border border-white/15 px-4 py-3 text-center font-medium text-zinc-200 hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4199]">{t('nav_signup', 'Sign up')}</Link>
+                <div className="grid justify-items-center gap-2 font-ubuntu text-[15px] font-bold">
+                  <Link href={`${getLocalizedUrl('/login')}?returnTo=${encodeURIComponent(location)}`} onClick={() => onOpenChange(false)} className="flex min-h-[45px] items-center justify-center rounded-full px-5 text-center hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4199]">{t('nav_login', 'Log in')}</Link>
+                  <Link href={getLocalizedUrl('/signup')} onClick={() => onOpenChange(false)} className="flex min-h-[45px] w-full items-center justify-center rounded-full bg-[#FF4199] px-[21px] text-center text-[#160710] hover:bg-[#ff70b2] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4199] focus-visible:ring-offset-2 focus-visible:ring-offset-[#151515]">{t('nav_signup', 'Sign up')}</Link>
                 </div>
               )}
             </div>
