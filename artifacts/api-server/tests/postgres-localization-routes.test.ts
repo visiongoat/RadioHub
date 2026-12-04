@@ -198,12 +198,12 @@ describe('PostgreSQL localization HTTP contracts', { skip: !connectionString }, 
   it('runs every startup localization seeder with PostgreSQL and keeps customized gap-fill translations', async () => {
     const { seedSeoTranslationKeys, seedTurkishUiTranslations } = await import('../src/routes/translation-keys-routes');
     const { seedAllLanguagesSeoTranslations } = await import('../src/seo/all-languages-seo-seed');
-    const { seedHomepageFaqTranslations } = await import('../src/seo/homepage-faq-translations-seed');
+    const { seedCatalogSeoTranslations } = await import('../src/seo/catalog-seo-translations-seed');
     const { seedSearchPageTranslations } = await import('../src/seo/search-page-translations-seed');
     const { seedPremiumTranslations } = await import('../src/seo/premium-translations-seed');
     const { seedSubscriptionUiTranslations } = await import('../src/seo/subscription-ui-translations-seed');
     await seedSeoTranslationKeys();
-    await Promise.all([seedTurkishUiTranslations(), seedAllLanguagesSeoTranslations(), seedHomepageFaqTranslations()]);
+    await Promise.all([seedTurkishUiTranslations(), seedAllLanguagesSeoTranslations(), seedCatalogSeoTranslations()]);
     await Promise.all([seedSearchPageTranslations(), seedPremiumTranslations(), seedSubscriptionUiTranslations()]);
     const searchKey = await store.findKey('search_page_h1');
     assert.ok((await store.findTranslation(searchKey._id, 'tr')).value);
@@ -212,16 +212,17 @@ describe('PostgreSQL localization HTTP contracts', { skip: !connectionString }, 
     assert.equal((await store.findTranslation(searchKey._id, 'tr')).value, 'Admin-edited heading');
     assert.ok((await store.getTranslations('de')).nav_stations);
     const navigation = await store.findKey('nav_stations');
-    const faq = await store.findKey('faq_q_what_is');
-    assert.ok(faq, 'core FAQ key exists');
+    const genreQuestion = await store.findKey('faq_q_genre_listen');
+    assert.ok(genreQuestion, 'genre question still has a translation key');
+    assert.equal(await store.findKey('faq_q_what_is'), null);
     await store.upsertTranslation({ keyId: navigation._id, language: 'de', value: 'Human navigation', isCompleted: true });
     await store.upsertTranslation({ keyId: navigation._id, language: 'tr', value: 'Human Turkish draft', isCompleted: false });
-    await store.upsertTranslation({ keyId: faq._id, language: 'de', value: 'Human FAQ draft', isCompleted: false });
+    await store.upsertTranslation({ keyId: genreQuestion._id, language: 'de', value: 'Human genre question draft', isCompleted: false });
     const version = (await store.getMetadata()).languagesVersion;
-    await Promise.all([seedAllLanguagesSeoTranslations(), seedHomepageFaqTranslations(), seedTurkishUiTranslations()]);
+    await Promise.all([seedAllLanguagesSeoTranslations(), seedCatalogSeoTranslations(), seedTurkishUiTranslations()]);
     assert.equal((await store.findTranslation(navigation._id, 'de')).value, 'Human navigation');
     assert.equal((await store.findTranslation(navigation._id, 'tr')).value, 'Human Turkish draft');
-    assert.equal((await store.findTranslation(faq._id, 'de')).value, 'Human FAQ draft');
+    assert.equal((await store.findTranslation(genreQuestion._id, 'de')).value, 'Human genre question draft');
     assert.equal((await store.getMetadata()).languagesVersion, version, 'idempotent boot does not bump version');
     const forced = await request('/api/admin/seed-turkish-ui', 'POST', { force: true });
     assert.equal(forced.status, 200);
