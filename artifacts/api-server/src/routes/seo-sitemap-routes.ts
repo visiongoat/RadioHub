@@ -1029,7 +1029,7 @@ Sitemap: ${baseUrl}/sitemap-blog.xml`;
       const mainPages = ['', '/stations', '/genres', '/about', '/regions',
         '/regions/europe', '/regions/asia', '/regions/africa',
         '/regions/north-america', '/regions/south-america', '/regions/oceania',
-        '/faq', '/contact', '/privacy-policy', '/terms-and-conditions', '/applications',
+        '/contact', '/privacy-policy', '/terms-and-conditions', '/applications',
         // A-Z station index pages (Task #11, 2026-07-03). The letter key is
         // never translated (buildLocalizedUrl skips the second segment of
         // /stations paths), so these localize to /tr/istasyonlar/a etc.

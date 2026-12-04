@@ -85,23 +85,6 @@ const heroInput = () => screen.getByTestId('input-hero-search');
 const trigger = () => screen.getByTestId(state.authenticated ? 'button-search-mobile' : 'button-search-mobile-guest');
 const results = () => screen.getByRole('listbox', { name: 'Search' });
 
-it('opens the bottom FAQ without remounting the hero, interrupting playback, or starting search', async () => {
-  const user = userEvent.setup();
-  mount();
-  const input = heroInput();
-  const hero = input.closest('.home-search-anchor');
-  const faq = screen.getByTestId('home-faq');
-  const details = faq.querySelector('details')!;
-  await user.click(details.querySelector('summary')!);
-  expect(details.open).toBe(true);
-  expect(heroInput()).toBe(input);
-  expect(input.closest('.home-search-anchor')).toBe(hero);
-  expect(state.play).not.toHaveBeenCalled();
-  expect(state.stop).not.toHaveBeenCalled();
-  expect(state.search).not.toHaveBeenCalled();
-  expect(state.navigate).not.toHaveBeenCalled();
-});
-
 it('keeps a direct hero click collapsed until typing two characters', async () => {
   const user = userEvent.setup();
   mount();
@@ -112,6 +95,20 @@ it('keeps a direct hero click collapsed until typing two characters', async () =
   expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
   await user.type(heroInput(), 'a');
   await waitFor(() => expect(within(results()).getByRole('option', { name: /Jazz One/ })).toBeInTheDocument());
+});
+
+it('opens immediately on touch widths and blurs the mobile input on dismissal', async () => {
+  vi.stubGlobal('innerWidth', 812);
+  vi.stubGlobal('matchMedia', (media: string) => Object.assign(new EventTarget(), {
+    media, matches: media === '(hover: none) and (pointer: coarse)',
+  }));
+  const user = userEvent.setup();
+  mount();
+  await user.click(heroInput());
+  expect(heroInput()).toHaveAttribute('aria-expanded', 'true');
+  await user.keyboard('{Escape}');
+  expect(heroInput()).toHaveAttribute('aria-expanded', 'false');
+  expect(heroInput()).not.toHaveFocus();
 });
 
 it('follows keyboard resize and viewport panning without losing the search text or focus', async () => {

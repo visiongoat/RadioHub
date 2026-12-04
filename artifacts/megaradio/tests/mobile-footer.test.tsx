@@ -46,7 +46,7 @@ describe('mobile footer', () => {
     state.language = language;
     render(<Footer />);
     expect(screen.getByRole('contentinfo')).toHaveAttribute('lang', language);
-    for (const path of ['/about', '/contact', '/recommendations', '/terms-and-conditions', '/privacy-policy', '/feedback', '/request-station', '/applications']) {
+    for (const path of ['/about', '/contact', '/terms-and-conditions', '/privacy-policy', '/feedback', '/applications']) {
       expect(document.querySelector(`footer a[href="/${language}${path}"]`)).not.toBeNull();
     }
     fireEvent.click(screen.getByTestId('footer-language-selector'));
@@ -98,7 +98,7 @@ describe('mobile footer', () => {
     const view = render(<Footer />);
     expect(screen.getByRole('button', { name: 'Privacy de' })).toBeInTheDocument();
     expect(screen.getByTestId('footer-ad')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Add Your Station' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add Your Radio' }));
     const dialog = await screen.findByRole('dialog');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close station modal' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();

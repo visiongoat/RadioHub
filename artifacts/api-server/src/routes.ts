@@ -69,7 +69,7 @@ import { seedPremiumTranslations } from './seo/premium-translations-seed';
 import { seedSubscriptionUiTranslations } from './seo/subscription-ui-translations-seed';
 import { seedUiCompletionTranslations } from './seo/ui-completion-translations-seed';
 import { seedAllLanguagesSeoTranslations } from './seo/all-languages-seo-seed';
-import { seedHomepageFaqTranslations } from './seo/homepage-faq-translations-seed';
+import { seedCatalogSeoTranslations } from './seo/catalog-seo-translations-seed';
 import { registerSeoSitemapRoutes } from './routes/seo-sitemap-routes';
 import { registerStreamProxyRoutes } from './routes/stream-proxy-routes';
 import { registerRegionsRecommendationsRoutes } from './routes/regions-recommendations-routes';
@@ -727,7 +727,7 @@ export async function registerRoutes(app: Express, options?: RegisterRoutesOptio
     .then(() => Promise.all([
       seedTurkishUiTranslations(),
       seedAllLanguagesSeoTranslations(),
-      seedHomepageFaqTranslations(),
+      seedCatalogSeoTranslations(),
     ]));
   {
     // PostgreSQL startup must finish its required translation seeds before it

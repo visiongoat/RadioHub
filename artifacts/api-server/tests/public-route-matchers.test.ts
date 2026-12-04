@@ -12,7 +12,8 @@ import { isKnownSpaShellRoute } from '../src/seo/spa-shell-route';
 import { serveStatic } from '../src/serve-static';
 
 const matchers = buildPublicSeoRouteMatchers();
-const eligible = (path: string) => Object.values(matchers).some(matcher => matcher.test(path));
+const { retiredFaqPage, ...publishedMatchers } = matchers;
+const eligible = (path: string) => Object.values(publishedMatchers).some(matcher => matcher.test(path));
 
 test('public SSR never treats a slug prefix as a slashless locale', () => {
   for (const path of ['/sso', '/foo', '/ensso', '/enabout', '/trgenres', '/en/genresfake', '/genresfake', '/zz', '/zz/about', '/zz/station/real-fm', '/zz/blog']) {
@@ -26,11 +27,20 @@ test('public SSR never treats a slug prefix as a slashless locale', () => {
 test('all existing translated public page segments retain SEO eligibility', () => {
   for (const [locale, translations] of Object.entries(URL_TRANSLATIONS)) {
     const prefix = locale.split('-')[0];
-    for (const key of ['regions', 'genres', 'about', 'contact', 'privacy-policy', 'stations', 'station', 'search', 'faq', 'terms-and-conditions', 'applications', 'users']) {
+    for (const key of ['regions', 'genres', 'about', 'contact', 'privacy-policy', 'stations', 'station', 'search', 'terms-and-conditions', 'applications', 'users']) {
       const segment = translations[key];
       if (segment) assert.equal(eligible(`/${prefix}/${segment}`), true, `${locale}:${key}`);
     }
   }
+});
+
+test('matches retired FAQ URLs separately from published routes', () => {
+  for (const path of ['/faq', '/tr/faq/', '/de/faq', '/en/faq']) {
+    assert.equal(retiredFaqPage.test(path), true, path);
+    assert.equal(eligible(path), false, path);
+    assert.equal(isKnownSpaShellRoute(path), false, path);
+  }
+  assert.equal(retiredFaqPage.test('/en/station/faq'), false);
 });
 
 test('known language and country aliases remain valid, without inventing locales', () => {

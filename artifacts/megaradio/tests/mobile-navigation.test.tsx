@@ -26,7 +26,7 @@ function Harness({ authenticated = false, loading = false }: { authenticated?: b
   return <>
     <button ref={triggerRef} data-testid="open-menu" aria-expanded={open} onClick={() => setOpen(true)}>Open navigation</button>
     <input aria-label="Background search" />
-    {open && <MobileNavigation open={open} onOpenChange={setOpen} triggerRef={triggerRef} isAuthenticated={authenticated} authLoading={loading} />}
+    {open && <MobileNavigation open={open} onOpenChange={setOpen} triggerRef={triggerRef} isAuthenticated={authenticated} authLoading={loading} onAddStation={() => setOpen(false)} />}
   </>;
 }
 
@@ -55,6 +55,8 @@ describe('Mobile navigation drawer', () => {
     expect(dialog.querySelector('.overflow-y-auto')).not.toBeNull();
     expect(screen.getByTestId('mobile-navigation-backdrop')).toBeInTheDocument();
     expect(within(dialog).getByRole('link', { name: 'Startseite' })).toHaveAttribute('href', '/de');
+    expect(within(dialog).queryByRole('link', { name: 'Für Sie' })).not.toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Deinen Sender hinzufügen' })).toBeVisible();
     expect(within(dialog).getByRole('link', { name: 'Gemeinschaft' })).toHaveAttribute('href', '/de/benutzer');
     expect(within(dialog).getByRole('link', { name: 'Anmelden' })).toHaveAttribute('href', '/de/login?returnTo=%2Fde%2Fgenres%2Frock');
     const signup = within(dialog).getByRole('link', { name: 'Registrieren' });
@@ -83,8 +85,6 @@ describe('Mobile navigation drawer', () => {
     ['/de', 'Startseite'],
     ['/de/', 'Startseite'],
     ['/de/genres/rock', 'Genres'],
-    ['/de/empfehlungen', 'Für Sie'],
-    ['/de/empfehlungen/?view=all#top', 'Für Sie'],
     ['/de/benutzer/listener', 'Gemeinschaft'],
     ['/de/profile/favorites', 'Deine Favoriten'],
   ])('marks only the correct active destination at %s', async (path, label) => {
@@ -148,8 +148,10 @@ describe('Mobile navigation drawer', () => {
     expect(document.body).not.toHaveAttribute('data-scroll-locked');
   });
 
-  it('leaves station submission actions in the footer', async () => {
-    const { dialog } = await openNavigation();
-    expect(within(dialog).queryByRole('button', { name: 'Deinen Sender hinzufügen' })).not.toBeInTheDocument();
+  it('closes the drawer when the broadcaster action is chosen', async () => {
+    const { user, dialog, trigger } = await openNavigation();
+    await user.click(within(dialog).getByRole('button', { name: 'Deinen Sender hinzufügen' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
   });
 });

@@ -4,7 +4,6 @@ import { getStationInformationCopy, isStationInformationPage } from './station-p
 import { reverseTranslateUrl, resolveRetiredLocalePath, URL_TRANSLATIONS } from './url-translations';
 import { buildDirectoryIndexSeo } from './directory-index-seo';
 import { normalizePublicStationLogoUrl } from './station-logo-url';
-import { resolveFaqPageText } from './faq-schema';
 import { buildHomeSeo } from './home-seo-templates';
 
 /**
@@ -2221,8 +2220,6 @@ export function generateSeoTags(
     terms_page_description: 'Read the Mega Radio Terms and Conditions covering service usage, account rules, intellectual property, and listener responsibilities for free online radio streaming.',
     search_page_title: 'Search Radio Stations — Find Live Radio by Name, Genre or Country | Mega Radio',
     search_page_description: 'Search 60,000+ live radio stations from 120+ countries on Mega Radio. Find your favourite station by name, genre, language, or country and listen free online.',
-    faq_page_title: 'Radio Streaming FAQ — Common Questions about Online Radio | Mega Radio',
-    faq_page_description: 'Frequently asked questions about Mega Radio: how to listen to online radio, supported devices, free streaming, mobile apps, station coverage, and account help.',
   };
   const getTranslation = (key: string): string => {
     const val = translations[key]?.trim();
@@ -2284,14 +2281,6 @@ export function generateSeoTags(
       twitterDescription: getTranslation('search_page_description'),
       // Search result pages should not be indexed (Google guidance) but should be crawlable
       robots: 'noindex, follow'
-    },
-    faq: {
-      title: resolveFaqPageText(language, translations).title,
-      description: resolveFaqPageText(language, translations).description,
-      keywords: 'mega radio faq, online radio help, internet radio questions, free radio streaming faq',
-      ogType: 'website',
-      twitterTitle: resolveFaqPageText(language, translations).title,
-      twitterDescription: resolveFaqPageText(language, translations).description
     },
     station: {
       // Dynamic station page SEO with language-specific content for uniqueness

@@ -99,7 +99,7 @@ describe('configured footer social destinations', () => {
 });
 
 describe('footer social rendering', () => {
-  it('omits the three live placeholders while keeping normal footer controls', () => {
+  it('renders design icons without linking the live placeholder destinations', () => {
     state.links = [
       { _id: 'facebook', platform: 'facebook', url: 'https://themegaradio.com', isActive: true },
       { _id: 'instagram', platform: 'instagram', url: 'https://themegaradio.com', isActive: true },
@@ -109,11 +109,11 @@ describe('footer social rendering', () => {
     for (const platform of ['facebook', 'instagram', 'youtube']) {
       expect(screen.queryByRole('link', { name: platform })).not.toBeInTheDocument();
     }
-    expect(screen.queryByText('Social Media')).not.toBeInTheDocument();
+    expect(screen.getByText('Social Media')).toBeVisible();
     expect(screen.getByRole('link', { name: 'About Us' })).toHaveAttribute('href', '/en/about');
     expect(screen.getByTestId('footer-language-selector')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Privacy settings' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Add Your Station' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add Your Radio' })).toBeInTheDocument();
   });
 
   it('keeps original hrefs, icons, order and styling for allowed links only', () => {
@@ -139,18 +139,19 @@ describe('footer social rendering', () => {
     expect(state.links).toEqual(original);
   });
 
-  it.each(['empty', 'filtered'])('omits the entire social block when %s, keeping other footer controls', mode => {
+  it.each(['empty', 'filtered'])('keeps unlinked design icons when the link list is %s', mode => {
     if (mode === 'filtered') state.links = [
       { _id: 'root', platform: 'facebook', url: 'https://facebook.com/', isActive: true },
       { _id: 'inactive', platform: 'instagram', url: 'https://instagram.com/example.radio', isActive: false },
     ];
     const { container } = render(<Footer />);
-    expect(screen.queryByText('Social Media')).not.toBeInTheDocument();
+    expect(screen.getByText('Social Media')).toBeVisible();
     expect(container.querySelector('a[target="_blank"]')).toBeNull();
-    expect(container.querySelector('img[src^="/icons/footer/"]')).toBeNull();
-    expect(container.querySelector('.footer-social')).toBeNull();
+    expect([...container.querySelectorAll('.footer-social img')].map(img => img.getAttribute('src'))).toEqual([
+      '/icons/footer/facebook.svg', '/icons/footer/instagram.svg', '/icons/footer/twitter.svg',
+    ]);
     expect(screen.getByTestId('footer-language-selector')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Privacy settings' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Add Your Station' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Add Your Radio' })).toBeVisible();
   });
 });

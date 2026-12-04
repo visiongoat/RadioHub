@@ -649,14 +649,16 @@ app.use('/api/stream', forwardApiRequest(streamServiceProxy));
     const isCountryPage = SEO_PRECOMPILED_REGEX.countryPage.test(cleanUrlForMatching);
     const isStationsPage = SEO_PRECOMPILED_REGEX.stationsPage.test(cleanUrlForMatching);
     const isSearchPage = SEO_PRECOMPILED_REGEX.searchPage.test(cleanUrlForMatching);
-    const isFaqPage = SEO_PRECOMPILED_REGEX.faqPage.test(cleanUrlForMatching);
+    if (SEO_PRECOMPILED_REGEX.retiredFaqPage.test(cleanUrlForMatching)) {
+      return sendSeoNotFound(res, '<!doctype html><title>Not found</title><h1>Not found</h1>');
+    }
     const isTermsPage = SEO_PRECOMPILED_REGEX.termsPage.test(cleanUrlForMatching);
     const isApplicationsPage = SEO_PRECOMPILED_REGEX.applicationsPage.test(cleanUrlForMatching);
     const isUsersPage = SEO_PRECOMPILED_REGEX.usersPage.test(cleanUrlForMatching);
     const isBlogPage = SEO_PRECOMPILED_REGEX.blogPage.test(cleanUrlForMatching);
     const isDiscoveryPage = SEO_PRECOMPILED_REGEX.discoveryPage.test(cleanUrlForMatching);
 
-    const isSeoEligiblePage = isBlogPage || isStationPage || isHomepage || isRegionsPage || isGenresPage || isAboutPage || isContactPage || isPrivacyPage || isCountryPage || isStationsPage || isSearchPage || isFaqPage || isTermsPage || isApplicationsPage || isUsersPage || isDiscoveryPage;
+    const isSeoEligiblePage = isBlogPage || isStationPage || isHomepage || isRegionsPage || isGenresPage || isAboutPage || isContactPage || isPrivacyPage || isCountryPage || isStationsPage || isSearchPage || isTermsPage || isApplicationsPage || isUsersPage || isDiscoveryPage;
     const isBot = SEO_PRECOMPILED_REGEX.botDetect.test(userAgent);
 
     // CLOAKING FIX (2026-05-12): SSR is now served to ALL visitors on SEO
@@ -898,7 +900,7 @@ app.use('/api/stream', forwardApiRequest(streamServiceProxy));
         })}
       </div>
     </div>
-    ${renderTranslationBootstrap(seoData.language, seoData.translations, pageType)}
+    ${renderTranslationBootstrap(seoData.language, seoData.translations)}
     ${pageType === 'station' && !seoData.pageData?.notFound && !seoData.pageData?.stationIsJunk ? renderStationBootstrap(seoData.pageData?.station, seoData.language, getRetiredLocaleFromPath(cleanUrl) ? getLanguageFromPath(cleanUrl).cleanPath.split('/')[2] : undefined) : ''}
     ${prodTags.scripts || '<script type="module" src="/src/main.tsx"></script>'}
     ${(() => {

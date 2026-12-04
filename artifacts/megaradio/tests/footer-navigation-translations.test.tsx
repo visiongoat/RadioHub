@@ -1,6 +1,5 @@
 import React from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { getFaqHelpCopy } from '@workspace/seo-shared/faq-schema';
 import { render, screen, fireEvent } from '@testing-library/react';
 const state = vi.hoisted(() => ({ language: 'de', values: {} as Record<string, string>, changeLanguage: vi.fn() }));
 vi.mock('@/hooks/useTranslation', () => ({ useTranslation: () => ({ t: (key: string, fallback: string) => state.values[key] ?? fallback, localeTranslations: state.values, isLoading: false }) }));
@@ -12,17 +11,13 @@ vi.mock('wouter', () => ({ Link: ({ children, to, href, ...props }: any) => <a {
 import Footer from '../src/components/layout/footer';
 beforeEach(() => { state.language = 'de'; state.values = { nav_for_you: 'Für Sie', users: 'Nutzer' }; state.changeLanguage.mockClear(); });
 
-it.each(['en','de','tr','es','fr','pt','it','ru','ar','zh','ja','ko','hi','he'])('links directly to the native %s FAQ from the footer', language => {
-  state.language = language;
+it('omits retired navigation and keeps a localized broadcaster action', () => {
+  state.values = { nav_for_you: 'Für Sie', footer_faq: 'Unsere Antworten', nav_add_your_station: 'Deinen Sender hinzufügen' };
   render(<Footer />);
-  expect(screen.getByTestId('footer-faq')).toHaveTextContent(getFaqHelpCopy(language).label);
-  expect(screen.getByTestId('footer-faq')).toHaveAttribute('href', `/${language}/faq`);
-});
-
-it('keeps custom locale FAQ footer text', () => {
-  state.values.footer_faq = 'Unsere Antworten';
-  render(<Footer />);
-  expect(screen.getByTestId('footer-faq')).toHaveTextContent('Unsere Antworten');
+  expect(screen.getByRole('button', { name: 'Deinen Sender hinzufügen' })).toBeVisible();
+  expect(screen.queryByRole('link', { name: 'Für Sie' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Unsere Antworten' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Request a Station' })).not.toBeInTheDocument();
 });
 
 it('brand link opens the localized home with one language-neutral accessible name', () => {
@@ -31,18 +26,6 @@ it('brand link opens the localized home with one language-neutral accessible nam
   expect(brand).toHaveAttribute('href', '/de/');
   expect(brand.querySelector('img')).toHaveAttribute('alt', '');
   expect(brand.querySelector('img')).toHaveAttribute('title', 'MegaRadio');
-});
-
-it('uses verified existing German navigation translations without changing destinations', () => {
-  render(<Footer />);
-  expect(screen.getByRole('link', { name: 'Für Sie' })).toHaveAttribute('href', '/de/recommendations');
-  expect(screen.queryByRole('link', { name: 'Recommendations' })).toBeNull();
-  expect(screen.queryByRole('link', { name: 'Listeners' })).toBeNull();
-});
-it('preserves custom footer translations over the shared-label fallback', () => {
-  state.values.footer_recommendations = 'Eigene Empfehlungen';
-  render(<Footer />);
-  expect(screen.getByRole('link', { name: 'Eigene Empfehlungen' })).toHaveAttribute('href', '/de/recommendations');
 });
 
 it('offers exactly the 14 supported public locales, not legacy redirect-only choices', () => {

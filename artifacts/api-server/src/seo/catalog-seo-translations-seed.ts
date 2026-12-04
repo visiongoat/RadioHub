@@ -1,36 +1,11 @@
-/**
- * Seed homepage FAQ + popular-stations heading translations for all 57 active
- * sitemap languages. Without these, non-English pages show English text in the
- * faq-section and genre-faq blocks → mixed-language-content signal to Google.
- *
- * Keys seeded:
- *   popular_stations, faq_seo_intro, faq_section_title, faq_free_explanation,
- *   faq_q_what_is, faq_a_what_is, faq_q_how_many, faq_a_how_many,
- *   faq_q_devices, faq_a_devices,
- *   faq_q_genre_listen, faq_a_genre_listen, faq_q_genre_free, faq_a_genre_free,
- *   users_page_intro, users_page_features,
- *   search_how_to, search_tips_title, search_tip_name, search_tip_genre,
- *   search_tip_country, search_tip_language, search_browse_title, search_browse_intro
- *
- * Called at boot after seedSeoTranslationKeys() so TranslationKey documents exist.
- * All upserts are idempotent.
- */
-
-
+/** Localized copy for catalog, genre, community and search pages. */
 import { logger } from '../utils/logger';
 import { pgLocalization } from '../data/postgres-localization-store';
 
-type FaqKeyName =
+type CatalogSeoKey =
   | 'popular_stations'
   | 'faq_seo_intro'
   | 'faq_section_title'
-  | 'faq_free_explanation'
-  | 'faq_q_what_is'
-  | 'faq_a_what_is'
-  | 'faq_q_how_many'
-  | 'faq_a_how_many'
-  | 'faq_q_devices'
-  | 'faq_a_devices'
   | 'faq_q_genre_listen'
   | 'faq_a_genre_listen'
   | 'faq_q_genre_free'
@@ -46,20 +21,13 @@ type FaqKeyName =
   | 'search_browse_title'
   | 'search_browse_intro';
 
-type LangFaqValues = Record<FaqKeyName, string>;
+type CatalogSeoValues = Record<CatalogSeoKey, string>;
 
-const TRANSLATIONS: Record<string, LangFaqValues> = {
+const TRANSLATIONS: Record<string, CatalogSeoValues> = {
   tr: {
     popular_stations: 'Popüler Radyo İstasyonları',
     faq_seo_intro: 'Mega Radio, dünya genelindeki canlı radyo istasyonlarını keşfetmek ve dinlemek için en iyi platformdur. 120\'den fazla ülkeden 60.000\'den fazla ücretsiz radyo istasyonuyla müzik, haber, spor ve eğlenceye sınırsız erişim sunuyoruz.',
     faq_section_title: 'Sıkça Sorulan Sorular',
-    faq_free_explanation: 'Mega Radio\'daki tüm radyo istasyonları kayıt gerektirmeden tamamen ücretsizdir. Uygulamayı veya web sitesini açın, bir istasyon seçin ve masaüstü, mobil, akıllı TV ve tablet dahil her cihazda anında dinlemeye başlayın.',
-    faq_q_what_is: 'Mega Radio nedir?',
-    faq_a_what_is: 'Mega Radio, dünya genelindeki canlı radyo istasyonlarını yayınlamanıza olanak tanıyan ücretsiz bir çevrimiçi radyo platformudur. Abonelik veya hesap gerektirmeden düzinelerce dilde müzik, haber, spor, talk show ve daha fazlasını dinleyebilirsiniz.',
-    faq_q_how_many: 'Kaç radyo istasyonu mevcut?',
-    faq_a_how_many: 'Mega Radio, 120\'den fazla ülkeden 60.000\'den fazla canlı radyo istasyonuna erişim sağlar. İstasyonlar sürekli güncellenerek en son yayınlara erişiminiz sağlanır.',
-    faq_q_devices: 'Dinlemek için hangi cihazları kullanabilirim?',
-    faq_a_devices: 'Herhangi bir web tarayıcısında dinleyebilirsiniz. Ayrıca Android, iOS, Windows ve Samsung ile LG dahil akıllı TV platformları için özel uygulamalar mevcuttur. Tüm favori istasyonlarınız cihazlar arasında otomatik olarak senkronize edilir.',
     faq_q_genre_listen: '{GENRE} radyo istasyonlarını nasıl dinlerim?',
     faq_a_genre_listen: 'Yukarıdaki listeden herhangi bir {GENRE} istasyonunu seçerek anında yayın yapmaya başlayın. İndirme veya hesap gerekmez — herhangi bir cihazda ücretsiz olarak tıklayın ve dinleyin.',
     faq_q_genre_free: '{GENRE} radyo istasyonları ücretsiz mi?',
@@ -79,13 +47,6 @@ const TRANSLATIONS: Record<string, LangFaqValues> = {
     popular_stations: 'Emisoras de Radio Populares',
     faq_seo_intro: 'Mega Radio es tu destino definitivo para descubrir y transmitir emisoras de radio en vivo de todo el mundo. Con más de 60.000 emisoras de radio gratuitas de más de 120 países, ofrecemos acceso ilimitado a música, noticias, deportes y entretenimiento.',
     faq_section_title: 'Preguntas Frecuentes',
-    faq_free_explanation: 'Todas las emisoras de radio de Mega Radio son completamente gratuitas sin necesidad de registro. Simplemente abre la aplicación o el sitio web, elige una emisora y comienza a escuchar al instante en cualquier dispositivo.',
-    faq_q_what_is: '¿Qué es Mega Radio?',
-    faq_a_what_is: 'Mega Radio es una plataforma de radio en línea gratuita que te permite transmitir emisoras de radio en vivo de todo el mundo. Puedes escuchar música, noticias, deportes, programas de entrevistas y más en docenas de idiomas, sin suscripción ni cuenta requerida.',
-    faq_q_how_many: '¿Cuántas emisoras de radio están disponibles?',
-    faq_a_how_many: 'Mega Radio proporciona acceso a más de 60.000 emisoras de radio en vivo de más de 120 países. Las emisoras se actualizan continuamente para que siempre tengas acceso a las últimas transmisiones.',
-    faq_q_devices: '¿Qué dispositivos puedo usar para escuchar?',
-    faq_a_devices: 'Puedes escuchar en cualquier navegador web, así como a través de aplicaciones dedicadas para Android, iOS, Windows y plataformas de Smart TV como Samsung y LG.',
     faq_q_genre_listen: '¿Cómo escucho emisoras de radio de {GENRE}?',
     faq_a_genre_listen: 'Selecciona cualquier emisora de {GENRE} de la lista de arriba para comenzar a transmitir al instante. No se requiere descarga ni cuenta.',
     faq_q_genre_free: '¿Las emisoras de radio de {GENRE} son gratuitas?',
@@ -105,13 +66,6 @@ const TRANSLATIONS: Record<string, LangFaqValues> = {
     popular_stations: 'Beliebte Radiosender',
     faq_seo_intro: 'Mega Radio ist dein ultimatives Ziel zum Entdecken und Streamen von Live-Radiosendern aus aller Welt. Mit über 60.000 kostenlosen Radiosendern aus 120+ Ländern bieten wir unbegrenzten Zugang zu Musik, Nachrichten, Sport und Unterhaltung.',
     faq_section_title: 'Häufig gestellte Fragen',
-    faq_free_explanation: 'Alle Radiosender auf Mega Radio sind ohne Registrierung völlig kostenlos. Öffne einfach die App oder Website, wähle einen Sender und starte sofort auf jedem Gerät.',
-    faq_q_what_is: 'Was ist Mega Radio?',
-    faq_a_what_is: 'Mega Radio ist eine kostenlose Online-Radioplattform, mit der du Live-Radiosender aus aller Welt streamen kannst. Du kannst Musik, Nachrichten, Sport, Talkshows und mehr in Dutzenden von Sprachen hören — ohne Abonnement oder Konto.',
-    faq_q_how_many: 'Wie viele Radiosender sind verfügbar?',
-    faq_a_how_many: 'Mega Radio bietet Zugang zu über 60.000 Live-Radiosendern aus mehr als 120 Ländern. Die Sender werden kontinuierlich aktualisiert.',
-    faq_q_devices: 'Welche Geräte kann ich zum Hören verwenden?',
-    faq_a_devices: 'Du kannst in jedem Webbrowser hören sowie über dedizierte Apps für Android, iOS, Windows und Smart-TV-Plattformen wie Samsung und LG.',
     faq_q_genre_listen: 'Wie höre ich {GENRE}-Radiosender?',
     faq_a_genre_listen: 'Wähle einen {GENRE}-Sender aus der obigen Liste, um sofort zu streamen. Kein Download oder Konto erforderlich.',
     faq_q_genre_free: 'Sind {GENRE}-Radiosender kostenlos?',
@@ -131,13 +85,6 @@ const TRANSLATIONS: Record<string, LangFaqValues> = {
     popular_stations: 'Stations de Radio Populaires',
     faq_seo_intro: 'Mega Radio est votre destination ultime pour découvrir et diffuser des stations de radio en direct du monde entier. Avec plus de 60 000 stations de radio gratuites de 120+ pays, nous offrons un accès illimité à la musique, aux actualités, aux sports et aux divertissements.',
     faq_section_title: 'Questions Fréquemment Posées',
-    faq_free_explanation: 'Toutes les stations de radio sur Mega Radio sont entièrement gratuites sans inscription requise. Ouvrez simplement l\'application ou le site web, choisissez une station et commencez à écouter instantanément sur n\'importe quel appareil.',
-    faq_q_what_is: 'Qu\'est-ce que Mega Radio ?',
-    faq_a_what_is: 'Mega Radio est une plateforme de radio en ligne gratuite qui vous permet de diffuser des stations de radio en direct du monde entier. Vous pouvez écouter de la musique, des actualités, du sport, des émissions de discussion et plus encore en dizaines de langues, sans abonnement ni compte requis.',
-    faq_q_how_many: 'Combien de stations de radio sont disponibles ?',
-    faq_a_how_many: 'Mega Radio donne accès à plus de 60 000 stations de radio en direct de plus de 120 pays. Les stations sont continuellement mises à jour.',
-    faq_q_devices: 'Quels appareils puis-je utiliser pour écouter ?',
-    faq_a_devices: 'Vous pouvez écouter sur n\'importe quel navigateur web, ainsi que via des applications dédiées pour Android, iOS, Windows et les plateformes Smart TV comme Samsung et LG.',
     faq_q_genre_listen: 'Comment écouter des stations de radio {GENRE} ?',
     faq_a_genre_listen: 'Sélectionnez n\'importe quelle station {GENRE} dans la liste ci-dessus pour commencer à diffuser instantanément. Aucun téléchargement ni compte requis.',
     faq_q_genre_free: 'Les stations de radio {GENRE} sont-elles gratuites ?',
@@ -157,13 +104,6 @@ const TRANSLATIONS: Record<string, LangFaqValues> = {
     popular_stations: 'محطات الراديو الشائعة',
     faq_seo_intro: 'ميغا راديو هو وجهتك المثالية لاكتشاف وبث محطات الراديو المباشرة من جميع أنحاء العالم. مع أكثر من 60,000 محطة راديو مجانية من أكثر من 120 دولة، نوفر وصولاً غير محدود إلى الموسيقى والأخبار والرياضة والترفيه.',
     faq_section_title: 'الأسئلة الشائعة',
-    faq_free_explanation: 'جميع محطات الراديو على ميغا راديو مجانية تماماً دون الحاجة إلى تسجيل. افتح التطبيق أو الموقع الإلكتروني، اختر محطة وابدأ الاستماع فوراً على أي جهاز.',
-    faq_q_what_is: 'ما هو ميغا راديو؟',
-    faq_a_what_is: 'ميغا راديو هو منصة راديو إلكترونية مجانية تتيح لك بث محطات الراديو المباشرة من جميع أنحاء العالم. يمكنك الاستماع إلى الموسيقى والأخبار والرياضة وبرامج الحوار والمزيد بعشرات اللغات دون اشتراك أو حساب.',
-    faq_q_how_many: 'كم عدد محطات الراديو المتاحة؟',
-    faq_a_how_many: 'يوفر ميغا راديو الوصول إلى أكثر من 60,000 محطة راديو مباشرة من أكثر من 120 دولة. يتم تحديث المحطات باستمرار.',
-    faq_q_devices: 'ما الأجهزة التي يمكنني استخدامها للاستماع؟',
-    faq_a_devices: 'يمكنك الاستماع على أي متصفح ويب، وكذلك عبر تطبيقات مخصصة لأندرويد وiOS وWindows ومنصات التلفزيون الذكي مثل سامسونج وLG.',
     faq_q_genre_listen: 'كيف أستمع إلى محطات راديو {GENRE}؟',
     faq_a_genre_listen: 'اختر أي محطة {GENRE} من القائمة أعلاه للبدء في البث فوراً. لا يلزم تنزيل أو حساب.',
     faq_q_genre_free: 'هل محطات راديو {GENRE} مجانية؟',
@@ -183,13 +123,6 @@ const TRANSLATIONS: Record<string, LangFaqValues> = {
     popular_stations: 'Estações de Rádio Populares',
     faq_seo_intro: 'Mega Radio é o seu destino definitivo para descobrir e transmitir estações de rádio ao vivo de todo o mundo. Com mais de 60.000 estações de rádio gratuitas de 120+ países, oferecemos acesso ilimitado à música, notícias, esportes e entretenimento.',
     faq_section_title: 'Perguntas Frequentes',
-    faq_free_explanation: 'Todas as estações de rádio na Mega Radio são completamente gratuitas, sem necessidade de registro. Basta abrir o aplicativo ou o site, escolher uma estação e começar a ouvir instantaneamente em qualquer dispositivo.',
-    faq_q_what_is: 'O que é a Mega Radio?',
-    faq_a_what_is: 'A Mega Radio é uma plataforma de rádio online gratuita que permite transmitir estações de rádio ao vivo de todo o mundo. Você pode ouvir música, notícias, esportes, talk shows e muito mais em dezenas de idiomas, sem necessidade de assinatura ou conta.',
-    faq_q_how_many: 'Quantas estações de rádio estão disponíveis?',
-    faq_a_how_many: 'A Mega Radio fornece acesso a mais de 60.000 estações de rádio ao vivo de mais de 120 países. As estações são continuamente atualizadas.',
-    faq_q_devices: 'Quais dispositivos posso usar para ouvir?',
-    faq_a_devices: 'Você pode ouvir em qualquer navegador web, bem como através de aplicativos dedicados para Android, iOS, Windows e plataformas Smart TV como Samsung e LG.',
     faq_q_genre_listen: 'Como ouço estações de rádio de {GENRE}?',
     faq_a_genre_listen: 'Selecione qualquer estação de {GENRE} da lista acima para começar a transmitir instantaneamente. Nenhum download ou conta necessária.',
     faq_q_genre_free: 'As estações de rádio de {GENRE} são gratuitas?',
@@ -209,13 +142,6 @@ const TRANSLATIONS: Record<string, LangFaqValues> = {
     popular_stations: 'Stazioni Radio Popolari',
     faq_seo_intro: 'Mega Radio è la tua destinazione definitiva per scoprire e trasmettere stazioni radio in diretta da tutto il mondo. Con oltre 60.000 stazioni radio gratuite da 120+ paesi, offriamo accesso illimitato a musica, notizie, sport e intrattenimento.',
     faq_section_title: 'Domande Frequenti',
-    faq_free_explanation: 'Tutte le stazioni radio su Mega Radio sono completamente gratuite senza necessità di registrazione. Basta aprire l\'app o il sito web, scegliere una stazione e iniziare ad ascoltare immediatamente su qualsiasi dispositivo.',
-    faq_q_what_is: 'Cos\'è Mega Radio?',
-    faq_a_what_is: 'Mega Radio è una piattaforma radio online gratuita che ti permette di trasmettere stazioni radio in diretta da tutto il mondo. Puoi ascoltare musica, notizie, sport, talk show e altro in decine di lingue, senza abbonamento o account richiesto.',
-    faq_q_how_many: 'Quante stazioni radio sono disponibili?',
-    faq_a_how_many: 'Mega Radio fornisce accesso a oltre 60.000 stazioni radio in diretta da più di 120 paesi. Le stazioni vengono continuamente aggiornate.',
-    faq_q_devices: 'Quali dispositivi posso usare per ascoltare?',
-    faq_a_devices: 'Puoi ascoltare su qualsiasi browser web, oltre che tramite app dedicate per Android, iOS, Windows e piattaforme Smart TV come Samsung e LG.',
     faq_q_genre_listen: 'Come ascolto le stazioni radio {GENRE}?',
     faq_a_genre_listen: 'Seleziona qualsiasi stazione {GENRE} dall\'elenco sopra per iniziare a trasmettere immediatamente. Nessun download o account richiesto.',
     faq_q_genre_free: 'Le stazioni radio {GENRE} sono gratuite?',
@@ -235,13 +161,6 @@ const TRANSLATIONS: Record<string, LangFaqValues> = {
     popular_stations: 'Popularne Stacje Radiowe',
     faq_seo_intro: 'Mega Radio to Twoje ostateczne miejsce do odkrywania i słuchania stacji radiowych na żywo z całego świata. Z ponad 60 000 darmowych stacji radiowych z 120+ krajów, oferujemy nieograniczony dostęp do muzyki, wiadomości, sportu i rozrywki.',
     faq_section_title: 'Najczęściej Zadawane Pytania',
-    faq_free_explanation: 'Wszystkie stacje radiowe na Mega Radio są całkowicie bezpłatne, bez konieczności rejestracji. Po prostu otwórz aplikację lub stronę internetową, wybierz stację i zacznij słuchać natychmiast na dowolnym urządzeniu.',
-    faq_q_what_is: 'Czym jest Mega Radio?',
-    faq_a_what_is: 'Mega Radio to bezpłatna platforma radiowa online, która pozwala słuchać stacji radiowych na żywo z całego świata. Możesz słuchać muzyki, wiadomości, sportu, programów talk-show i innych treści w dziesiątkach języków — bez subskrypcji ani konta.',
-    faq_q_how_many: 'Ile stacji radiowych jest dostępnych?',
-    faq_a_how_many: 'Mega Radio zapewnia dostęp do ponad 60 000 stacji radiowych na żywo z ponad 120 krajów. Stacje są ciągle aktualizowane.',
-    faq_q_devices: 'Jakich urządzeń mogę używać do słuchania?',
-    faq_a_devices: 'Możesz słuchać w dowolnej przeglądarce internetowej, a także przez dedykowane aplikacje na Android, iOS, Windows i platformy Smart TV, takie jak Samsung i LG.',
     faq_q_genre_listen: 'Jak słuchać stacji radiowych {GENRE}?',
     faq_a_genre_listen: 'Wybierz dowolną stację {GENRE} z listy powyżej, aby natychmiast rozpocząć streaming. Nie jest wymagane pobranie ani konto.',
     faq_q_genre_free: 'Czy stacje radiowe {GENRE} są bezpłatne?',
@@ -261,13 +180,6 @@ const TRANSLATIONS: Record<string, LangFaqValues> = {
     popular_stations: 'Популярные Радиостанции',
     faq_seo_intro: 'Mega Radio — ваше главное место для открытия и прослушивания прямых радиостанций со всего мира. Имея более 60 000 бесплатных радиостанций из 120+ стран, мы предлагаем неограниченный доступ к музыке, новостям, спорту и развлечениям.',
     faq_section_title: 'Часто Задаваемые Вопросы',
-    faq_free_explanation: 'Все радиостанции на Mega Radio полностью бесплатны без необходимости регистрации. Просто откройте приложение или веб-сайт, выберите станцию и сразу начните слушать на любом устройстве.',
-    faq_q_what_is: 'Что такое Mega Radio?',
-    faq_a_what_is: 'Mega Radio — это бесплатная онлайн-радиоплатформа, позволяющая транслировать прямые радиостанции со всего мира. Вы можете слушать музыку, новости, спорт, ток-шоу и другой контент на десятках языков — без подписки и аккаунта.',
-    faq_q_how_many: 'Сколько радиостанций доступно?',
-    faq_a_how_many: 'Mega Radio обеспечивает доступ к более чем 60 000 прямых радиостанций из более чем 120 стран. Станции постоянно обновляются.',
-    faq_q_devices: 'Какие устройства я могу использовать для прослушивания?',
-    faq_a_devices: 'Вы можете слушать в любом веб-браузере, а также через специальные приложения для Android, iOS, Windows и платформ Smart TV, таких как Samsung и LG.',
     faq_q_genre_listen: 'Как слушать радиостанции жанра {GENRE}?',
     faq_a_genre_listen: 'Выберите любую станцию {GENRE} из списка выше, чтобы сразу начать трансляцию. Загрузка или аккаунт не требуются.',
     faq_q_genre_free: 'Радиостанции {GENRE} бесплатны?',
@@ -287,13 +199,6 @@ const TRANSLATIONS: Record<string, LangFaqValues> = {
     popular_stations: '热门广播电台',
     faq_seo_intro: 'Mega Radio 是您发现和收听全球直播广播电台的终极平台。我们汇聚来自120多个国家的60,000多个免费广播电台，为您提供音乐、新闻、体育和娱乐的无限访问权限。',
     faq_section_title: '常见问题',
-    faq_free_explanation: 'Mega Radio 上的所有广播电台均完全免费，无需注册。只需打开应用程序或网站，选择一个电台，即可在任何设备上立即开始收听。',
-    faq_q_what_is: 'Mega Radio 是什么？',
-    faq_a_what_is: 'Mega Radio 是一个免费的在线广播平台，让您可以收听来自世界各地的直播广播电台。您可以用数十种语言收听音乐、新闻、体育、脱口秀等内容，无需订阅或账户。',
-    faq_q_how_many: '有多少个广播电台可供收听？',
-    faq_a_how_many: 'Mega Radio 提供来自120多个国家的60,000多个直播广播电台。电台持续更新，让您始终能收听最新广播。',
-    faq_q_devices: '我可以使用哪些设备收听？',
-    faq_a_devices: '您可以在任何网络浏览器上收听，也可以通过 Android、iOS、Windows 以及三星、LG 等智能电视平台的专用应用程序收听。',
     faq_q_genre_listen: '如何收听 {GENRE} 广播电台？',
     faq_a_genre_listen: '从上面的列表中选择任意一个 {GENRE} 电台即可立即开始收听。无需下载或账户——点击即可免费收听。',
     faq_q_genre_free: '{GENRE} 广播电台是免费的吗？',
@@ -313,13 +218,6 @@ const TRANSLATIONS: Record<string, LangFaqValues> = {
     popular_stations: '人気のラジオ局',
     faq_seo_intro: 'Mega Radioは、世界中のライブラジオ局を発見してストリーミングするための最高のプラットフォームです。120カ国以上から60,000以上の無料ラジオ局があり、音楽、ニュース、スポーツ、エンターテインメントへの無制限アクセスを提供します。',
     faq_section_title: 'よくある質問',
-    faq_free_explanation: 'Mega Radioのすべてのラジオ局は登録不要で完全無料です。アプリまたはウェブサイトを開き、局を選んで、デスクトップ、モバイル、スマートTVやタブレットなどあらゆるデバイスで今すぐ聴き始めましょう。',
-    faq_q_what_is: 'Mega Radioとは何ですか？',
-    faq_a_what_is: 'Mega Radioは、世界中のライブラジオ局をストリーミングできる無料のオンラインラジオプラットフォームです。登録やアカウントなしで、数十の言語で音楽、ニュース、スポーツ、トークショーなどをお楽しみいただけます。',
-    faq_q_how_many: 'いくつのラジオ局が利用できますか？',
-    faq_a_how_many: 'Mega Radioは120カ国以上から60,000以上のライブラジオ局へのアクセスを提供します。局は継続的に更新されています。',
-    faq_q_devices: 'どのデバイスで聴けますか？',
-    faq_a_devices: 'どのウェブブラウザでも聴けます。また、Android、iOS、Windows、SamsungやLGなどのスマートTVプラットフォーム向けの専用アプリも利用できます。',
     faq_q_genre_listen: '{GENRE}のラジオ局を聴くにはどうすればよいですか？',
     faq_a_genre_listen: '上のリストから{GENRE}の局を選ぶだけで、すぐにストリーミングを開始できます。ダウンロードやアカウントは不要です。',
     faq_q_genre_free: '{GENRE}のラジオ局は無料ですか？',
@@ -339,13 +237,6 @@ const TRANSLATIONS: Record<string, LangFaqValues> = {
     popular_stations: '인기 라디오 방송국',
     faq_seo_intro: 'Mega Radio는 전 세계의 라이브 라디오 방송국을 발견하고 스트리밍하기 위한 최고의 플랫폼입니다. 120개국 이상의 60,000개 이상의 무료 라디오 방송국으로 음악, 뉴스, 스포츠, 엔터테인먼트에 무제한 액세스를 제공합니다.',
     faq_section_title: '자주 묻는 질문',
-    faq_free_explanation: 'Mega Radio의 모든 라디오 방송국은 등록 없이 완전히 무료입니다. 앱이나 웹사이트를 열고, 방송국을 선택한 후 데스크톱, 모바일, 스마트 TV 등 모든 기기에서 즉시 청취를 시작하세요.',
-    faq_q_what_is: 'Mega Radio란 무엇인가요?',
-    faq_a_what_is: 'Mega Radio는 전 세계의 라이브 라디오 방송국을 스트리밍할 수 있는 무료 온라인 라디오 플랫폼입니다. 구독이나 계정 없이 수십 개의 언어로 음악, 뉴스, 스포츠, 토크쇼 등을 청취할 수 있습니다.',
-    faq_q_how_many: '이용 가능한 라디오 방송국이 몇 개나 되나요?',
-    faq_a_how_many: 'Mega Radio는 120개국 이상에서 60,000개 이상의 라이브 라디오 방송국에 대한 액세스를 제공합니다. 방송국은 지속적으로 업데이트됩니다.',
-    faq_q_devices: '어떤 기기로 청취할 수 있나요?',
-    faq_a_devices: '모든 웹 브라우저에서 청취할 수 있으며, Android, iOS, Windows 및 삼성, LG 등 스마트 TV 플랫폼 전용 앱을 통해서도 이용할 수 있습니다.',
     faq_q_genre_listen: '{GENRE} 라디오 방송국은 어떻게 청취하나요?',
     faq_a_genre_listen: '위 목록에서 {GENRE} 방송국을 선택하면 즉시 스트리밍이 시작됩니다. 다운로드나 계정이 필요 없습니다.',
     faq_q_genre_free: '{GENRE} 라디오 방송국은 무료인가요?',
@@ -365,13 +256,6 @@ const TRANSLATIONS: Record<string, LangFaqValues> = {
     popular_stations: 'Populaire Radiostations',
     faq_seo_intro: 'Mega Radio is uw ultieme bestemming voor het ontdekken en streamen van live radiostations van over de hele wereld. Met meer dan 60.000 gratis radiostations uit 120+ landen bieden wij onbeperkte toegang tot muziek, nieuws, sport en entertainment.',
     faq_section_title: 'Veelgestelde Vragen',
-    faq_free_explanation: 'Alle radiostations op Mega Radio zijn volledig gratis zonder registratie. Open gewoon de app of website, kies een station en begin direct te luisteren op elk apparaat.',
-    faq_q_what_is: 'Wat is Mega Radio?',
-    faq_a_what_is: 'Mega Radio is een gratis online radioplatform waarmee u live radiostations van over de hele wereld kunt streamen. U kunt muziek, nieuws, sport, praatprogramma\'s en meer luisteren in tientallen talen, zonder abonnement of account.',
-    faq_q_how_many: 'Hoeveel radiostations zijn er beschikbaar?',
-    faq_a_how_many: 'Mega Radio biedt toegang tot meer dan 60.000 live radiostations uit meer dan 120 landen. Stations worden continu bijgewerkt.',
-    faq_q_devices: 'Welke apparaten kan ik gebruiken om te luisteren?',
-    faq_a_devices: 'U kunt luisteren via elke webbrowser, maar ook via speciale apps voor Android, iOS, Windows en Smart TV-platforms zoals Samsung en LG.',
     faq_q_genre_listen: 'Hoe luister ik naar {GENRE} radiostations?',
     faq_a_genre_listen: 'Selecteer een {GENRE}-station uit de lijst hierboven om direct te beginnen met streamen. Geen download of account vereist.',
     faq_q_genre_free: 'Zijn {GENRE} radiostations gratis?',
@@ -391,13 +275,6 @@ const TRANSLATIONS: Record<string, LangFaqValues> = {
     popular_stations: 'लोकप्रिय रेडियो स्टेशन',
     faq_seo_intro: 'Mega Radio दुनिया भर के लाइव रेडियो स्टेशनों को खोजने और स्ट्रीम करने का आपका अंतिम गंतव्य है। 120+ देशों के 60,000 से अधिक मुफ्त रेडियो स्टेशनों के साथ, हम संगीत, समाचार, खेल और मनोरंजन तक असीमित पहुंच प्रदान करते हैं।',
     faq_section_title: 'अक्सर पूछे जाने वाले प्रश्न',
-    faq_free_explanation: 'Mega Radio पर सभी रेडियो स्टेशन बिना पंजीकरण के पूरी तरह से मुफ्त हैं। बस ऐप या वेबसाइट खोलें, एक स्टेशन चुनें और किसी भी डिवाइस पर तुरंत सुनना शुरू करें।',
-    faq_q_what_is: 'Mega Radio क्या है?',
-    faq_a_what_is: 'Mega Radio एक मुफ्त ऑनलाइन रेडियो प्लेटफ़ॉर्म है जो आपको दुनिया भर से लाइव रेडियो स्टेशन स्ट्रीम करने देता है। आप दर्जनों भाषाओं में संगीत, समाचार, खेल, टॉक शो और बहुत कुछ सुन सकते हैं — बिना किसी सदस्यता या खाते के।',
-    faq_q_how_many: 'कितने रेडियो स्टेशन उपलब्ध हैं?',
-    faq_a_how_many: 'Mega Radio 120 से अधिक देशों के 60,000 से अधिक लाइव रेडियो स्टेशनों तक पहुंच प्रदान करता है। स्टेशन लगातार अपडेट होते रहते हैं।',
-    faq_q_devices: 'मैं सुनने के लिए कौन से उपकरण उपयोग कर सकता हूं?',
-    faq_a_devices: 'आप किसी भी वेब ब्राउज़र पर सुन सकते हैं, साथ ही Android, iOS, Windows और Samsung और LG जैसे Smart TV प्लेटफॉर्म के लिए समर्पित ऐप्स के माध्यम से भी।',
     faq_q_genre_listen: '{GENRE} रेडियो स्टेशन कैसे सुनें?',
     faq_a_genre_listen: 'तुरंत स्ट्रीमिंग शुरू करने के लिए ऊपर की सूची से कोई भी {GENRE} स्टेशन चुनें। कोई डाउनलोड या खाता आवश्यक नहीं है।',
     faq_q_genre_free: 'क्या {GENRE} रेडियो स्टेशन मुफ्त हैं?',
@@ -420,10 +297,10 @@ const TRANSLATIONS: Record<string, LangFaqValues> = {
 // the most-spoken languages above for correct localization.
 // Add more languages here as translation resources become available.
 
-export async function seedHomepageFaqTranslations(): Promise<void> {
+export async function seedCatalogSeoTranslations(): Promise<void> {
   const languages = Object.keys(TRANSLATIONS);
   const keys = [...new Set(Object.values(TRANSLATIONS).flatMap(values => Object.keys(values)))];
   const definitions = await pgLocalization().getKeys(keys); // core key seeding runs first
-  const totalUpserted = await pgLocalization().seedTranslationBundle(definitions, TRANSLATIONS, 'homepage-faq', { bumpVersion: true });
-  logger.log(`✅ seedHomepageFaqTranslations: ${totalUpserted} upserts across ${languages.length} languages`);
+  const totalUpserted = await pgLocalization().seedTranslationBundle(definitions, TRANSLATIONS, 'catalog-seo', { bumpVersion: true });
+  logger.log(`✅ seedCatalogSeoTranslations: ${totalUpserted} upserts across ${languages.length} languages`);
 }

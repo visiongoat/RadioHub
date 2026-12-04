@@ -310,7 +310,7 @@ test('all native HTTP editions retain real local blog membership, ten core guide
     assert.ok(urls.every(url => url.origin === ORIGIN && !url.search && !url.hash && !url.username && !url.password));
     for (const language of LOCALES) assert.ok(urls.some(url => url.pathname === `/${language}/llms.txt`), `${locale} indexes ${language} even without qualification`);
     for (const path of ['/sitemap-index.xml', '/robots.txt', `/${locale}`, `/${locale}/blog`]) assert.ok(urls.some(url => url.pathname === path), path);
-    for (const route of ['/stations', '/genres', '/regions', '/applications', '/about', '/faq', '/contact', '/privacy-policy', '/terms-and-conditions']) {
+    for (const route of ['/stations', '/genres', '/regions', '/applications', '/about', '/contact', '/privacy-policy', '/terms-and-conditions']) {
       const expected = new URL(ORIGIN + buildLocalizedUrl(route, locale, undefined, new Map()));
       assert.ok(urls.some(url => url.pathname === expected.pathname), `${locale}: ${expected.pathname}`);
     }

@@ -1,7 +1,7 @@
 import { useLayoutEffect, useState, type CSSProperties, type RefObject } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { Link, useLocation } from 'wouter';
-import { Compass, Users } from 'lucide-react';
+import { Radio, Users } from 'lucide-react';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useSeoRouting } from '@/hooks/useSeoRouting';
 
@@ -11,11 +11,12 @@ interface MobileNavigationProps {
   triggerRef: RefObject<HTMLButtonElement | null>;
   isAuthenticated: boolean;
   authLoading: boolean;
+  onAddStation: () => void;
 }
 
 /** Loaded on demand. Dialog owns focus, background scroll and Escape dismissal. */
-export default function MobileNavigation({ open, onOpenChange, triggerRef, isAuthenticated, authLoading }: MobileNavigationProps) {
-  const { t } = useTranslation();
+export default function MobileNavigation({ open, onOpenChange, triggerRef, isAuthenticated, authLoading, onAddStation }: MobileNavigationProps) {
+  const { t, language } = useTranslation();
   const { getLocalizedUrl } = useSeoRouting();
   const [location] = useLocation();
   const [layout, setLayout] = useState<{ menuTop?: number; closeButton?: CSSProperties }>({});
@@ -40,13 +41,13 @@ export default function MobileNavigation({ open, onOpenChange, triggerRef, isAut
   const links = [
     { path: '/', label: t('nav_home', 'Home'), icon: <img alt="" src="/icons/profile/discover.svg" width={24} height={24} /> },
     { path: '/genres', label: t('nav_genres', 'Genres'), icon: <img alt="" src="/icons/header/musicnote.svg" width={32} height={32} className="max-w-none" /> },
-    { path: '/recommendations', label: t('nav_for_you', 'For You'), icon: <Compass size={22} /> },
     { path: '/users', label: t('users', 'Community'), icon: <Users size={22} /> },
   ];
   const personalLinks = [
     { path: '/profile/favorites', label: t('nav_your_favorites', 'Your Favorites'), icon: <img alt="" src="/icons/profile/favorites.svg" width={24} height={24} /> },
     { path: '/profile/settings', label: t('user_menu_profile', 'Profile'), icon: <img alt="" src="/icons/profile/profile.svg" width={24} height={24} /> },
   ];
+  const itemClass = 'flex min-h-[45px] w-full min-w-0 items-center gap-4 rounded-[5px] px-5 py-2 text-start font-ubuntu text-base font-bold leading-snug transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4199]';
   const renderLink = ({ path, label, icon }: typeof links[number]) => {
     const href = getLocalizedUrl(path);
     const currentPath = location.split(/[?#]/)[0].replace(/\/+$/, '') || '/';
@@ -54,7 +55,7 @@ export default function MobileNavigation({ open, onOpenChange, triggerRef, isAut
     const active = currentPath === targetPath || (path !== '/' && currentPath.startsWith(`${targetPath}/`));
     return (
       <Link key={path} href={href} onClick={() => onOpenChange(false)} aria-current={active ? 'page' : undefined}
-        className={`flex min-h-[45px] w-full min-w-0 items-center gap-4 rounded-[5px] px-5 py-2 text-start font-ubuntu text-base font-bold leading-snug transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4199] ${active ? 'bg-[#2D2D2D]' : 'hover:bg-[#242424]'}`}>
+        className={`${itemClass} ${active ? 'bg-[#2D2D2D]' : 'hover:bg-[#242424]'}`}>
         <span className="flex size-6 shrink-0 items-center justify-center" aria-hidden="true">{icon}</span>
         <span className="min-w-0 flex-1 break-words">{label}</span>
       </Link>
@@ -73,7 +74,13 @@ export default function MobileNavigation({ open, onOpenChange, triggerRef, isAut
           {/* The header draws the X. This hit area keeps that same control in the modal's focus scope. */}
           <Dialog.Close className="fixed rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#FF4199]" style={layout.closeButton} aria-label={t('nav_close', 'Close')} />
           <div data-testid="mobile-navigation-panel" className="flex h-full flex-col gap-6 overflow-y-auto overscroll-contain bg-[#151515] px-[30px] pt-7 shadow-2xl motion-safe:animate-in motion-safe:duration-200 motion-safe:slide-in-from-left-full motion-safe:rtl:slide-in-from-right-full" style={{ paddingBottom: 'calc(24px + env(safe-area-inset-bottom, 0px))' }}>
-            <nav aria-label={t('nav_menu', 'Menu')} className="space-y-[14px]">{links.map(renderLink)}</nav>
+            <nav aria-label={t('nav_menu', 'Menu')} className="space-y-[14px]">
+              {links.map(renderLink)}
+              <button type="button" aria-haspopup="dialog" onClick={onAddStation} className={`${itemClass} hover:bg-[#242424]`}>
+                <Radio size={24} className="shrink-0" aria-hidden="true" />
+                <span className="min-w-0 flex-1 break-words">{t('nav_add_your_station', language === 'tr' ? 'Radyonu Ekle' : 'Add Your Radio')}</span>
+              </button>
+            </nav>
             <div className={isAuthenticated ? undefined : 'mt-auto'}>
               {authLoading ? <div role="status" aria-label={t('loading', 'Loading')} className="h-[98px] rounded-[5px] bg-white/5 motion-safe:animate-pulse" /> : isAuthenticated ? (
                 <nav aria-label={t('nav_profile_menu', 'Profile menu')} className="space-y-[14px]">{personalLinks.map(renderLink)}</nav>

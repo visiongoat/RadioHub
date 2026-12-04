@@ -13,6 +13,7 @@
   position: fixed;
   inset: 0;
   z-index: 0;
+  touch-action: none;
 }
 
 .home-search-panel {
@@ -151,7 +152,7 @@
 }
 
 @media (max-width: 639px) {
-  .hero-container .home-search-anchor:not(.home-search-anchor--open) {
+  .hero-container .home-search-anchor {
     width: calc(100% - 64px);
     height: 38px;
   }
@@ -162,21 +163,31 @@
   }
 
   .hero-container .home-search-panel:not(.home-search-panel--open) .home-search-input-row { height: 36px; }
-  .hero-container .home-search-panel:not(.home-search-panel--open) .home-search-input { padding-inline: 33px; font-size: 12px; }
+  .hero-container .home-search-panel:not(.home-search-panel--open) .home-search-input { padding-inline: 33px; }
+  .hero-container .home-search-panel:not(.home-search-panel--open) .home-search-input::placeholder { font-size: 12px; }
   .hero-container .home-search-panel:not(.home-search-panel--open) .home-search-icon {
     left: 9px;
     top: 11px;
     width: 14px;
     height: 14px;
   }
+}
 
-  .home-search-anchor--open {
+@media (max-width: 639px), (hover: none) and (pointer: coarse) {
+  html:has(.home-search-anchor--open),
+  html:has(.home-search-anchor--open) body {
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
+
+  .home-search-anchor--open .home-search-panel {
     --home-search-top-gap: max(16px, env(safe-area-inset-top, 0px));
     --home-search-bottom-gap: max(16px, env(safe-area-inset-bottom, 0px));
     position: fixed;
     top: calc(var(--home-search-viewport-top, 0px) + var(--home-search-top-gap));
     left: 16px;
     right: 16px;
+    bottom: auto;
   }
   .home-search-panel--open {
     display: flex;
