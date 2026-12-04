@@ -6,7 +6,6 @@ import { URL_TRANSLATIONS } from '@workspace/seo-shared/url-translations';
 import { buildRegionBreadcrumbItems } from '@workspace/seo-shared/region-breadcrumbs';
 import { useTranslation } from '@/hooks/useTranslation';
 import { PROFILE_CONTENT_INSET } from '@/lib/profile-layout';
-import { resolveFaqPageText } from '@workspace/seo-shared/faq-schema';
 import { StationDirectoryContext } from '@/hooks/useStationDirectory';
 import { preserveInitialSsrHead } from '@/utils/ssr-seo-head';
 import { getLegacyStationGuideRoute } from '@workspace/seo-shared/legacy-station-guide-routes';
@@ -171,7 +170,7 @@ function computeItems(params: {
       const accountLabelIndex = ['users', 'profile', 'settings'].indexOf(segment);
       // Account routes need a local fallback before the global translator's
       // English dictionary. Other breadcrumb labels keep their existing policy.
-      const baseName = segment === 'faq' ? resolveFaqPageText(lang, { ...localeTranslations }).navLabel : accountLabelIndex >= 0
+      const baseName = accountLabelIndex >= 0
         ? localeTranslations?.[translationKey]?.trim() || (accountBreadcrumbLabels[lang] || accountBreadcrumbLabels.en)[accountLabelIndex]
         : t(translationKey, fallback);
       const displayName = isLastSegment

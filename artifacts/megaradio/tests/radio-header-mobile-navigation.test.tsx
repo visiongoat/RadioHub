@@ -50,12 +50,16 @@ describe('RadioHeader mobile navigation integration', () => {
     expect(document.body).not.toHaveAttribute('data-scroll-locked');
   });
 
-  it('does not repeat footer station actions in navigation', async () => {
+  it('opens the broadcaster form from mobile navigation', async () => {
     const user = userEvent.setup();
     renderHeader();
     await user.click(screen.getByTestId('button-mobile-menu'));
     const drawer = await screen.findByRole('dialog');
-    expect(within(drawer).queryByRole('button', { name: /add your station/i })).not.toBeInTheDocument();
-    expect(within(drawer).queryByRole('link', { name: /request a station/i })).not.toBeInTheDocument();
+    expect(within(drawer).queryByRole('link', { name: /for you|request a station/i })).not.toBeInTheDocument();
+    await user.click(within(drawer).getByRole('button', { name: 'Add Your Radio', exact: true }));
+    expect(await screen.findByRole('dialog', { name: 'Add Your Radio Station' })).toBeVisible();
+    expect(document.getElementById('mobile-navigation')).toBeNull();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.getByTestId('button-mobile-menu')).toHaveFocus());
   });
 });

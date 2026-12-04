@@ -1,4 +1,5 @@
 import React, { useState, useRef } from 'react';
+import * as Dialog from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -12,6 +13,7 @@ import { useTranslation } from '@/hooks/useTranslation';
 interface AddYourStationModalProps {
   isOpen: boolean;
   onClose: () => void;
+  returnFocusTo: HTMLElement;
 }
 
 interface StationSubmissionData {
@@ -25,7 +27,7 @@ interface StationSubmissionData {
   state: string;
 }
 
-export default function AddYourStationModal({ isOpen, onClose }: AddYourStationModalProps) {
+export default function AddYourStationModal({ isOpen, onClose, returnFocusTo }: AddYourStationModalProps) {
   const { toast } = useToast();
   const { t } = useTranslation();
   const formRef = useRef<HTMLFormElement>(null);
@@ -147,29 +149,27 @@ export default function AddYourStationModal({ isOpen, onClose }: AddYourStationM
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[60] h-full">
-      {/* Backdrop */}
-      <div 
-        className="fixed inset-0 h-full bg-black/40 backdrop-blur" 
-        onClick={closeModal}
-      />
-      
-      {/* Modal Content */}
-      <div className="fixed inset-x-0 top-10 min-h-screen overflow-y-auto">
-        <div className="flex min-h-full flex-col items-center justify-center overflow-hidden p-4 text-center modal-content-height">
-          <div className="w-full transform overflow-y-scroll rounded-md border border-neutral-700 bg-[#0E0E0E] p-6 text-left align-middle shadow-xl transition-all scrollbar-thin scrollbar-thumb-white/50 md:max-w-lg">
+    <Dialog.Root open={isOpen} onOpenChange={open => { if (!open) closeModal(); }}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-[9998] bg-black/40 backdrop-blur" />
+        <Dialog.Content aria-describedby={undefined}
+          onCloseAutoFocus={event => {
+            event.preventDefault();
+            if (returnFocusTo.isConnected) returnFocusTo.focus({ preventScroll: true });
+          }}
+          className="fixed left-1/2 top-1/2 z-[9999] max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto overscroll-contain rounded-md border border-neutral-700 bg-[#0E0E0E] p-6 text-left shadow-xl scrollbar-thin scrollbar-thumb-white/50">
             
             {/* Header */}
             <div className="flex items-center justify-between pb-5">
-              <h3 className="flex-1 text-center text-2xl font-medium leading-6 text-[#FF4199]">
-                {t('modal_add_station_title')}
-              </h3>
-              <button
-                onClick={closeModal}
+              <Dialog.Title className="flex-1 text-center text-2xl font-medium leading-6 text-[#FF4199]">
+                {t('modal_add_station_title', 'Add Your Radio Station')}
+              </Dialog.Title>
+              <Dialog.Close
+                aria-label={t('general_close', 'Close')}
                 className="text-white/60 hover:text-white transition-colors"
               >
-                <X size={24} />
-              </button>
+                <X size={24} aria-hidden="true" />
+              </Dialog.Close>
             </div>
 
             <p className="text-center text-white">
@@ -336,9 +336,8 @@ export default function AddYourStationModal({ isOpen, onClose }: AddYourStationM
 
               </form>
             </div>
-          </div>
-        </div>
-      </div>
-    </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }

@@ -656,13 +656,6 @@ const BREADCRUMB_CASES: BreadcrumbCase[] = [
     cleanPath: '/search',
     language: 'en',
   },
-  // faq
-  {
-    label: 'faq page (en)',
-    pageType: 'faq',
-    cleanPath: '/faq',
-    language: 'en',
-  },
 ];
 
 for (const c of BREADCRUMB_CASES) {

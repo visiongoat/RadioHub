@@ -266,7 +266,6 @@ export function PublicRouter({ selectedCountry, onCountryChange }: { selectedCou
 
     if (pathToUse === '/applications') return <LazyRoutes.Applications />;
     if (pathToUse === '/search') return <LazyRoutes.SearchPage />;
-    if (pathToUse === '/faq') return <LazyRoutes.FaqPage />;
     if (pathToUse === '/terms-and-conditions' || pathToUse === '/pages/terms-and-conditions') return <LazyRoutes.TermsAndConditions />;
     if (pathToUse === '/login' || pathToUse === '/auth/login') return <LazyRoutes.Login selectedCountry={selectedCountry} />;
     if (pathToUse === '/signup' || pathToUse === '/auth/signup') return <LazyRoutes.Signup />;

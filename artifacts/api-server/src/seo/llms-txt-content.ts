@@ -134,7 +134,7 @@ export function renderLlmsTxtBody(
 
   section(text.sections.policies);
   for (const [label, path] of [
-    ['about', '/about'], ['faq', '/faq'], ['contact', '/contact'],
+    ['about', '/about'], ['contact', '/contact'],
     ['privacy', '/privacy-policy'], ['terms', '/terms-and-conditions'],
   ] as const) link(text.labels[label], url(path));
   lines.push('');

@@ -241,14 +241,13 @@ describe('content administration regressions', () => {
     await screen.findByText('67%');
   });
 
-  it('uses the actual frontend scan and FAQ response count fields', async () => {
+  it('uses the actual frontend scan count and omits the retired FAQ action', async () => {
     mocks.apiRequest.mockImplementation(async (_method: string, path: string) => json(path.includes('scan-frontend') ? { added: 7, existing: 10 } : { added: 4, existing: 8 }));
     show(<AdminTranslations />);
     await screen.findByText('hello_key');
     fireEvent.click(screen.getByRole('button', { name: 'Check New Parameters' }));
     await waitFor(() => expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ description: 'Found 7 new translation keys' })));
-    fireEvent.click(screen.getByRole('button', { name: /Add FAQ Keys/ }));
-    await waitFor(() => expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ description: 'Added 4 new FAQ translation keys. You can now translate them!' })));
+    expect(screen.queryByRole('button', { name: /Add FAQ Keys/ })).not.toBeInTheDocument();
   });
 
   it('parses language translation result and prevents requests for disabled/source languages', async () => {

@@ -15,11 +15,12 @@ import { UserMenuDropdown } from "@/components/ui/UserMenuDropdown";
 import { PublicProfileAvatar } from "@/components/ui/public-profile-avatar";
 const MobileNavigation = lazy(() => import('./mobile-navigation'));
 const QuickSearchDialog = lazy(() => import('./quick-search-dialog'));
+const AddYourStationModal = lazy(() => import('@/components/modals/AddYourStationModal'));
 const AuthModal = lazy(() => import('@/components/auth/auth-modal'));
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { formatSearchVoteCount } from '@/lib/search-presentation';
 import { getQuickSearchCopy } from '@/lib/quick-search-copy';
-import { requestHomeSearch } from '@/lib/home-search';
+import { requestHomeSearch, revealSearchResult } from '@/lib/home-search';
 import { useTranslation } from "@/hooks/useTranslation";
 import { getProfileNavCopy } from '@/lib/profile-nav-copy';
 import { logoutAccount } from '@/lib/logout';
@@ -64,6 +65,7 @@ export default function RadioHeader({
   const searchReturnFocusRef = useRef<HTMLElement | null>(null);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [favoritesAuthOpen, setFavoritesAuthOpen] = useState(false);
+  const [addStationTrigger, setAddStationTrigger] = useState<HTMLButtonElement | null>(null);
   const mobileMenuTriggerRef = useRef<HTMLButtonElement>(null);
   const [isMobileDevice, setIsMobileDevice] = useState(false);
   const [isNotificationDropdownOpen, setIsNotificationDropdownOpen] = useState(false);
@@ -609,7 +611,7 @@ export default function RadioHeader({
     const item = flatSearchItems[activeSearchIndex];
     if (!item) return;
     const el = searchItemRefs.current.get(item.id);
-    el?.scrollIntoView({ block: 'nearest' });
+    revealSearchResult(el);
   }, [activeSearchIndex, flatSearchItems]);
 
   const setSearchItemRef = useCallback(
@@ -906,6 +908,9 @@ export default function RadioHeader({
 
             <div className="ml-auto hidden min-w-0 items-center gap-3 xl:flex min-[1400px]:gap-4 2xl:gap-5 [&>.nav-item]:min-w-0 [&>.nav-item]:truncate [&>.nav-item]:px-0 [&>.nav-item]:text-sm min-[1400px]:[&>.nav-item]:text-[15px]">
               <Link href={getLocalizedUrl("/genres")} title={t('nav_genres', 'Genres')} className="nav-item">{t('nav_genres', 'Genres')}</Link>
+              <button type="button" className="nav-item" aria-haspopup="dialog" onClick={event => setAddStationTrigger(event.currentTarget)}>
+                {t('nav_add_your_station', currentLanguage === 'tr' ? 'Radyonu Ekle' : 'Add Your Radio')}
+              </button>
               {isAuthenticated ? (
                 <Link href={getLocalizedUrl('/profile/favorites')} className="nav-item">
                   {profileNavLabel('nav_your_favorites', 'favorites')}
@@ -915,7 +920,6 @@ export default function RadioHeader({
                   {profileNavLabel('nav_your_favorites', 'favorites')}
                 </button>
               )}
-              <Link href={getLocalizedUrl("/recommendations")} title={t('nav_for_you', 'For You')} className="nav-item">{t('nav_for_you', 'For You')}</Link>
             </div>
 
             <div className="flex shrink-0 items-center justify-self-end gap-[17px] sm:gap-3 min-[1400px]:gap-[15px]">
@@ -1242,11 +1246,13 @@ export default function RadioHeader({
         </div>
       </nav>
       {favoritesAuthOpen && <Suspense fallback={null}><AuthModal isOpen onClose={() => setFavoritesAuthOpen(false)} /></Suspense>}
+      {addStationTrigger && <Suspense fallback={null}><AddYourStationModal isOpen returnFocusTo={addStationTrigger} onClose={() => setAddStationTrigger(null)} /></Suspense>}
 
       {isMobileMenuOpen && (
         <Suspense fallback={null}>
           <MobileNavigation open={isMobileMenuOpen} onOpenChange={setIsMobileMenuOpen}
-            triggerRef={mobileMenuTriggerRef} isAuthenticated={isAuthenticated} authLoading={authLoading} />
+            triggerRef={mobileMenuTriggerRef} isAuthenticated={isAuthenticated} authLoading={authLoading}
+            onAddStation={() => { setIsMobileMenuOpen(false); setAddStationTrigger(mobileMenuTriggerRef.current); }} />
         </Suspense>
       )}
 

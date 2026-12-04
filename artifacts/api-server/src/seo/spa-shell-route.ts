@@ -7,7 +7,7 @@ import { decodePublicSeoPath, PUBLIC_SEO_LOCALE_CODES } from './public-route-mat
 const routeRoots = new Set([
   ...Object.values(URL_TRANSLATIONS).flatMap(translations => Object.keys(translations)),
   'admin', 'admin-login', 'api-docs', 'api-user', 'auth', 'activate', 'premium',
-  'tv', 'cast-receiver', 'country', 'blog', 'search', 'faq', 'llms', 'reset-password',
+  'tv', 'cast-receiver', 'country', 'blog', 'search', 'llms', 'reset-password',
 ]);
 
 export function isKnownSpaShellRoute(pathname: string): boolean {

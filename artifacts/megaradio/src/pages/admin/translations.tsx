@@ -20,7 +20,6 @@ import {
   Trash2, 
   Globe, 
   Languages, 
-  FileText,
   Download,
   Upload,
   RefreshCw,
@@ -330,27 +329,6 @@ export default function AdminTranslations() {
         variant: "destructive" 
       });
       setIsScanning(false);
-    }
-  });
-
-  // Seed FAQ keys mutation
-  const seedFaqKeysMutation = useMutation({
-    mutationFn: async () => {
-      return apiRequest("POST", "/api/admin/translation-keys/add-faq-keys").then(response => response.json());
-    },
-    onSuccess: (data: any) => {
-      toast({ 
-        title: "FAQ Keys Added", 
-        description: `Added ${data.createdCount ?? data.added ?? data.created ?? 0} new FAQ translation keys. You can now translate them!`
-      });
-      queryClient.invalidateQueries({ queryKey: ['/api/admin/translation-keys'] });
-    },
-    onError: (error: any) => {
-      toast({ 
-        title: "Error", 
-        description: error.message || "Failed to add FAQ keys",
-        variant: "destructive" 
-      });
     }
   });
 
@@ -704,19 +682,6 @@ export default function AdminTranslations() {
             {isTranslatingAll 
               ? `${translateAllProgress.current}/${translateAllProgress.total} ${translateAllProgress.currentLang}...` 
               : 'Translate All Languages'}
-          </Button>
-          <Button 
-            onClick={() => seedFaqKeysMutation.mutate()}
-            disabled={seedFaqKeysMutation.isPending}
-            variant="outline"
-            data-testid="button-add-faq-keys"
-          >
-            {seedFaqKeysMutation.isPending ? (
-              <RefreshCw className="w-4 h-4 mr-2 animate-spin" />
-            ) : (
-              <FileText className="w-4 h-4 mr-2" />
-            )}
-            Add FAQ Keys
           </Button>
           <Button onClick={() => setIsAddDialogOpen(true)}>
             <Plus className="w-4 h-4 mr-2" />

@@ -2,7 +2,7 @@ import { genreDisplayName } from '@workspace/seo-shared/genre-localization';
 import { useState, useEffect, useRef, useCallback, useMemo, Suspense, lazy } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { homeStationPageOptions } from '@/lib/home-station-query';
-import { OPEN_HOME_SEARCH, type HomeSearchOpenEvent } from '@/lib/home-search';
+import { homeSearchUsesMobileOverlay, OPEN_HOME_SEARCH, revealSearchResult, type HomeSearchOpenEvent } from '@/lib/home-search';
 import { stationQueryFreshness } from '@/lib/station-query-policy';
 import { useAvailableStationSnapshots } from '@/hooks/useAvailableStationSnapshots';
 import { useHomeSearchViewport } from '@/hooks/use-home-search-viewport';
@@ -13,7 +13,6 @@ import CatalogStationItems from '@/components/ads/CatalogStationItems';
 import HomeHeroPicture from '@/components/HomeHeroPicture';
 import HomeSignupBanner from '@/components/HomeSignupBanner';
 import HomeHeroCopy from '@/components/HomeHeroCopy';
-import HomeFaq from '@/components/HomeFaq';
 import HomeStationGuide from '@/components/HomeStationGuide';
 import StationCardSkeleton from "@/components/ui/station-card-skeleton";
 import GenreCardSkeleton from "@/components/ui/genre-card-skeleton";
@@ -246,7 +245,7 @@ function PublicUsersSection({ inViewFromParent }: { inViewFromParent: boolean })
           const duration = communityListeningDuration(user.totalListeningMinutes, language);
           return <div
             key={`public-user-${user._id}`}
-            className={`flex min-h-20 items-center rounded-[10px] bg-[#2F2F2F] px-3 py-3 transition-colors hover:bg-[#3A3A3A] md:px-4 lg:min-h-[130px] lg:px-[23px]${duration ? ' community-listening-card' : ''}`}
+            className="flex min-h-20 items-center rounded-[10px] bg-[#2F2F2F] px-3 py-3 transition-colors hover:bg-[#3A3A3A] md:px-4 lg:min-h-[130px] lg:px-[23px]"
           >
             <Link href={getLocalizedUrl(`/users/${user.slug || user._id}`)} className="flex min-w-0 flex-1 items-center">
             <PublicProfileAvatar profile={user} name={communityDisplayName(user, t('user_anonymous', 'Anonymous'))}
@@ -256,6 +255,8 @@ function PublicUsersSection({ inViewFromParent }: { inViewFromParent: boolean })
               <p className="text-xs md:text-sm font-medium text-gray-400 truncate">
                 {duration || `${communityFavoriteCount(user).toLocaleString(language)} ${labels.radios}`}
               </p>
+              {duration && <img src="/icons/profile/listening-activity.svg" alt="" width={103} height={62}
+                className="mt-1 h-auto w-14 max-w-full opacity-50 md:w-20" />}
             </div>
             </Link>
             {/* Follow Button - Apple-style Animation */}
@@ -311,14 +312,16 @@ export default function RadioFrontend({
   const heroSearchAnchorRef = useHomeSearchViewport(isHeroSearchOpen);
 
   const closeHeroSearch = useCallback((restoreFocus = true) => {
+    const returnFocusTo = heroSearchReturnFocusRef.current;
+    heroSearchReturnFocusRef.current = null;
     setShowSearchSuggestions(false);
     setSearchQuery('');
     setDebouncedSearchQuery('');
     setFilteredStations([]);
-    if (restoreFocus && heroSearchReturnFocusRef.current?.isConnected) {
-      heroSearchReturnFocusRef.current.focus({ preventScroll: true });
+    if (homeSearchUsesMobileOverlay()) heroSearchInputRef.current?.blur();
+    if (restoreFocus && returnFocusTo?.isConnected) {
+      returnFocusTo.focus({ preventScroll: true });
     }
-    heroSearchReturnFocusRef.current = null;
   }, []);
 
   useEffect(() => {
@@ -329,7 +332,7 @@ export default function RadioFrontend({
       heroSearchReturnFocusRef.current = (event as HomeSearchOpenEvent).detail.returnFocusTo;
       setShowSearchSuggestions(true);
       const bounds = input.getBoundingClientRect();
-      if (window.innerWidth >= 640 && (bounds.top < 120 || bounds.bottom > window.innerHeight)) {
+      if (!homeSearchUsesMobileOverlay() && (bounds.top < 120 || bounds.bottom > window.innerHeight)) {
         input.scrollIntoView({ block: 'center', behavior: 'instant' });
       }
       input.focus({ preventScroll: true });
@@ -918,7 +921,7 @@ export default function RadioFrontend({
 
   useEffect(() => {
     if (isHeroSearchOpen && focusedResultIndex >= 0) {
-      document.getElementById(`hero-search-option-${focusedResultIndex}`)?.scrollIntoView({ block: 'nearest' });
+      revealSearchResult(document.getElementById(`hero-search-option-${focusedResultIndex}`));
     }
   }, [isHeroSearchOpen, focusedResultIndex]);
 
@@ -969,6 +972,7 @@ export default function RadioFrontend({
                   data-testid="input-hero-search"
                   placeholder={t('hero_search_placeholder', 'Search for radio stations...')}
                   value={searchQuery}
+                  onFocus={() => { if (homeSearchUsesMobileOverlay()) setShowSearchSuggestions(true); }}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   onKeyDown={handleSearchKeyDown}
                   className="home-search-input"
@@ -1425,7 +1429,6 @@ export default function RadioFrontend({
               <HomeSignupBanner />
             </div>
             <HomeStationGuide />
-            <HomeFaq />
 
           </div>
 

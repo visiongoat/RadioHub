@@ -7,7 +7,6 @@ import { useSeoRouting } from "@/hooks/useSeoRouting";
 import { useQuery } from "@tanstack/react-query";
 import { SEO_LANGUAGES, ACTIVE_SITEMAP_LANGUAGES } from "@workspace/seo-shared/seo-config";
 import { BLOG_LABELS, isBlogLocale, blogPath } from '@workspace/seo-shared/blog-manifest';
-import { resolveFaqPageText } from '@workspace/seo-shared/faq-schema';
 // 🚀 LAZY: modals only load on first open — keeps Radix Select/Input
 // out of the footer chunk until the user clicks the action.
 const AddYourStationModal = lazy(() => import("@/components/modals/AddYourStationModal"));
@@ -78,7 +77,7 @@ export default function Footer() {
   const adPageType = getAdSensePageType(window.location.pathname + window.location.search);
   const showCatalogAdvertisement = adPageType === 'home' || adPageType === 'catalog';
   const { currentStation } = useGlobalPlayer();
-  const { t, isLoading: translationsLoading, localeTranslations = {} } = useTranslation();
+  const { t, isLoading: translationsLoading } = useTranslation();
   const { getLocalizedUrl, currentLanguage, changeLanguage, englishPath } = useSeoRouting();
   // GlobalPlayer hides its mini-player on detail pages, which have their own controls.
   const isStationDetailPage = englishPath?.startsWith('/station/') || englishPath?.startsWith('/stations/');
@@ -159,9 +158,19 @@ export default function Footer() {
     staleTime: 30 * 60 * 1000,
   });
   const visibleSocialLinks = socialLinks.filter(isRenderableFooterSocialLink);
+  const socialPlatforms = Object.keys(figmaSocialIcons) as FooterSocialLink['platform'][];
+  const extraSocialLinks = visibleSocialLinks.filter(link => !socialPlatforms.includes(link.platform));
+  const renderSocialLink = (link: FooterSocialLink) => (
+    <a key={link._id} href={link.url} target="_blank" rel="noopener noreferrer nofollow"
+      className="inline-flex size-12 shrink-0 items-center justify-center rounded-full text-white transition-opacity hover:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
+      style={figmaSocialIcons[link.platform] ? undefined : { backgroundColor: platformColors[link.platform] || '#FF4199' }}
+      aria-label={link.platform} title={link.platform}>
+      {getSocialIcon(link.platform)}
+    </a>
+  );
   
   // Modal states
-  const [showAddStationModal, setShowAddStationModal] = useState(false);
+  const [addStationTrigger, setAddStationTrigger] = useState<HTMLButtonElement | null>(null);
   
   // Lazy load footer background image for LCP optimization
   const footerRef = useRef<HTMLElement>(null);
@@ -227,25 +236,21 @@ export default function Footer() {
               <Link href={getLocalizedUrl('/contact')} className={footerLinkClass}>{ft('footer_contact', 'Contact')}</Link>
               <Link href={getLocalizedUrl('/applications')} className={footerLinkClass}>{t('footer_applications', currentLanguage === 'tr' ? 'Uygulamalar' : t('applications_page_title', 'Applications'))}</Link>
               <Link href={getLocalizedUrl('/')} className={footerLinkClass}>{ft('footer_play_radio', 'Play Radio')}</Link>
-              <Link href={getLocalizedUrl('/request-station')} className={footerLinkClass}>{t('modal_request_station_title', 'Request a Station')}</Link>
-              <button type="button" className={footerLinkClass} onClick={() => setShowAddStationModal(true)}>
-                {t('nav_add_your_station', 'Add Your Station')}
+              <button type="button" className={footerLinkClass} aria-haspopup="dialog" onClick={event => setAddStationTrigger(event.currentTarget)}>
+                {t('nav_add_your_station', currentLanguage === 'tr' ? 'Radyonu Ekle' : 'Add Your Radio')}
               </button>
             </div>
           </nav>
-          {visibleSocialLinks.length > 0 && <div className="footer-social">
-            <h2 className="text-base font-medium">{ft('footer_social_media', 'Social Media')}</h2>
-            <div className="flex flex-wrap justify-center gap-4 md:justify-start xl:gap-6">
-              {visibleSocialLinks.map(link => (
-                <a key={link._id} href={link.url} target="_blank" rel="noopener noreferrer nofollow"
-                  className="inline-flex size-12 shrink-0 items-center justify-center rounded-full text-white transition-opacity hover:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
-                  style={figmaSocialIcons[link.platform] ? undefined : { backgroundColor: platformColors[link.platform] || '#FF4199' }}
-                  aria-label={link.platform} title={link.platform}>
-                  {getSocialIcon(link.platform)}
-                </a>
-              ))}
+          <div className="footer-social">
+            <h2 className="text-base font-medium">{ft('footer_social_media', currentLanguage === 'tr' ? 'Sosyal Medya' : 'Social Media')}</h2>
+            <div className="flex flex-wrap justify-center gap-6 md:justify-start">
+              {socialPlatforms.map(platform => {
+                const link = visibleSocialLinks.find(link => link.platform === platform);
+                return link ? renderSocialLink(link) : <span key={platform} aria-hidden="true" className="inline-flex size-12 shrink-0 items-center justify-center">{getSocialIcon(platform)}</span>;
+              })}
+              {extraSocialLinks.map(renderSocialLink)}
             </div>
-          </div>}
+          </div>
         </div>
       </div>
 
@@ -253,12 +258,6 @@ export default function Footer() {
         <div className="footer-secondary__links">
           <Link href={blogPath(isBlogLocale(currentLanguage) ? currentLanguage : 'en')} className={footerLinkClass}>
             {BLOG_LABELS[isBlogLocale(currentLanguage) ? currentLanguage : 'en']}
-          </Link>
-          <Link href={getLocalizedUrl('/faq')} className={footerLinkClass} data-testid="footer-faq">
-            {resolveFaqPageText(currentLanguage, localeTranslations).label}
-          </Link>
-          <Link href={getLocalizedUrl('/recommendations')} className={footerLinkClass}>
-            {ft('footer_recommendations', t('nav_for_you', 'Recommendations'))}
           </Link>
           <PrivacySettingsButton language={currentLanguage} />
         </div>
@@ -337,11 +336,12 @@ export default function Footer() {
       </div>
       
       {/* Modals — gated on isOpen so the lazy chunk only requests on first open */}
-      {showAddStationModal && (
+      {addStationTrigger && (
         <Suspense fallback={null}>
           <AddYourStationModal 
-            isOpen={showAddStationModal} 
-            onClose={() => setShowAddStationModal(false)} 
+            isOpen
+            returnFocusTo={addStationTrigger}
+            onClose={() => setAddStationTrigger(null)}
           />
         </Suspense>
       )}

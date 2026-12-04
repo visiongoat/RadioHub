@@ -14,7 +14,6 @@
     "./legacy-station-guide-routes": "./src/legacy-station-guide-routes.ts",
     "./visitor-activity": "./src/visitor-activity.ts",
     "./slug-utils": "./src/slug-utils.ts",
-    "./faq-schema": "./src/faq-schema.ts",
     "./structured-data": "./src/structured-data.ts",
     "./og-image-metadata": "./src/og-image-metadata.ts",
     "./station-page-copy": "./src/station-page-copy.ts",

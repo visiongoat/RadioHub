@@ -43,7 +43,6 @@ const STATIC_MAIN_PAGES = [
   '/regions/north-america',
   '/regions/south-america',
   '/regions/oceania',
-  '/faq',
   '/contact',
   '/privacy-policy',
   '/terms-and-conditions',

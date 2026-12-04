@@ -27,7 +27,7 @@ interface SeoHeadProps {
     votes?: number;
     stationPageMode?: string;
   } | null;
-  pageType?: 'home' | 'station' | 'genres' | 'stations' | 'users' | 'about' | 'contact' | 'applications' | 'search' | 'faq' | 'terms' | 'privacy';
+  pageType?: 'home' | 'station' | 'genres' | 'stations' | 'users' | 'about' | 'contact' | 'applications' | 'search' | 'terms' | 'privacy';
   /**
    * Genre detail name (e.g. "Pop", "Rock"). When provided alongside `pageType="genres"`,
    * the SeoHead overrides the generic genres-listing meta tags with a fully localized

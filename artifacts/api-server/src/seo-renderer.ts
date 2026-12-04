@@ -97,7 +97,6 @@ import { buildSearchSeo } from '@workspace/seo-shared/search-seo-templates';
 import { buildLegalSeo } from '@workspace/seo-shared/legal-seo-templates';
 import { buildStaticPageSeo } from '@workspace/seo-shared/static-page-seo-templates';
 import { renderStaticInformationBody } from './seo/static-information-body';
-import { renderHomeFaqBody } from './seo/home-faq-body';
 import { renderHomeStationGuideBody } from './seo/home-station-guide-body';
 import { buildHomeSeo } from '@workspace/seo-shared/home-seo-templates';
 import { getHomeHeroCopy } from '@workspace/seo-shared/home-hero-copy';
@@ -108,7 +107,6 @@ import {
   MIN_STATIONS_FOR_GENRE_INDEX,
 } from './seo/genre-whitelist';
 import { ensureGenreWhitelistFresh } from './seo/genre-whitelist-store';
-import { resolveFaqPageItems, resolveFaqPageText } from '@workspace/seo-shared/faq-schema';
 import { loadBlogContent, buildBlogSeo, buildBlogSchema } from '@workspace/seo-shared/blog';
 import { isBlogPath, parseBlogPath, BLOG_LABELS, isBlogLocale, blogPath } from '@workspace/seo-shared/blog-manifest';
 import { renderBlogHtml } from '@workspace/seo-shared/blog-html';
@@ -1353,8 +1351,6 @@ export class SeoRenderer {
       pageType = 'privacy';
     } else if (cleanPath.startsWith('/search')) {
       pageType = 'search';
-    } else if (cleanPath.startsWith('/faq')) {
-      pageType = 'faq';
     } else if (cleanPath === '/' || cleanPath === '') {
       pageType = 'home';
       // Independent reads: taxonomy must not wait behind the station query.
@@ -1723,8 +1719,7 @@ export class SeoRenderer {
       'privacy': 'static',
       'applications': 'static',
       'tv': 'static',
-      'search': 'static',
-      'faq': 'static'
+      'search': 'static'
     };
     
     const dbPageType = dbPageTypeMap[pageType] || pageType;
@@ -1897,9 +1892,6 @@ export class SeoRenderer {
       search_page_title: 'Search Radio Stations — Find Live Radio by Name, Genre or Country | Mega Radio',
       search_page_description: 'Search 60,000+ live radio stations from 120+ countries on Mega Radio. Find your favourite station by name, genre, language, or country and listen free online.',
       search_page_h1: 'Search Live Radio Stations',
-      faq_page_title: 'Radio Streaming FAQ — Common Questions about Online Radio | Mega Radio',
-      faq_page_description: 'Frequently asked questions about Mega Radio: how to listen to online radio, supported devices, free streaming, mobile apps, station coverage, and account help.',
-      faq_page_h1: 'Mega Radio Frequently Asked Questions',
     };
     const getTranslation = (key: string): string => {
       const val = translations[key]?.trim();
@@ -2090,17 +2082,6 @@ export class SeoRenderer {
       // noindex). Set the flag AND suppress alternates, mirroring the utility-
       // page branch. The hreflang generation below is skipped via noIndex.
       baseSeoTags.noIndex = true;
-    }
-
-    if (pageType === 'faq') {
-      const faq = resolveFaqPageText(language, translations);
-      baseSeoTags.title = faq.title;
-      baseSeoTags.description = faq.description;
-      baseSeoTags.ogTitle = faq.title;
-      baseSeoTags.ogDescription = faq.description;
-      baseSeoTags.twitterTitle = faq.title;
-      baseSeoTags.twitterDescription = faq.description;
-      baseSeoTags.ogType = 'website';
     }
 
     // Station pages use the Open Graph `music.radio_station` object type.
@@ -2297,9 +2278,7 @@ export class SeoRenderer {
         items.push({ name, path: `/${language}${currentPath}` });
       } else if (segment !== 'stations' && segment !== 'station') {
         const translationKey = `nav_${segment}`;
-        const displayName = segment === 'faq'
-          ? resolveFaqPageText(language, { nav_faq: getLocalizedText('nav_faq', '') }).navLabel
-          : getLocalizedText(translationKey, segment.replace(/-/g, ' ').split(' ').map((w: string) => w.charAt(0).toUpperCase() + w.slice(1)).join(' '));
+        const displayName = getLocalizedText(translationKey, segment.replace(/-/g, ' ').split(' ').map((w: string) => w.charAt(0).toUpperCase() + w.slice(1)).join(' '));
         // Match the client: profile links always target the single settings screen.
         const profileSegment = urlTranslations?.get(`${language}:profile`) || URL_TRANSLATIONS[language]?.profile || 'profile';
         const settingsSegment = urlTranslations?.get(`${language}:settings`) || URL_TRANSLATIONS[language]?.settings || 'settings';
@@ -2336,7 +2315,6 @@ export class SeoRenderer {
       about_mega_radio: 'About Mega Radio - Free Online Radio Platform',
       contact_page_title: 'Contact Mega Radio - Get in Touch',
       search_page_h1: 'Search Live Radio Stations',
-      faq_page_h1: 'Mega Radio Frequently Asked Questions',
     };
     const getLocalizedText = (key: string): string => {
       const val = translations[key]?.trim();
@@ -2467,9 +2445,6 @@ export class SeoRenderer {
 
       case 'search':
         return buildSearchSeo(language, translations).h1;
-
-      case 'faq':
-        return resolveFaqPageText(language, translations).h1;
 
       default:
         return getLocalizedText('hero_worlds_best_radio') || FALLBACK_TEXTS.hero_worlds_best_radio;
@@ -2681,11 +2656,9 @@ export class SeoRenderer {
             </section>
             
             ${renderHomeStationGuideBody(language)}
-            ${renderHomeFaqBody(language, translations, buildLocalizedUrl('/faq', language, undefined, urlTranslations))}
 
             <nav class="footer-links">
               <ul>
-                <li><a href="/${language}/faq">${this.escapeHtml(resolveFaqPageText(language, translations).label)}</a></li>
                 ${isBlogLocale(language) ? `<li><a href="${blogPath(language)}">${this.escapeHtml(BLOG_LABELS[language])}</a></li>` : ''}
                 <li><a href="/${language}/${urlTranslations?.get(`${language}:about`) || 'about'}">${this.escapeHtml(getLocalizedText('nav_about', 'About Us'))}</a></li>
                 <li><a href="/${language}/${urlTranslations?.get(`${language}:contact`) || 'contact'}">${this.escapeHtml(getLocalizedText('nav_contact', 'Contact'))}</a></li>
@@ -3283,46 +3256,6 @@ export class SeoRenderer {
         }
         break;
 
-      case 'faq':
-        {
-          const langPrefix = `/${language}`;
-          const copy = resolveFaqPageText(language, translations);
-          const localizedPath = (segment: string) => `${langPrefix}/${urlTranslations?.get(`${language}:${segment}`) || URL_TRANSLATIONS[language]?.[segment] || segment}`;
-          // Task #129: render every FAQ Q&A server-side as <h2>+<p> so
-          // Googlebot sees the exact text referenced by the FAQPage JSON-LD
-          // on first fetch (no schema/visible-content mismatch).
-          const faqBlocks = resolveFaqPageItems(language, getLocalizedText).map((item) => `
-              <section id="${item.id}">
-                <h2>${this.escapeHtml(item.question)}</h2>
-                <p>${this.escapeHtml(item.answer)}</p>
-              </section>`).join('');
-          content = `
-          <main>
-            <h1>${this.escapeHtml(h1Text)}</h1>
-            <section>
-              <p>${this.escapeHtml(copy.intro)}</p>
-            </section>${faqBlocks}
-            <section>
-              <h2>${this.escapeHtml(copy.helpTitle)}</h2>
-              <p>${this.escapeHtml(copy.helpText)}</p>
-            </section>
-            <nav>
-              <ul>
-                <li><a href="${langPrefix}">${this.escapeHtml(getLocalizedText('nav_home', 'Home'))}</a></li>
-                <li><a href="${localizedPath('about')}">${this.escapeHtml(getLocalizedText('nav_about', copy.about))}</a></li>
-                <li><a href="${localizedPath('contact')}">${this.escapeHtml(getLocalizedText('nav_contact', copy.contact))}</a></li>
-                <li><a href="${localizedPath('search')}">${this.escapeHtml(getLocalizedText('nav_search', copy.search))}</a></li>
-                <li><a href="${localizedPath('stations')}">${this.escapeHtml(copy.stations)}</a></li>
-                <li><a href="${localizedPath('genres')}">${this.escapeHtml(copy.genres)}</a></li>
-                <li><a href="${localizedPath('regions')}">${this.escapeHtml(copy.regions)}</a></li>
-                <li><a href="${localizedPath('applications')}">${this.escapeHtml(copy.applications)}</a></li>
-              </ul>
-            </nav>
-          </main>
-        `;
-        }
-        break;
-
       case 'about':
       case 'contact':
       case 'applications':
@@ -3518,31 +3451,6 @@ export class SeoRenderer {
           })),
         };
       }
-    }
-
-    // Only the dedicated FAQ route renders these Q&A in the React interface.
-    // Home/genre SSR-only Q&A disappear on mount, so marking them as visible
-    // FAQs in persistent JSON-LD would misrepresent the rendered page.
-    let faqPageSchema: any = null;
-    if (additionalData?.pageType === 'faq') {
-      const faqUrl = seoTags.canonical || `${baseDomain}/${language}/faq`;
-      faqPageSchema = {
-        "@context": "https://schema.org",
-        "@type": "FAQPage",
-        "@id": `${faqUrl}#faq`,
-        "url": faqUrl,
-        "inLanguage": language,
-        "mainEntity": resolveFaqPageItems(language, getLocalizedText).map((item) => ({
-          "@type": "Question",
-          "@id": `${faqUrl}#${item.id}`,
-          "url": `${faqUrl}#${item.id}`,
-          "name": item.question,
-          "acceptedAnswer": {
-            "@type": "Answer",
-            "text": item.answer,
-          },
-        })),
-      };
     }
 
     // ItemList Schema for popular stations on homepage
@@ -3802,7 +3710,6 @@ export class SeoRenderer {
       global: [websiteSchema, organizationSchema, visionGoOrgSchema],
       page: [
         breadcrumbSchema,
-        faqPageSchema,
         ...(seoTags?.noIndex !== true ? [radioStationSchema, stationWebPageSchema, popularStationsSchema] : []),
         collectionPageSchema,
       ].filter(Boolean),
