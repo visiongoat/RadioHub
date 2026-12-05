@@ -2028,6 +2028,10 @@ ${keysText}`;
             res.set('Cloudflare-CDN-Cache-Control', 'no-store');
             const search=typeof req.query.search==='string'?req.query.search.trim():'';
             if(search.length>100)return void res.status(400).json({error:'Search is too long'});
+            if (!search && req.query.sort === 'listening') {
+                const { getMostListeningProfiles } = await import('../services/community-profiles');
+                return void res.json({ sort: 'listening', data: await getMostListeningProfiles(Number(req.query.limit) || 100) });
+            }
             if(req.query.sort==='discovery'&&!search)return void res.json(await (await import('../services/community-discovery')).getCommunityDiscovery(Number(req.query.limit)||24,Number(req.query.page)||1));
             if(search){
               const limit=Math.max(1,Math.min(99,Math.trunc(Number(req.query.limit))||24)),page=Math.max(1,Math.min(100,Math.trunc(Number(req.query.page))||1));

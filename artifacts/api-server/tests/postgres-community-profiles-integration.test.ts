@@ -160,6 +160,27 @@ describe('PostgreSQL community identity, privacy and favorite activity', { skip:
     assert.equal(adminListing.users.find(user => user.id === 'older-many')!.favoriteStationsCount, 4);
   });
 
+  it('uses the same actual listening totals for rankings, public search and pagination', async () => {
+    await pool.query(`UPDATE users SET full_name='Şirin Dinleyici', source='{"listeningTotalSeconds":360,"totalListeningTime":99}' WHERE id='a-recent'`);
+    await pool.query(`UPDATE users SET source='{"listeningTotalSeconds":"legacy","totalListeningTime":4}' WHERE id='empty'`);
+    await pool.query(`UPDATE users SET source='{"listeningTotalSeconds":6000}' WHERE id IN ('private','suspended')`);
+    await pool.query(`INSERT INTO listening_history(id,user_id,session_id,station_id,station_name,listen_duration,interaction_type,listened_at)
+      VALUES ('legacy-listen','empty','empty','visible-1','Visible 1',180,'listen',now()),
+        ('recorded-listen','b-recent','b-recent','visible-1','Visible 1',120,'listen',now()),
+        ('recommendation-play','b-recent','b-recent','visible-1','Visible 1',3600,'play',now())`);
+    const options = { publicOnly: true, status: 'active', sortBy: 'listening', page: 1, limit: 2 };
+    const first = await users.pgListUsers(options);
+    assert.equal(first.total, 3);
+    assert.deepEqual(first.users.map(user => [user.id, user.totalListeningMinutes]), [['a-recent', 6], ['empty', 4]]);
+    const second = await users.pgListUsers({ ...options, page: 2 });
+    assert.deepEqual(second.users.map(user => [user.id, user.totalListeningMinutes]), [['b-recent', 2]]);
+    const home = await engagement.pgMostListeningProfiles(3);
+    assert.deepEqual(home.map(user => [user.id, user.totalListeningMinutes]), [['a-recent', 6], ['empty', 4], ['b-recent', 2]]);
+    const search = await users.pgListUsers({ ...options, query: 'sirin dinleyici' });
+    assert.equal(search.total, 1);
+    assert.equal(search.users[0].id, 'a-recent');
+  });
+
   it('refreshes cached profile identity and removes newly private, suspended or empty profiles immediately', async () => {
     const cached = await engagement.pgPopularProfiles(20);
     await pool.query("UPDATE users SET is_public_profile=false WHERE id='a-recent'");

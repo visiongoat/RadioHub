@@ -220,6 +220,17 @@ test('anonymous discovery errors retain JSON noindex/nofollow without leaking dr
   assert.equal(writes.length, 0);
 });
 
+test('listening sort marks its response and passes search and pagination to the public query', async () => {
+  discoveryUsers = [{ ...source(), totalListeningMinutes: 45 }];
+  const response = await request('/api/users/search?sortBy=listening&q=Listener&page=2&limit=1', 'GET', undefined, null);
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.sortBy, 'listening');
+  assert.equal(body.users[0].totalListeningMinutes, 45);
+  assert.equal(body.users[0].email, undefined);
+  assert.deepEqual(discoveryQueries, [{ query: 'Listener', status: 'active', publicOnly: true, sortBy: 'listening', page: 2, limit: 1 }]);
+});
+
 test('profile save writes only submitted safe fields and invalidates personal caches', async () => {
   const response = await request('/api/auth/profile', 'PUT', { fullName: ' Updated ', role: 'admin', subscription: { isActive: true } });
   assert.equal(response.status, 200); assert.deepEqual(writes[0], { id: ownerId, patch: { fullName: 'Updated' } });

@@ -3,6 +3,8 @@ import { getPostgresPool } from "../postgres-runtime";
 import { isLegacyGeneratedHandle, needsGeneratedHandle, normalizePublicUserSearch } from '../utils/user-handle';
 import { allocateUserHandle, lockUserHandles, resolveLegacyUserHandle, retiredUserHandleAliases, userHandleTaken } from './user-handle-store';
 
+import { publicListeningSecondsSql } from './public-listening-total-sql';
+
 export const userStore: string = "postgres";
 
 export interface UserWriteInput {
@@ -433,6 +435,7 @@ export async function pgListUsers(options: {
   query?: string; status?: string; role?: string; publicOnly?: boolean;
   sortBy?: string; page: number; limit: number;
 }): Promise<{ users: any[]; total: number }> {
+  const sortByListening = options.publicOnly && options.sortBy === 'listening';
   const limit = Math.max(1, Math.min(Number(options.limit) || 20, 500));
   const page = Math.max(1, Number(options.page) || 1);
   const values: unknown[] = [];
@@ -457,21 +460,26 @@ export async function pgListUsers(options: {
       conditions.push(`(u.username ILIKE '%'||${parameter}||'%' OR u.full_name ILIKE '%'||${parameter}||'%' OR u.email ILIKE '%'||${parameter}||'%')`);
     }
   }
+  if (sortByListening) conditions.push('listening.seconds > 0');
   const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
-  const order = options.sortBy === "oldest" ? "u.created_at ASC"
+  const listeningJoin = sortByListening ? `CROSS JOIN LATERAL (SELECT ${publicListeningSecondsSql} AS seconds) listening` : '';
+  const listeningColumn = sortByListening ? '(listening.seconds / 60)::float8 AS listening_minutes,' : '';
+  const order = sortByListening ? 'listening_minutes DESC'
+    : options.sortBy === "oldest" ? "u.created_at ASC"
     : options.sortBy === "recent_favorites" ? "last_favorited_at DESC NULLS LAST,u.created_at DESC"
     : options.sortBy === "most_radios" ? "favorite_count DESC,u.created_at DESC"
       : options.sortBy === "least_radios" ? "favorite_count ASC,u.created_at DESC"
         : "u.created_at DESC";
-  const count = await getPostgresPool().query<{ count: string }>(`SELECT count(*)::text count FROM users u ${where}`, values);
+  const count = await getPostgresPool().query<{ count: string }>(`SELECT count(*)::text count FROM users u ${listeningJoin} ${where}`, values);
   const rowValues = [...values, limit, (page - 1) * limit];
   const result = await getPostgresPool().query(
     `SELECT u.*,
+       ${listeningColumn}
        favorites.favorite_count,favorites.last_favorited_at,
        (SELECT count(*)::int FROM user_follows f WHERE f.following_id=u.id) followers_count,
        (SELECT count(*)::int FROM user_follows f WHERE f.follower_id=u.id) following_count,
        ${options.publicOnly ? '0::int' : "(SELECT count(*)::int FROM stations s WHERE s.source->>'createdBy'=u.id)"} stations_created_count
-     FROM users u LEFT JOIN LATERAL (
+     FROM users u ${listeningJoin} LEFT JOIN LATERAL (
        SELECT count(*)::int favorite_count,max(f.created_at) last_favorited_at
        FROM user_favorites f ${options.publicOnly ? 'JOIN stations s ON s.id=f.station_id' : ''}
        WHERE f.user_id=u.id ${options.publicOnly ? 'AND (s.is_list_visible IS TRUE OR COALESCE(s.visibility_expires_at<=now(),false))' : ''}
@@ -483,6 +491,7 @@ export async function pgListUsers(options: {
     total: Number(count.rows[0]?.count || 0),
     users: result.rows.map((row) => ({
       ...shape(row), location: row.source?.location,
+      ...(sortByListening ? { totalListeningMinutes: row.listening_minutes } : {}),
       favoriteStationsCount: row.favorite_count, followersCount: row.followers_count,
       lastFavoritedAt: row.last_favorited_at,
       followingCount: row.following_count, stationsCreatedCount: row.stations_created_count,
