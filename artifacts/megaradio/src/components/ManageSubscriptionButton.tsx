@@ -8,9 +8,13 @@ import { profileAccountCopy } from '@/lib/profile-account-copy';
 
 const apple = { name: 'App Store', url: 'https://apps.apple.com/account/subscriptions' };
 const google = { name: 'Google Play', url: 'https://play.google.com/store/account/subscriptions' };
-const stores: Readonly<Record<string, { name: string; url: string }>> = {
+const stores: Readonly<Record<string, { name: string; url: string; icon?: string }>> = {
   ios: apple, macos: apple, apple, android: google, google,
-  amazon: { name: 'Amazon Appstore', url: 'https://www.amazon.com/yourmembershipsandsubscriptions' },
+  amazon: {
+    name: 'Amazon Appstore',
+    url: 'https://www.amazon.com/yourmembershipsandsubscriptions',
+    icon: '/images/about-applications/amazon.svg',
+  },
 };
 
 export function ManageSubscriptionButton({ subscription }: { subscription?: User['subscription'] } = {}) {
@@ -45,7 +49,10 @@ export function ManageSubscriptionButton({ subscription }: { subscription?: User
   if (store) return <div className="space-y-2">
     <p className="text-sm text-[#a3a3a3]">{store.name}</p>
     <Button asChild variant="outline" className="min-h-11 border-white/20 bg-transparent">
-      <a href={store.url} target="_blank" rel="noopener noreferrer">{copy.manage}</a>
+      <a href={store.url} target="_blank" rel="noopener noreferrer">
+        {store.icon && <img src={store.icon} alt="" width={16} height={16} className="size-4 shrink-0 invert" />}
+        {copy.manage}
+      </a>
     </Button>
   </div>;
 
