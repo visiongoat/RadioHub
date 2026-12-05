@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { Router } from 'wouter';
 import { memoryLocation } from 'wouter/memory-location';
 
@@ -59,6 +60,22 @@ afterEach(() => {
   window.history.replaceState({}, '', '/');
 });
 afterAll(() => vi.unstubAllEnvs());
+
+it('shows the shared music tooltip on keyboard focus and preserves direct link activation', async () => {
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  const user = userEvent.setup();
+  render(<MetaActionsButtonGroup hideChromecast />);
+  const link = screen.getByRole('link', { name: 'Find on YouTube' });
+  expect(link).toHaveAttribute('href', 'https://www.youtube.com/results?search_query=Live%20fixture%20track');
+  expect(link).toHaveAttribute('target', '_blank');
+  expect(link).not.toHaveAttribute('title');
+  await user.tab();
+  expect(link).toHaveFocus();
+  expect(await screen.findByRole('tooltip')).toHaveTextContent('Find on YouTube');
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('tooltip')).not.toBeInTheDocument());
+  expect(link).toHaveFocus();
+});
 
 it.each([rootPath, nestedPath])('helpers keep trusted logo %s on the web origin, not the configured API or image proxy', path => {
   const source = s3 + path;

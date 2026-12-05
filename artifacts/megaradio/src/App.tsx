@@ -254,7 +254,7 @@ export function PublicRouter({ selectedCountry, onCountryChange }: { selectedCou
       // Check if it's a genre landing page (slug format)
       const slug = pathToUse.split('/genres/')[1];
       if (slug && !slug.includes('/')) {
-        return <LazyRoutes.GenreLanding selectedCountry={selectedCountry} onCountryChange={onCountryChange} />;
+        return <LazyRoutes.GenreLanding selectedCountry={selectedCountry} />;
       }
       return <LazyRoutes.GenreDetail selectedCountry={selectedCountry} onCountryChange={onCountryChange} />;
     }

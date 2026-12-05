@@ -148,7 +148,7 @@ describe('footer social rendering', () => {
     expect(screen.getByText('Social Media')).toBeVisible();
     expect(container.querySelector('a[target="_blank"]')).toBeNull();
     expect([...container.querySelectorAll('.footer-social img')].map(img => img.getAttribute('src'))).toEqual([
-      '/icons/footer/facebook.svg', '/icons/footer/instagram.svg', '/icons/footer/twitter.svg',
+      '/icons/footer/facebook.svg', '/icons/footer/instagram.svg', '/icons/footer/x.svg',
     ]);
     expect(screen.getByTestId('footer-language-selector')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Privacy settings' })).toBeVisible();

@@ -1,14 +1,18 @@
-import React, { useState, useRef } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { X } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { COUNTRY_TO_CODE } from '@workspace/seo-shared/seo-config';
+import { genreDisplayName } from '@workspace/seo-shared/genre-localization';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Label } from '@/components/ui/label';
-import { useToast } from '@/hooks/use-toast';
-import { apiRequest } from '@/lib/queryClient';
 import { useTranslation } from '@/hooks/useTranslation';
+import { apiFetch, apiRequest } from '@/lib/queryClient';
+import { cn } from '@/lib/utils';
+import { getLocalizedCountryDisplayName } from '@/utils/localized-country';
+import { countryFlagUrl } from '@/utils/country-flag';
+import styles from './AddYourStationModal.module.css';
+import { stationSubmissionLabel, type StationSubmissionLabel } from './station-submission-copy';
+import { StationChoiceField, StationCityField } from './station-submission-picker';
 
 interface AddYourStationModalProps {
   isOpen: boolean;
@@ -16,326 +20,315 @@ interface AddYourStationModalProps {
   returnFocusTo: HTMLElement;
 }
 
-interface StationSubmissionData {
-  name: string;
-  email: string;
-  stream_url: string;
-  website: string;
-  logo: File | null;
-  genre: string;
-  country: string;
-  state: string;
+const genres = ['Pop', 'Rock', 'Jazz', 'Classical', 'Electronic', 'Country', 'Hip Hop', 'R&B', 'Folk', 'Blues', 'Reggae', 'Dance', 'Ambient'];
+const countries = new Map(Object.entries(COUNTRY_TO_CODE).reverse().map(([name, code]) => [code, name]));
+const emptyForm = { name: '', email: '', stream_url: '', genre: '', website: '', country: '', state: '' };
+type Field = keyof typeof emptyForm;
+type Errors = Partial<Record<Field | 'logo', string>>;
+type Status = 'required' | 'invalid' | 'failed' | 'success' | null;
+const logoTypes = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+const fieldOrder = ['name', 'email', 'stream_url', 'genre', 'website', 'country', 'state'] as const;
+
+function isWebUrl(value: string) {
+  if (!/^https?:\/\//i.test(value)) return false;
+  try {
+    const url = new URL(value);
+    return (url.protocol === 'https:' || url.protocol === 'http:') && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
+
+async function isValidLogo(file: File) {
+  if (!logoTypes.includes(file.type) || !file.size || file.size > 500_000) return false;
+  const url = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    return image.naturalWidth <= 300 && image.naturalHeight <= 300;
+  } catch {
+    return false;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
 
 export default function AddYourStationModal({ isOpen, onClose, returnFocusTo }: AddYourStationModalProps) {
-  const { toast } = useToast();
-  const { t } = useTranslation();
-  const formRef = useRef<HTMLFormElement>(null);
-  const [formKey, setFormKey] = useState(1);
-  
-  const [submissionFormData, setSubmissionFormData] = useState<StationSubmissionData>({
-    name: '',
-    email: '',
-    stream_url: '',
-    website: '',
-    logo: null,
-    genre: '',
-    country: '',
-    state: '',
+  const { language, localeTranslations } = useTranslation();
+  const label = (key: StationSubmissionLabel) => stationSubmissionLabel(key, language, localeTranslations);
+  const id = useId();
+  const [dialog, setDialog] = useState<HTMLDivElement | null>(null);
+  const formElement = useRef<HTMLFormElement>(null);
+  const uploadInput = useRef<HTMLInputElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const submissionPending = useRef(false);
+  const logoVersion = useRef(0);
+  const pendingErrorFocus = useRef<Field | 'logo' | undefined>(undefined);
+
+  const [values, setValues] = useState(emptyForm);
+  const [logo, setLogo] = useState<File | null>(null);
+  const [checkingLogo, setCheckingLogo] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const [errors, setErrors] = useState<Errors>({});
+  const [status, setStatus] = useState<Status>(null);
+  const [sending, setSending] = useState(false);
+
+  const countryOptions = useMemo(() => Array.from(countries, ([code, name]) => ({
+    code, name, title: getLocalizedCountryDisplayName(name, language || 'en'), flag: countryFlagUrl(code),
+  }))
+    .sort((a, b) => a.title.localeCompare(b.title, language || 'en')), [language]);
+  const { data: countryCities, isPlaceholderData } = useQuery<Array<{ name: string }>>({
+    queryKey: ['/api/cities/precomputed', values.country],
+    enabled: isOpen && !!values.country && values.country !== 'Other',
+    queryFn: async ({ signal }) => {
+      const response = await apiRequest('GET', `/api/cities/precomputed?country=${encodeURIComponent(values.country)}`, { signal });
+      return (await response.json()).data?.cities ?? [];
+    },
+    staleTime: 24 * 60 * 60 * 1000,
+    retry: false,
   });
 
-  const [errors, setErrors] = useState<Record<string, string>>({});
-  const [success, setSuccess] = useState(false);
-  const [failed, setFailed] = useState<boolean | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
+  const cities = useMemo(() => {
+    if (!values.country || values.country === 'Other' || !Array.isArray(countryCities) || isPlaceholderData) return [];
+    const names = countryCities.map(city => typeof city?.name === 'string' ? city.name.trim() : '');
+    return [...new Set(names.filter(Boolean))];
+  }, [countryCities, isPlaceholderData, values.country]);
 
-  const genres = [
-    'Pop', 'Rock', 'Jazz', 'Classical', 'Electronic', 'Country', 
-    'Hip Hop', 'R&B', 'Folk', 'Blues', 'Reggae', 'Dance', 'Ambient'
-  ];
+  useLayoutEffect(() => {
+    if (status === 'success' && !sending) closeButton.current?.focus();
+  }, [status, sending]);
 
-  const countries = [
-    'United States', 'United Kingdom', 'Germany', 'France', 'Canada', 
-    'Australia', 'Japan', 'Italy', 'Spain', 'Netherlands', 'Other'
-  ];
+  useLayoutEffect(() => {
+    const viewport = window.visualViewport;
+    if (!isOpen || !dialog || !viewport) return;
+    const update = () => {
+      dialog.style.setProperty('--station-viewport-height', `${viewport.height}px`);
+      dialog.style.setProperty('--station-viewport-top', `${viewport.offsetTop}px`);
+    };
+    update();
+    viewport.addEventListener('resize', update);
+    viewport.addEventListener('scroll', update);
+    return () => {
+      viewport.removeEventListener('resize', update);
+      viewport.removeEventListener('scroll', update);
+    };
+  }, [dialog, isOpen]);
 
-  const handleInputChange = (field: keyof StationSubmissionData, value: string) => {
-    setSubmissionFormData(prev => ({
-      ...prev,
-      [field]: value
+  useLayoutEffect(() => {
+    const field = pendingErrorFocus.current;
+    if (!field || sending) return;
+    pendingErrorFocus.current = undefined;
+    formElement.current?.querySelector<HTMLElement>(`[data-station-field="${field}"]`)?.focus();
+  }, [errors, sending]);
+
+  function updateField(field: Field, value: string) {
+    setValues(previous => ({
+      ...previous,
+      [field]: value,
+      ...(field === 'country' && previous.country && previous.country !== value ? { state: '' } : {}),
     }));
-  };
+    setErrors(previous => ({ ...previous, [field]: undefined, ...(field === 'country' ? { state: undefined } : {}) }));
+    setStatus(null);
+  }
 
-  const handleFileUpload = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const files = event.target.files;
-    setSubmissionFormData(prev => ({
-      ...prev,
-      logo: files && files.length > 0 ? files[0] : null
-    }));
-  };
-
-  const closeModal = () => {
-    setFormKey(prev => prev + 1);
-    setSubmissionFormData({
-      name: '',
-      email: '',
-      stream_url: '',
-      website: '',
-      logo: null,
-      genre: '',
-      country: '',
-      state: '',
-    });
+  function close() {
+    if (submissionPending.current) return;
+    logoVersion.current++;
+    setValues(emptyForm);
+    setLogo(null);
+    setCheckingLogo(false);
+    setDragging(false);
     setErrors({});
-    setSuccess(false);
-    setFailed(null);
+    setStatus(null);
     onClose();
-  };
+  }
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsLoading(true);
+  async function chooseLogo(file?: File) {
+    if (!file || submissionPending.current || status === 'success') return;
+    const version = ++logoVersion.current;
+    setCheckingLogo(true);
+    setStatus(null);
+    const valid = await isValidLogo(file);
+    if (version !== logoVersion.current) return;
+    setCheckingLogo(false);
+    setLogo(valid ? file : null);
+    setErrors(previous => ({ ...previous, logo: valid ? undefined : label('logoInvalid') }));
+  }
 
-    try {
-      const formData = new FormData();
-      formData.append('name', submissionFormData.name);
-      formData.append('email', submissionFormData.email);
-      formData.append('stream_url', submissionFormData.stream_url);
-      formData.append('website', submissionFormData.website);
-      formData.append('genre', submissionFormData.genre);
-      formData.append('country', submissionFormData.country);
-      formData.append('state', submissionFormData.state);
-      
-      if (submissionFormData.logo) {
-        formData.append('logo', submissionFormData.logo);
-      }
+  function removeLogo() {
+    logoVersion.current++;
+    setCheckingLogo(false);
+    setLogo(null);
+    setErrors(previous => ({ ...previous, logo: undefined }));
+    setStatus(null);
+  }
 
-      const response = await fetch('/api/station-submissions', {
-        method: 'POST',
-        body: formData,
-      });
+  function showErrors(nextErrors: Errors, nextStatus: Status) {
+    pendingErrorFocus.current = ([...fieldOrder, 'logo'] as const).find(field => nextErrors[field]);
+    setErrors(nextErrors);
+    setStatus(nextStatus);
+  }
 
-      if (!response.ok) {
-        const errorData = await response.json();
-        throw { errors: errorData.errors, status: response.status };
-      }
-
-      setErrors({});
-      setSuccess(true);
-      setFailed(false);
-      setFormKey(prev => prev + 1);
-      
-      toast({
-        title: t('modal_success', 'Success'),
-        description: t('station_submission_success', 'Your station submission has been sent successfully!'),
-      });
-      
-      closeModal();
-    } catch (error: any) {
-      // Station submission error
-      setErrors(error.errors || {});
-      setFailed(true);
-      
-      toast({
-        title: t('modal_error'),
-        description: t('modal_error_try_again'),
-        variant: "destructive",
-      });
-    } finally {
-      setIsLoading(false);
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (submissionPending.current || checkingLogo || status === 'success') return;
+    const data = Object.fromEntries(fieldOrder.map(field => [field, values[field].trim()])) as typeof emptyForm;
+    const nextErrors: Errors = {};
+    for (const field of ['name', 'email', 'stream_url'] as const) {
+      if (!data[field]) nextErrors[field] = label('needed');
     }
-  };
+    const missing = Object.keys(nextErrors).length > 0;
+    if (data.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email)) nextErrors.email = label('emailInvalid');
+    for (const field of ['stream_url', 'website'] as const) {
+      if (data[field] && !isWebUrl(data[field])) nextErrors[field] = label('urlInvalid');
+    }
+    if (errors.logo) nextErrors.logo = errors.logo;
+    if (Object.keys(nextErrors).length) {
+      showErrors(nextErrors, missing ? 'required' : 'invalid');
+      return;
+    }
 
-  if (!isOpen) return null;
+    submissionPending.current = true;
+    setSending(true);
+    setStatus(null);
+    const request = new AbortController();
+    const timeout = window.setTimeout(() => request.abort(), 30_000);
+    try {
+      const body = new FormData();
+      for (const field of fieldOrder) body.append(field, data[field]);
+      if (logo) body.append('logo', logo);
+      const response = await apiFetch('/api/station-submissions', { method: 'POST', body, signal: request.signal });
+      const result = await response.json();
+      if (response.ok && result.success === true) {
+        setStatus('success');
+      } else if (result.errors && typeof result.errors === 'object') {
+        const serverErrors: Errors = {};
+        for (const field of fieldOrder) {
+          if (result.errors[field]) serverErrors[field] = label('invalid');
+        }
+        if (result.errors.logo) serverErrors.logo = label('logoInvalid');
+        showErrors(serverErrors, Object.keys(serverErrors).length ? 'invalid' : 'failed');
+      } else {
+        setStatus('failed');
+      }
+    } catch {
+      setStatus('failed');
+    } finally {
+      window.clearTimeout(timeout);
+      submissionPending.current = false;
+      setSending(false);
+    }
+  }
 
+  function errorMessage(field: Field | 'logo') {
+    return errors[field] && <p className={styles.error} id={`${id}-${field}`}>{errors[field]}</p>;
+  }
+
+  function fieldProps(field: Field | 'logo') {
+    return {
+      'aria-label': label(field),
+      'aria-invalid': !!errors[field],
+      'aria-describedby': errors[field] ? `${id}-${field}` : undefined,
+      'data-station-field': field,
+    };
+  }
+
+  function input(field: 'name' | 'email' | 'stream_url' | 'website', type: 'text' | 'email' | 'url', maxLength: number) {
+    return (
+      <div>
+        <Input {...fieldProps(field)} className={styles.control} name={field} type={type}
+          placeholder={label(field)} maxLength={maxLength} value={values[field]} required={field !== 'website'}
+          autoComplete={field === 'email' ? 'email' : 'off'}
+          onChange={event => updateField(field, event.target.value)} />
+        {errorMessage(field)}
+      </div>
+    );
+  }
+
+  const complete = status === 'success';
+  const controlsDisabled = sending || complete;
+  const other = { name: 'Other', title: label('other') };
   return (
-    <Dialog.Root open={isOpen} onOpenChange={open => { if (!open) closeModal(); }}>
+    <Dialog.Root open={isOpen} onOpenChange={open => { if (!open) close(); }}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[9998] bg-black/40 backdrop-blur" />
-        <Dialog.Content aria-describedby={undefined}
+        <Dialog.Overlay className={styles.overlay} />
+        <Dialog.Content className={styles.dialog} ref={setDialog} tabIndex={-1}
+          onOpenAutoFocus={event => {
+            event.preventDefault();
+            formElement.current?.closest<HTMLElement>('[role="dialog"]')?.focus({ preventScroll: true });
+          }}
           onCloseAutoFocus={event => {
             event.preventDefault();
             if (returnFocusTo.isConnected) returnFocusTo.focus({ preventScroll: true });
-          }}
-          className="fixed left-1/2 top-1/2 z-[9999] max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 overflow-y-auto overscroll-contain rounded-md border border-neutral-700 bg-[#0E0E0E] p-6 text-left shadow-xl scrollbar-thin scrollbar-thumb-white/50">
-            
-            {/* Header */}
-            <div className="flex items-center justify-between pb-5">
-              <Dialog.Title className="flex-1 text-center text-2xl font-medium leading-6 text-[#FF4199]">
-                {t('modal_add_station_title', 'Add Your Radio Station')}
-              </Dialog.Title>
-              <Dialog.Close
-                aria-label={t('general_close', 'Close')}
-                className="text-white/60 hover:text-white transition-colors"
-              >
-                <X size={24} aria-hidden="true" />
-              </Dialog.Close>
-            </div>
-
-            <p className="text-center text-white">
-              {t('modal_add_station_description')}
-            </p>
-
-            {/* Form */}
-            <div className="m-auto w-full pb-5 pt-8 md:w-3/5">
-              <form onSubmit={handleSubmit} className="space-y-3" ref={formRef} key={formKey}>
-                
-                {/* Station Name */}
+          }}>
+          <div className={styles.dialogScroller}>
+            <Dialog.Title className={styles.title}>{label('title')}</Dialog.Title>
+            <Dialog.Description className={styles.description}>{label('description')}</Dialog.Description>
+            <form className={styles.form} ref={formElement} onSubmit={submit} noValidate aria-busy={sending}>
+              <fieldset disabled={controlsDisabled} className={styles.fields}>
+                {input('name', 'text', 160)}
+                {input('email', 'email', 254)}
+                {input('stream_url', 'url', 2048)}
                 <div>
-                  <Input
-                    type="text"
-                    placeholder={t('modal_station_name_placeholder')}
-                    value={submissionFormData.name}
-                    onChange={(e) => handleInputChange('name', e.target.value)}
-                    className="w-full bg-neutral-800 border-neutral-600 text-white placeholder:text-neutral-400"
-                    required
-                  />
-                  {errors.name && (
-                    <p className="text-red-400 text-sm mt-1">{errors.name}</p>
-                  )}
+                  <StationChoiceField field={fieldProps('genre')} value={values.genre} onChange={value => updateField('genre', value)}
+                    disabled={controlsDisabled} container={dialog} searchLabel={label('searchGenre')} emptyLabel={label('noOptions')}
+                    clearLabel={label('clearOption')}
+                    choices={[...genres.map(name => ({ name, title: genreDisplayName({ name }, language) })), other]} />
+                  {errorMessage('genre')}
                 </div>
-
-                {/* Email */}
+                {input('website', 'url', 2048)}
                 <div>
-                  <Input
-                    type="email"
-                    placeholder={t('modal_email_placeholder')}
-                    value={submissionFormData.email}
-                    onChange={(e) => handleInputChange('email', e.target.value)}
-                    className="w-full bg-neutral-800 border-neutral-600 text-white placeholder:text-neutral-400"
-                    required
-                  />
-                  {errors.email && (
-                    <p className="text-red-400 text-sm mt-1">{errors.email}</p>
-                  )}
+                  <StationChoiceField field={fieldProps('country')} value={values.country} onChange={value => updateField('country', value)}
+                    disabled={controlsDisabled} container={dialog} searchLabel={label('searchCountry')} emptyLabel={label('noOptions')}
+                    clearLabel={label('clearOption')} choices={[...countryOptions, other]} />
+                  {errorMessage('country')}
                 </div>
-
-                {/* Stream URL */}
                 <div>
-                  <Input
-                    type="url"
-                    placeholder={t('modal_stream_url_placeholder')}
-                    value={submissionFormData.stream_url}
-                    onChange={(e) => handleInputChange('stream_url', e.target.value)}
-                    className="w-full bg-neutral-800 border-neutral-600 text-white placeholder:text-neutral-400"
-                    required
-                  />
-                  {errors.stream_url && (
-                    <p className="text-red-400 text-sm mt-1">{errors.stream_url}</p>
-                  )}
+                  <StationCityField key={values.country} field={fieldProps('state')} value={values.state} onChange={value => updateField('state', value)}
+                    disabled={controlsDisabled} container={dialog} placeholder={label('manualCity')} cities={cities} suggestionLabel={label('citySuggestions')} />
+                  {errorMessage('state')}
                 </div>
-
-                {/* Genre */}
                 <div>
-                  <Select value={submissionFormData.genre} onValueChange={(value) => handleInputChange('genre', value)}>
-                    <SelectTrigger className="w-full bg-neutral-800 border-neutral-600 text-white data-[placeholder]:text-neutral-400">
-                      <SelectValue placeholder={t('modal_select_genre')} />
-                    </SelectTrigger>
-                    <SelectContent className="bg-neutral-800 border-neutral-600 text-white">
-                      {genres.map((genre) => (
-                        <SelectItem key={genre} value={genre} className="text-white hover:bg-neutral-700 focus:bg-neutral-700 focus:text-white">
-                          {genre}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  {errors.genre && (
-                    <p className="text-red-400 text-sm mt-1">{errors.genre}</p>
+                  <input ref={uploadInput} hidden type="file" accept={logoTypes.join(',')} onChange={event => {
+                    void chooseLogo(event.target.files?.[0]);
+                    event.target.value = '';
+                  }} />
+                  <button {...fieldProps('logo')} type="button" className={cn(styles.dropzone, dragging && styles.dragging)}
+                    aria-describedby={errors.logo ? `${id}-logo-limit ${id}-logo` : `${id}-logo-limit`}
+                    onClick={() => uploadInput.current?.click()}
+                    onDragOver={event => { event.preventDefault(); setDragging(true); }}
+                    onDragLeave={event => {
+                      if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false);
+                    }}
+                    onDrop={event => {
+                      event.preventDefault();
+                      setDragging(false);
+                      void chooseLogo(event.dataTransfer.files[0]);
+                    }}>
+                    <span className={styles.logoTitle}>{label('logo')}</span>
+                    <span className={styles.logoInstruction}>{logo?.name ?? label('upload')}</span>
+                    <span id={`${id}-logo-limit`} className={styles.logoLimit}>{label('logoLimit')}</span>
+                  </button>
+                  {(logo || errors.logo || checkingLogo) && !complete && (
+                    <button type="button" className={styles.removeLogo} onClick={removeLogo}>
+                      {label('remove_logo')}
+                    </button>
                   )}
+                  {errorMessage('logo')}
                 </div>
-
-                {/* Website */}
-                <div>
-                  <Input
-                    type="url"
-                    placeholder={t('modal_website_placeholder')}
-                    value={submissionFormData.website}
-                    onChange={(e) => handleInputChange('website', e.target.value)}
-                    className="w-full bg-neutral-800 border-neutral-600 text-white placeholder:text-neutral-400"
-                  />
-                  {errors.website && (
-                    <p className="text-red-400 text-sm mt-1">{errors.website}</p>
-                  )}
-                </div>
-
-                {/* Country */}
-                <div>
-                  <Select value={submissionFormData.country} onValueChange={(value) => handleInputChange('country', value)}>
-                    <SelectTrigger className="w-full bg-neutral-800 border-neutral-600 text-white data-[placeholder]:text-neutral-400">
-                      <SelectValue placeholder={t('modal_select_country')} />
-                    </SelectTrigger>
-                    <SelectContent className="bg-neutral-800 border-neutral-600 text-white">
-                      {countries.map((country) => (
-                        <SelectItem key={country} value={country} className="text-white hover:bg-neutral-700 focus:bg-neutral-700 focus:text-white">
-                          {country}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  {errors.country && (
-                    <p className="text-red-400 text-sm mt-1">{errors.country}</p>
-                  )}
-                </div>
-
-                {/* State */}
-                <div>
-                  <Input
-                    type="text"
-                    placeholder={t('modal_state_placeholder')}
-                    value={submissionFormData.state}
-                    onChange={(e) => handleInputChange('state', e.target.value)}
-                    className="w-full bg-neutral-800 border-neutral-600 text-white placeholder:text-neutral-400"
-                  />
-                  {errors.state && (
-                    <p className="text-red-400 text-sm mt-1">{errors.state}</p>
-                  )}
-                </div>
-
-                {/* Logo Upload */}
-                <div>
-                  <Label htmlFor="logo-upload" className="text-white text-sm">
-                    {t('modal_station_logo')}
-                  </Label>
-                  <Input
-                    id="logo-upload"
-                    type="file"
-                    accept="image/*"
-                    onChange={handleFileUpload}
-                    className="w-full bg-neutral-800 border-neutral-600 text-white file:bg-neutral-700 file:text-white file:border-0 file:rounded file:px-3 file:py-1 file:mr-3"
-                  />
-                  {errors.logo && (
-                    <p className="text-red-400 text-sm mt-1">{errors.logo}</p>
-                  )}
-                </div>
-
-                {/* Buttons */}
-                <div className="flex gap-2 pt-4 justify-center">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={closeModal}
-                    className="w-full border-neutral-500 text-white hover:bg-neutral-700"
-                  >
-                    {t('modal_cancel_button')}
-                  </Button>
-                  <Button
-                    type="submit"
-                    disabled={isLoading}
-                    className="w-full bg-[#FF4199] hover:bg-[#FF4199]/90 text-white font-semibold"
-                  >
-                    {isLoading ? t('modal_sending') : t('modal_submit_button')}
-                  </Button>
-                </div>
-
-                {/* Error Message */}
-                {failed && (
-                  <p className="text-center font-semibold text-red-600 pt-2">
-                    {t('modal_error_try_again')}
-                  </p>
-                )}
-
-              </form>
-            </div>
+              </fieldset>
+              <div className={styles.actions}>
+                <Button variant="outline" type="button" ref={closeButton} className={styles.cancel} onClick={close} disabled={sending}>
+                  {label(complete ? 'close' : 'cancel')}
+                </Button>
+                <Button type="submit" className={styles.send} disabled={sending || checkingLogo || complete}>
+                  {label(sending ? 'sending' : 'send')}
+                </Button>
+              </div>
+            </form>
+            {status && <p role={complete ? 'status' : 'alert'} className={cn(styles.status, complete && styles.success)}>{label(status)}</p>}
+          </div>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

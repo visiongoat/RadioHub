@@ -50,37 +50,11 @@ const SIZES = {
 
 const FALLBACK_IMAGE = '/images/no-image.webp';
 
-// NoImage Fallback Component - #3E3E3E background with inline music-note icon
 function NoImageFallback({ className, label }: { className?: string; label?: string }) {
   return (
-    <div
-      className={cn("flex items-center justify-center", className)}
-      style={{
-        backgroundColor: '#3E3E3E',
-        borderRadius: '9.95px',
-      }}
-      aria-label={label}
-      role={label ? 'img' : undefined}
-      aria-hidden={label ? undefined : true}
-    >
-      <svg
-        viewBox="0 0 24 24"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-        className="w-[44%] h-[43%]"
-        aria-hidden="true"
-      >
-        <path
-          d="M9 18V5l12-2v13"
-          stroke="#FFFFFF"
-          strokeWidth="1.8"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-        <circle cx="6" cy="18" r="3" fill="#FFFFFF" />
-        <circle cx="18" cy="16" r="3" fill="#FFFFFF" />
-      </svg>
-    </div>
+    <div className={cn('overflow-hidden rounded-[9.95px] bg-[#3e3e3e] bg-cover bg-center', className)}
+      style={{ backgroundImage: 'url(/icons/station-placeholder.svg)' }}
+      aria-label={label} role={label ? 'img' : undefined} aria-hidden={label ? undefined : true} />
   );
 }
 
@@ -145,7 +119,8 @@ function getLogoSources(station: Station, preferredSize: 48 | 96 | 256 = 96): st
     sources.push(favicon);
   }
 
-  return [...new Set([...sources, FALLBACK_IMAGE])];
+  // Both local WebP paths were recorded as fallbacks by older clients.
+  return [...new Set(sources.filter(url => url !== '/no-image.webp' && url !== FALLBACK_IMAGE)), FALLBACK_IMAGE];
 }
 
 // getSrcSet moved inline to StationLogo component to handle error levels

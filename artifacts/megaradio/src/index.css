@@ -594,12 +594,6 @@ img[loading="lazy"] {
     display: none;
   }
 
-  /* EXACT navigation item styling from original Vue.js project */
-  .nav-item {
-    @apply relative cursor-pointer whitespace-nowrap py-2 text-base font-medium;
-    @apply after:absolute after:bottom-0 after:left-0 after:h-[5px] after:w-[0px] after:bg-[#FF4199] after:transition-all hover:after:w-[25px];
-  }
-
   /* Station details page authentic styling */
   .station-details-bg {
     background: linear-gradient(180deg, #0E0E0E 0%, #101010 50%, #151515 100%);
@@ -1011,8 +1005,9 @@ img[loading="lazy"] {
 /* MegaRadio Navigation Styles */
 .nav-item {
   @apply relative cursor-pointer whitespace-nowrap py-2 text-base font-medium;
-  @apply after:absolute after:bottom-0 after:left-0 after:h-[5px] after:w-[0px] after:bg-[#FF4199] after:transition-all hover:after:w-[25px];
+  @apply after:absolute after:bottom-0 after:start-0 after:h-[5px] after:w-0 after:bg-[#FF4199] after:transition-[width] motion-reduce:after:transition-none;
 }
+.nav-item:is(:hover, :focus-visible, [aria-current='page'], [aria-expanded='true'])::after { width: 25px; }
 
 /* Scrollbar Styles */
 .scrollbar-thin {

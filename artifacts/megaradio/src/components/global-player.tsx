@@ -86,7 +86,7 @@ export default function GlobalPlayer() {
               </Link>
               <div className="mini-player-track-row">
                 <PlaybackSubtitle className="mini-player-track" stationId={currentStation._id} stationName={currentStation.name} metadata={stationMeta} playing={isPlaying} buffering={playbackLoading} error={hasError}/>
-                {!collapsed && <MetaActionsButtonGroup className="mini-player-meta" iconSize={26} hideChromecast appearance="mini-player" />}
+                {!collapsed && <MetaActionsButtonGroup className="mini-player-meta" iconSize={26} hideChromecast />}
               </div>
             </div>
           </div>

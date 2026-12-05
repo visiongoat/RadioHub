@@ -74,6 +74,7 @@ interface StationCardProps {
   showVotes?: boolean; // Control whether to show votes
   headingLevel?: 2 | 3 | 4;
   variant?: 'genre';
+  countryScoped?: boolean;
   showEngagement?: boolean;
   engagement?: StationEngagement;
 }
@@ -88,6 +89,7 @@ const StationCard = memo(function StationCard({
   showVotes = false,
   headingLevel = 4,
   variant,
+  countryScoped = false,
 }: StationCardProps) {
   const Heading = `h${headingLevel}` as const;
   const inGenre = variant === 'genre';
@@ -226,6 +228,13 @@ const StationCard = memo(function StationCard({
           {station.name}
         </Heading>
         {(() => {
+          if (inGenre) {
+            const city = [station.city, station.state].find(value => typeof value === 'string' && value.trim())?.trim();
+            const country = station.country && getLocalizedCountryDisplayName(station.country, language);
+            const location = countryScoped ? city : [city, country].filter(Boolean).join(' · ');
+            return location ? <p className="truncate text-sm leading-4 text-white/75 md:text-[15px] md:leading-[17px]"
+              title={location}>{location}</p> : null;
+          }
           const originalCountry = station.country || 'Unknown';
           const displayCountry = getDisplayCountryName(getLocalizedCountryDisplayName(originalCountry, language));
           // Prefer state field (which contains city data in radio-browser API)

@@ -45,10 +45,11 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
 describe('Mobile navigation drawer', () => {
-  it('uses an opaque bounded panel and avoids the global selectors that distorted the old menu', async () => {
+  it('anchors the compact panel below the trigger and keeps the existing destinations', async () => {
     const { dialog } = await openNavigation();
-    expect(dialog).toHaveClass('max-w-[250px]', 'start-0');
-    expect(within(dialog).getByTestId('mobile-navigation-panel')).toHaveClass('bg-[#151515]');
+    expect(dialog).toHaveClass('mobile-navigation-dialog');
+    expect(dialog.style.getPropertyValue('--mobile-navigation-start')).toBe('16px');
+    expect(within(dialog).getByTestId('mobile-navigation-panel')).toHaveClass('mobile-navigation-panel', 'overflow-y-auto');
     expect(dialog.querySelector('img[src*="megaradio-brand"]')).toBeNull();
     expect(dialog.className).not.toContain('backdrop-blur');
     expect(dialog.querySelector('.nav-item, .auth-section')).toBeNull();
@@ -61,7 +62,6 @@ describe('Mobile navigation drawer', () => {
     expect(within(dialog).getByRole('link', { name: 'Anmelden' })).toHaveAttribute('href', '/de/login?returnTo=%2Fde%2Fgenres%2Frock');
     const signup = within(dialog).getByRole('link', { name: 'Registrieren' });
     expect(signup).toHaveAttribute('href', '/de/signup');
-    expect(signup).toHaveClass('w-full');
     expect(within(dialog).queryByRole('link', { name: 'Deine Favoriten' })).not.toBeInTheDocument();
   });
 
