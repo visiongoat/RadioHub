@@ -10,6 +10,7 @@ import 'swiper/css/navigation';
 import './profile-discover.css';
 import StationsGrid from "@/components/ui/stations-grid";
 import { useAuth } from "@/hooks/useAuth";
+import { useRecentlyPlayed } from "@/hooks/useRecentlyPlayed";
 import { useTranslation } from "@/hooks/useTranslation";
 import { useGlobalPlayer } from "@/hooks/useGlobalPlayer";
 import { useSeoRouting } from "@/hooks/useSeoRouting";
@@ -208,27 +209,11 @@ export default function ProfileDiscover() {
   const genres = (Array.isArray(genresData) ? genresData : (genresData as any)?.genres || []).slice(0, 8);
   const genresLoading = !genres || genres.length === 0;
 
-  // Fetch user's listening history. Uses an explicit queryFn so a 404 (which
-  // legitimately means "no history yet") returns [] instead of throwing —
-  // the previous default queryFn rethrew, putting TanStack Query in a retry
-  // loop that flooded the console with hundreds of GET 404 lines on every
-  // freshly-logged-in profile load (2026-05-13 Chrome console report).
-  const { data: lastPlayedStations = [], isLoading: lastPlayedLoading } = useQuery<any[]>({
-    queryKey: ["/api/user/last-played"],
-    enabled: !!user?._id,
-    ...stationQueryFreshness,
-    retry: false,
-    queryFn: async () => {
-      try {
-        const res = await fetch("/api/user/last-played", { credentials: "include" });
-        if (res.status === 404 || res.status === 401) return [];
-        if (!res.ok) return [];
-        const json = await res.json();
-        return Array.isArray(json) ? json : (json?.stations || []);
-      } catch {
-        return [];
-      }
-    },
+  const { recentlyPlayed } = useRecentlyPlayed();
+  const lastPlayedStations = recentlyPlayed.flatMap(station => {
+    const url = station.urlResolved || station.url;
+    return typeof station.name === 'string' && typeof url === 'string' && url
+      ? [{ ...station, name: station.name, url }] : [];
   });
 
   // SHARED global query — feeds "Similar stations you like", "Discover Random
@@ -439,7 +424,6 @@ export default function ProfileDiscover() {
           <StationsGrid 
             stations={lastPlayedStations} 
             playlistName="lastPlayedStations"
-            loading={lastPlayedLoading}
           />
         </section>
       )}
