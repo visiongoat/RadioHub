@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { Link } from 'wouter';
 import { useSeoRouting } from '@/hooks/useSeoRouting';
+import { useIsMobile } from '@/hooks/use-mobile';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -44,6 +45,7 @@ function SettingsContent() {
 }
 
 function ProfileSettingsForm({ user }: { user: SettingsUser | null }) {
+  const isMobile = useIsMobile();
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const { language = 'en', localeTranslations } = useTranslation();
@@ -198,12 +200,22 @@ function ProfileSettingsForm({ user }: { user: SettingsUser | null }) {
   const favoriteCount = savedFavoriteCount ?? user?.favoriteStationsCount;
   const direction = language === 'ar' || language === 'he' ? 'rtl' : 'ltr';
 
-  return <div className="w-full min-w-0 px-2 pb-10 font-['Ubuntu',sans-serif] text-white sm:px-0" dir={language === 'ar' || language === 'he' ? 'rtl' : undefined}>
-    <h1 className="text-2xl font-bold leading-8">{copy.profile}</h1>
-    <RouteBreadcrumbs placement="content" />
-    <section aria-label={copy.profile} className="mb-5 rounded-[10px] bg-[#151515] px-5 py-5 sm:px-[30px]">
-      <div className="flex min-w-0 flex-col gap-5 xl:flex-row xl:items-center xl:justify-between">
-        <div className="flex min-w-0 flex-col items-center gap-4 text-center sm:flex-row sm:gap-8 sm:text-start">
+  const listeningStats = (
+    <section aria-label={copy.listening} className="flex min-w-0 items-center gap-10 rounded-[10px] bg-[#151515] px-4 py-3 sm:px-[30px] sm:py-6 md:mb-5 xl:mb-6">
+      <img src="/icons/profile/listening-activity.svg" width={103} height={62} alt="" className="hidden h-[62px] w-[103px] shrink-0 sm:block" />
+      <dl className="grid min-w-0 flex-1 grid-cols-2 gap-x-5 gap-y-4 sm:gap-x-10">
+        <div className="min-w-0"><dt className="text-sm text-[#969696]">{copy.listening}</dt><dd className="mt-1 text-lg font-bold tabular-nums sm:text-xl">{listeningDuration}</dd></div>
+        <div className="min-w-0"><dt className="text-sm text-[#969696]">{copy.savedStations}</dt><dd className="mt-1 text-lg font-bold tabular-nums sm:text-xl">{typeof favoriteCount === 'number' && Number.isFinite(favoriteCount) ? numberFormat.format(Math.max(0, Math.floor(favoriteCount))) : '—'}</dd></div>
+      </dl>
+    </section>
+  );
+
+  return <div className="w-full min-w-0 pb-10 font-['Ubuntu',sans-serif] text-white" dir={language === 'ar' || language === 'he' ? 'rtl' : undefined}>
+    <h1 className="mb-4 text-sm font-bold leading-5 md:mb-0 md:text-2xl md:leading-7">{copy.profile}</h1>
+    <RouteBreadcrumbs placement="content" compact />
+    <section aria-label={copy.profile} className="mb-5 rounded-[10px] bg-[#151515] px-4 py-[10px] sm:px-[30px] sm:py-5">
+      <div className="flex min-w-0 flex-col gap-2 sm:gap-5 xl:flex-row xl:items-center xl:justify-between">
+        <div className="flex min-w-0 flex-col items-center gap-3 text-center sm:flex-row sm:gap-8 sm:text-start">
           <div className="relative h-20 w-20 shrink-0 sm:h-24 sm:w-24">
             {avatar?.startsWith('blob:') ? <img width={96} height={96} src={avatar} alt={avatarName} className="h-full w-full rounded-full object-cover" /> : <PublicProfileAvatar profile={{ avatar }} name={avatarName} size={96} className="h-full w-full" />}
             <button type="button" onClick={selectProfileImage} disabled={updateAvatarMutation.isPending} aria-label={copy.changeAvatar} aria-describedby="profile-avatar-requirements" title={copy.changeAvatar} className="absolute -bottom-2 -end-2 flex h-11 w-11 items-center justify-center rounded-full text-[#151515] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4199] disabled:opacity-60">
@@ -213,26 +225,20 @@ function ProfileSettingsForm({ user }: { user: SettingsUser | null }) {
             </button>
           </div>
           <div className="min-w-0">
-            <h2 className="break-words text-xl font-bold leading-tight [overflow-wrap:anywhere] sm:text-2xl">{avatarName}</h2>
+            <h2 className="break-words text-base font-bold leading-tight [overflow-wrap:anywhere] sm:text-2xl">{avatarName}</h2>
             <p className="mt-1 break-all text-sm text-[#a3a3a3]" dir="auto">{user?.email}</p>
             <p id="profile-avatar-requirements" className="sr-only">{avatarRequirements}</p>
           </div>
         </div>
-        <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-3 sm:justify-start sm:border-t sm:border-white/[0.06] sm:pt-5 xl:flex-nowrap xl:border-0 xl:pt-0">
-          {stats.map(({ label, value, path }, index) => <Link key={path} href={getLocalizedUrl(path)} className={`group flex min-h-11 min-w-0 items-baseline gap-2 rounded-sm py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#FF4199] ${index ? 'border-s border-white/10 ps-5' : ''}`}>
-            <span className="text-xl font-bold tabular-nums xl:text-2xl">{numberFormat.format(typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0)}</span>
+        <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 sm:justify-start sm:gap-x-5 sm:border-t sm:border-white/[0.06] sm:pt-5 xl:flex-nowrap xl:border-0 xl:pt-0">
+          {stats.map(({ label, value, path }, index) => <Link key={path} href={getLocalizedUrl(path)} className={`group flex min-h-11 min-w-0 items-center gap-2 rounded-sm py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#FF4199] ${index ? 'border-s border-white/10 ps-4 sm:ps-5' : ''}`}>
+            <span className="text-base font-bold tabular-nums sm:text-xl xl:text-2xl">{numberFormat.format(typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.floor(value)) : 0)}</span>
             <span className="text-sm text-[#777] transition-colors group-hover:text-[#FF4199] sm:text-base xl:text-xl">{label}</span>
           </Link>)}
         </div>
       </div>
     </section>
-    <section aria-label={copy.listening} className="mb-5 flex min-w-0 items-center gap-10 rounded-[10px] bg-[#151515] p-5 sm:px-[30px] sm:py-6 xl:mb-6">
-      <img src="/icons/profile/listening-activity.svg" width={103} height={62} alt="" className="hidden h-[62px] w-[103px] shrink-0 sm:block" />
-      <dl className="grid min-w-0 flex-1 grid-cols-2 gap-x-5 gap-y-4 sm:gap-x-10">
-        <div className="min-w-0"><dt className="text-sm text-[#969696]">{copy.listening}</dt><dd className="mt-1 text-lg font-bold tabular-nums sm:text-xl">{listeningDuration}</dd></div>
-        <div className="min-w-0"><dt className="text-sm text-[#969696]">{copy.savedStations}</dt><dd className="mt-1 text-lg font-bold tabular-nums sm:text-xl">{typeof favoriteCount === 'number' && Number.isFinite(favoriteCount) ? numberFormat.format(Math.max(0, Math.floor(favoriteCount))) : '—'}</dd></div>
-      </dl>
-    </section>
+    {!isMobile && listeningStats}
     <form noValidate onSubmit={form.handleSubmit(onSubmit)} className="space-y-5 xl:space-y-6">
       <div className="grid min-w-0 items-stretch gap-5 md:grid-cols-2 xl:gap-[30px]">
         <section className={`${panelClass} md:min-h-[415px]`} aria-labelledby="profile-playback-title">
@@ -250,7 +256,7 @@ function ProfileSettingsForm({ user }: { user: SettingsUser | null }) {
             </label>)}
           </fieldset>
         </section>
-        <section className={panelClass} aria-label={`${copy.country}, ${copy.language}`}>
+        <section className={`${panelClass} max-sm:px-[10px]`} aria-label={`${copy.country}, ${copy.language}`}>
           <div className="space-y-6">
             <div className="min-w-0">
               <Label htmlFor="profile-country" className="mb-3 block text-sm font-bold">{copy.country}</Label>
@@ -282,6 +288,7 @@ function ProfileSettingsForm({ user }: { user: SettingsUser | null }) {
           </div>
         </section>
       </div>
+      {isMobile && listeningStats}
       <section className={panelClass} aria-labelledby="profile-details-title">
         <h2 id="profile-details-title" className="mb-6 text-base font-bold">{accountCopy.account}</h2>
         <div className="grid min-w-0 grid-cols-1 gap-6 md:grid-cols-2">

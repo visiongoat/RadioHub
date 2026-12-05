@@ -11,6 +11,7 @@ import './profile-discover.css';
 import StationsGrid from "@/components/ui/stations-grid";
 import { useAuth } from "@/hooks/useAuth";
 import { useRecentlyPlayed } from "@/hooks/useRecentlyPlayed";
+import { useIsMobile } from "@/hooks/use-mobile";
 import { useTranslation } from "@/hooks/useTranslation";
 import { useGlobalPlayer } from "@/hooks/useGlobalPlayer";
 import { useSeoRouting } from "@/hooks/useSeoRouting";
@@ -21,6 +22,9 @@ import { RouteBreadcrumbs } from '@/components/RouteBreadcrumbs';
 import { Button } from '@/components/ui/button';
 import { getProfileNavCopy } from '@/lib/profile-nav-copy';
 import { getProfileDiscoverCopy } from '@/lib/profile-discover-copy';
+import { getStationControlLabels } from '@/utils/station-control-labels';
+import { availableStations } from '@/utils/station-availability';
+import type { StationWithCountry as Station } from '@workspace/db-shared/schema';
 
 // Genre background gradients - same as homepage
 const getRandomImage = (index: number) => {
@@ -65,6 +69,35 @@ function hasRealLogo(station: any): boolean {
   return false;
 }
 
+function DiscoverStationSection({ title, stations, playlistName, pageSize, previous, next }: {
+  title: string;
+  stations: Station[];
+  playlistName: string;
+  pageSize: number;
+  previous: string;
+  next: string;
+}) {
+  const [offset, setOffset] = useState(0);
+  const available = availableStations(stations);
+  const lastOffset = Math.max(0, Math.ceil(available.length / pageSize) - 1) * pageSize;
+  const pageOffset = Math.min(Math.floor(offset / pageSize) * pageSize, lastOffset);
+  if (!available.length) return null;
+
+  const arrowClass = 'grid size-10 shrink-0 place-items-center rounded-full bg-[#2a2a2a] text-[#ff4199] hover:bg-[#3a3a3a] disabled:opacity-40';
+  return (
+    <section aria-label={title} className="mb-6 md:mb-[30px]">
+      <header className="mb-4 flex min-h-10 items-center justify-between gap-3 md:mb-6">
+        <h2 className="text-sm font-bold text-white md:text-[22px]">{title}</h2>
+        {lastOffset > 0 && <div className="flex items-center gap-2">
+          <button type="button" className={arrowClass} aria-label={previous} disabled={pageOffset === 0} onClick={() => setOffset(pageOffset - pageSize)}><ChevronLeft size={20} strokeWidth={3} /></button>
+          <button type="button" className={arrowClass} aria-label={next} disabled={pageOffset === lastOffset} onClick={() => setOffset(pageOffset + pageSize)}><ChevronRight size={20} strokeWidth={3} /></button>
+        </div>}
+      </header>
+      <StationsGrid variant="profile" stations={available.slice(pageOffset, pageOffset + pageSize)} playlistName={playlistName} />
+    </section>
+  );
+}
+
 // Helper to filter out similar station names (e.g., "Rock Antenne" and "ROCK ANTENNE Classic")
 function filterSimilarNames(stations: any[]): any[] {
   const result: any[] = [];
@@ -102,7 +135,9 @@ function getTimeBasedGreeting(): { greeting: string; period: 'morning' | 'aftern
 
 export default function ProfileDiscover() {
   const { user } = useAuth();
+  const isMobile = useIsMobile();
   const { t, language, localeTranslations } = useTranslation();
+  const controls = getStationControlLabels(language, localeTranslations);
   const copy = getProfileDiscoverCopy(language, localeTranslations);
   const discoverTitle = localeTranslations?.user_menu_discover?.trim();
   const title = discoverTitle && !(language !== 'en' && discoverTitle === 'Discover')
@@ -227,11 +262,9 @@ export default function ProfileDiscover() {
     ...stationQueryFreshness,
     placeholderData: keepPreviousData,
   });
-  const similarLoading = globalStationsLoading;
-
   const similarStations = useMemo(() => {
     const all = (Array.isArray(globalStationsRaw) ? globalStationsRaw : []).slice(0, 100);
-    return filterOutFavorites(all).slice(0, 6);
+    return filterOutFavorites(all).slice(0, 18);
   }, [globalStationsRaw, filterOutFavorites]);
   
   // Diverse random stations: 6 stations from 6 DIFFERENT countries (no duplicates, REAL logos only)
@@ -283,9 +316,113 @@ export default function ProfileDiscover() {
     setIsShuffling(false);
   };
 
+  const genresSection = genres.length > 0 && (
+    <section aria-label={t('homepage_genres', 'Genres')} className="mb-6 md:mb-[30px]">
+      <div className="hidden items-center justify-between pb-4 md:flex">
+        <h2 className="text-[22px] font-bold text-white">{t('homepage_genres', 'Genres')}</h2>
+        <div className="hidden md:flex items-center gap-3">
+          <Link className="text-[#FF4199] text-sm font-medium hover:underline" href={getLocalizedUrl('/genres')}>
+            {t('homepage_see_all', 'See all')}
+          </Link>
+          <div className="flex items-center gap-2">
+            <button
+              className="discover-genres-prev w-8 h-8 flex items-center justify-center rounded-full bg-[#2A2A2A] hover:bg-[#3A3A3A] transition-colors"
+              aria-label="Previous genres"
+              data-testid="button-discover-genres-prev"
+            >
+              <ChevronLeft className="w-5 h-5 text-[#FF4199] stroke-[3]" />
+            </button>
+            <button
+              className="discover-genres-next w-8 h-8 flex items-center justify-center rounded-full bg-[#2A2A2A] hover:bg-[#3A3A3A] transition-colors"
+              aria-label="Next genres"
+              data-testid="button-discover-genres-next"
+            >
+              <ChevronRight className="w-5 h-5 text-[#FF4199] stroke-[3]" />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div className="-me-5 min-h-[46px] md:me-0 md:min-h-[87px]">
+        <Swiper
+          modules={[FreeMode, Navigation]}
+          freeMode={true}
+          loop={true}
+          spaceBetween={10}
+          navigation={{
+            prevEl: '.discover-genres-prev',
+            nextEl: '.discover-genres-next',
+          }}
+          breakpoints={{
+            320: { slidesPerView: 'auto' as any, spaceBetween: 8 },
+            480: { slidesPerView: 'auto' as any, spaceBetween: 8 },
+            768: { slidesPerView: 'auto' as any, spaceBetween: 20 },
+            1200: { slidesPerView: 'auto' as any, spaceBetween: 20 },
+          }}
+          className="flex gap-2"
+        >
+          {genres.map((genre: any, index: number) => (
+            <SwiperSlide
+              key={`genre-${genre._id}-${index}`}
+              className="cursor-pointer select-none genre-bg-full dynamic-bg-image rounded-[5px] md:rounded-[10px] !w-[130px] !h-[46px] md:!w-[280px] md:!h-[87px]"
+              style={{ '--bg-image': getRandomImage(index) } as React.CSSProperties}
+            >
+              <Link
+                href={getLocalizedUrl(`/genres/${genre.slug || genre.name.toLowerCase()}`)}
+                className="w-full h-full flex items-center justify-center rounded-[5px] md:rounded-[10px]"
+              >
+                <h4 className="px-2 text-sm md:text-xl font-bold capitalize text-center text-white drop-shadow-lg">
+                  {genre.name}
+                </h4>
+              </Link>
+            </SwiperSlide>
+          ))}
+        </Swiper>
+      </div>
+    </section>
+  );
+
+  const randomStationsSection = hybridRandomStations.length > 0 && (
+    <section className="mb-6 md:mb-[30px]">
+      <h2 className="pb-4 text-sm font-bold text-white md:pb-6 md:text-[22px]">
+        {t('discover_random', 'Discover Random Stations')}
+      </h2>
+      <StationsGrid variant="profile"
+        stations={hybridRandomStations.slice(0, 6)}
+        playlistName="randomStations"
+        loading={randomStationsLoading}
+        showVotes={true}
+      />
+    </section>
+  );
+
+  const popularStationsSection = (
+    <section className="mb-6 md:mb-[30px]">
+      <h2 className="pb-4 text-sm font-bold text-white md:pb-6 md:text-[22px]">
+        {t('popular_stations', 'Popular Stations')}
+      </h2>
+      <StationsGrid variant="profile"
+        stations={popularStations}
+        playlistName="popularStations"
+        loading={popularLoading}
+        showVotes={true}
+      />
+    </section>
+  );
+
+  const recentStationsSection = user && (
+    <DiscoverStationSection title={t('recently_played', 'Recently Played')} stations={lastPlayedStations}
+      playlistName="lastPlayedStations" pageSize={isMobile ? 3 : 6} previous={controls.previous} next={controls.next} />
+  );
+
+  const similarStationsSection = (
+    <DiscoverStationSection title={t('similar_stations_you_like', 'Similar Stations You Like')} stations={similarStations}
+      playlistName="similarStations" pageSize={isMobile ? 3 : 6} previous={controls.previous} next={controls.next} />
+  );
+
   return (
     <div>
-      <header className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3">
+      <header className="mb-4 grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 md:mb-0">
           <p className="col-span-2 mb-2 flex items-center gap-2 text-sm leading-5 text-[#AFAFAF]" data-testid="discover-greeting">
             <span aria-hidden="true" className="shrink-0 text-base">{timeInfo.icon}</span>
             <span className="min-w-0 break-words">
@@ -293,7 +430,7 @@ export default function ProfileDiscover() {
               {firstName && <span>, {firstName}</span>}
             </span>
           </p>
-          <h1 className="text-2xl font-bold leading-7 text-white">{title}</h1>
+          <h1 className="text-sm font-bold leading-5 text-white md:text-2xl md:leading-7">{title}</h1>
 
           <Button
             type="button"
@@ -316,130 +453,14 @@ export default function ProfileDiscover() {
             </span>
           </Button>
           <div className="col-span-2 min-w-0">
-            <RouteBreadcrumbs placement="content" />
+            <RouteBreadcrumbs placement="content" compact />
           </div>
       </header>
 
-      {/* GENRES SLIDER - Gradient boxes like homepage */}
-      {genres.length > 0 && (
-        <section className="mb-[30px]">
-          <div className="flex justify-between items-center pb-4">
-            <h3 className="text-[22px] font-bold text-white">{t('homepage_genres', 'Genres')}</h3>
-            <div className="hidden md:flex items-center gap-3">
-              <Link className="text-[#FF4199] text-sm font-medium hover:underline" href={getLocalizedUrl('/genres')}>
-                {t('homepage_see_all', 'See all')}
-              </Link>
-              <div className="flex items-center gap-2">
-                <button 
-                  className="discover-genres-prev w-8 h-8 flex items-center justify-center rounded-full bg-[#2A2A2A] hover:bg-[#3A3A3A] transition-colors"
-                  aria-label="Previous genres"
-                  data-testid="button-discover-genres-prev"
-                >
-                  <ChevronLeft className="w-5 h-5 text-[#FF4199] stroke-[3]" />
-                </button>
-                <button 
-                  className="discover-genres-next w-8 h-8 flex items-center justify-center rounded-full bg-[#2A2A2A] hover:bg-[#3A3A3A] transition-colors"
-                  aria-label="Next genres"
-                  data-testid="button-discover-genres-next"
-                >
-                  <ChevronRight className="w-5 h-5 text-[#FF4199] stroke-[3]" />
-                </button>
-              </div>
-            </div>
-          </div>
-          
-          <div className="min-h-[58px] md:min-h-[87px]">
-            <Swiper
-              modules={[FreeMode, Navigation]}
-              freeMode={true}
-              loop={true}
-              spaceBetween={10}
-              navigation={{
-                prevEl: '.discover-genres-prev',
-                nextEl: '.discover-genres-next',
-              }}
-              breakpoints={{
-                320: { slidesPerView: 'auto' as any, spaceBetween: 8 },
-                480: { slidesPerView: 'auto' as any, spaceBetween: 8 },
-                768: { slidesPerView: 'auto' as any, spaceBetween: 20 },
-                1200: { slidesPerView: 'auto' as any, spaceBetween: 20 },
-              }}
-              className="flex gap-2"
-            >
-              {genres.map((genre: any, index: number) => (
-                <SwiperSlide
-                  key={`genre-${genre._id}-${index}`}
-                  className="genre-slide cursor-pointer select-none genre-bg-full dynamic-bg-image rounded-[5px] md:rounded-[10px] !w-[170px] !h-[58px] md:!w-[280px] md:!h-[87px]"
-                  style={{ '--bg-image': getRandomImage(index) } as React.CSSProperties}
-                >
-                  <Link 
-                    href={getLocalizedUrl(`/genres/${genre.slug || genre.name.toLowerCase()}`)} 
-                    className="w-full h-full flex items-center justify-center rounded-[5px] md:rounded-[10px]"
-                  >
-                    <h4 className="px-2 text-sm md:text-xl font-bold capitalize text-center text-white drop-shadow-lg">
-                      {genre.name}
-                    </h4>
-                  </Link>
-                </SwiperSlide>
-              ))}
-            </Swiper>
-          </div>
-        </section>
-      )}
-
-      {/* DISCOVER RANDOM STATIONS - 6 stations: 3 top + 3 bottom */}
-      {hybridRandomStations.length > 0 && (
-        <section className="mb-[30px]">
-          <h3 className="text-[22px] font-bold text-white pb-[24px]">
-            {t('discover_random', 'Discover Random Stations')}
-          </h3>
-          <StationsGrid 
-            stations={hybridRandomStations.slice(0, 6)} 
-            playlistName="randomStations"
-            loading={randomStationsLoading}
-            showVotes={true}
-          />
-        </section>
-      )}
-
-      {/* POPULAR STATIONS - from selected country, random 6 from top 30 */}
-      <section className="mb-[30px]">
-        <h3 className="text-[22px] font-bold text-white pb-[24px]">
-          {t('popular_stations', 'Popular Stations')}
-        </h3>
-        <StationsGrid 
-          stations={popularStations} 
-          playlistName="popularStations" 
-          loading={popularLoading}
-          showVotes={true}
-        />
-      </section>
-
-      {/* RECENTLY PLAYED */}
-      {user && lastPlayedStations.length > 0 && (
-        <section className="mb-[30px]">
-          <h3 className="text-[22px] font-bold text-white pb-[24px]">
-            {t('recently_played', 'Recently Played')}
-          </h3>
-          <StationsGrid 
-            stations={lastPlayedStations} 
-            playlistName="lastPlayedStations"
-          />
-        </section>
-      )}
-
-      {/* SIMILAR STATIONS YOU LIKE */}
-      {similarStations.length > 0 && (
-        <section className="mb-[30px]">
-          <h3 className="text-[22px] font-bold text-white pb-[24px]">
-            {t('similar_stations_you_like', 'Similar Stations You Like')}
-          </h3>
-          <StationsGrid 
-            stations={similarStations} 
-            playlistName="similarStations"
-            loading={similarLoading}
-          />
-        </section>
+      {isMobile ? (
+        <>{genresSection}{popularStationsSection}{recentStationsSection}{similarStationsSection}{randomStationsSection}</>
+      ) : (
+        <>{randomStationsSection}{popularStationsSection}{genresSection}{recentStationsSection}{similarStationsSection}</>
       )}
     </div>
   );
