@@ -31,6 +31,22 @@ describe('Native public station health visibility', { skip: !process.env.PG_TEST
     assert.equal((await read.listStationsFromPostgres({ page: 1, limit: 10, search: 'offline' })).totalCount, 0);
     assert.equal((await read.listStationsFromPostgres({ page: 1, limit: 10, genre: 'jazz' })).totalCount, 2);
   });
+  it('counts only recent listening duration for signed-in viewers and keeps saved genres separate', async () => {
+    await fixture.pool.query(`INSERT INTO listening_history
+      (id,user_id,session_id,station_id,station_name,genre,listen_duration,interaction_type,listened_at)
+      VALUES ('recent-pop','viewer','session','healthy','Pop','Pop, music',120,'listen',now()),
+      ('recent-jazz','viewer','session','healthy2','Jazz','Jazz',60,'listen',now()),
+      ('old-rock','viewer','session','healthy','Rock','Rock',600,'listen',now()-interval '31 days'),
+      ('liked-rock','viewer','session','healthy','Rock','Rock',600,'favorite',now())`);
+    assert.equal((await engagement.pgPublicProfile('viewer','viewer')).listeningStats.topRecentGenre, 'pop');
+    const guest = await engagement.pgPublicProfile('viewer');
+    assert.equal(guest.listeningStats.topRecentGenre, undefined);
+    assert.equal(guest.listeningStats.favoriteGenres[0].genre, 'jazz');
+    assert.equal(guest.totalListeningMinutes, 13);
+    assert.equal(guest.listeningStats.totalListenHours, 13 / 60);
+    await fixture.pool.query("UPDATE users SET source=source || '{\"listeningTotalSeconds\":2400}' WHERE id='viewer'");
+    assert.equal((await engagement.pgPublicProfile('viewer')).totalListeningMinutes, 40);
+  });
   it('keeps offline detail/raw records and honest health stats while offering healthy alternatives', async () => {
     assert.equal((await read.getStationByIdentifier('offline')).lastCheckOk, false);
     assert.equal(await read.getPublicStationByIdentifier('offline'), null);
@@ -48,6 +64,8 @@ describe('Native public station health visibility', { skip: !process.env.PG_TEST
     assert.equal((await engagement.pgFavoriteStationsForUser('viewer', 'newest', 1, 1)).total, 2);
     assert.deepEqual((await engagement.pgRecentlyPlayedStations('viewer', 1)).map(s => s._id), ['healthy']);
     assert.equal((await engagement.pgUserFavorites('viewer', 1, 10)).total, 2);
+    assert.deepEqual((await engagement.pgUserFavorites('viewer', 2, 1, 'name')).favorites.map(s => s._id), ['healthy2']);
+    assert.deepEqual((await engagement.pgUserFavorites('viewer', 2, 1, 'name-desc')).favorites.map(s => s._id), ['healthy']);
     assert.equal((await engagement.pgTrendingStations(undefined, 10)).trending.length, 2);
     assert.equal((await engagement.pgCommunityFavorites(undefined, undefined, 10)).favorites.length, 2);
     const before = (await fixture.pool.query("SELECT source FROM users WHERE id='viewer'")).rows[0].source;

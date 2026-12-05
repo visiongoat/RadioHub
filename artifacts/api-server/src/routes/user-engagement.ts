@@ -12,8 +12,10 @@ import { notificationStore, pgCreateNotification } from '../data/postgres-notifi
 const router = express.Router();
 router.use(publicStationResponseCache);
 const userEngagementService = new UserEngagementService();
+const favoriteSort = (value: unknown) => value === 'name' || value === 'name-desc' ? value : 'newest';
 // Get user profile by slug
 router.get('/profile/:slug', async (req, res) => {
+    res.set('Cache-Control', 'private, no-store');
     try {
         const { slug } = req.params;
         const currentUserId = await resolveCurrentUserId(req);
@@ -41,14 +43,15 @@ router.get('/profile/:slug/favorites', async (req, res) => {
     try {
         const { slug } = req.params;
         const { page = '1', limit = '20' } = req.query;
+        const sort = favoriteSort(req.query.sort);
         const identity = await pgPublicProfileCacheIdentity(slug);
         if (!identity) return void res.status(404).json({ error: 'Profile not found or favorites private' });
-        const cacheKey = `user-engagement-favs:v2:${identity}:p${page}:l${limit}`;
+        const cacheKey = `user-engagement-favs:v2:${identity}:p${page}:l${limit}:s${sort}`;
         const cached = await CacheManager.get(cacheKey);
         if (cached) {
             return void res.json(cached);
         }
-        const favorites = await userEngagementService.getUserFavoritesBySlug(slug, parseInt(page as string), parseInt(limit as string));
+        const favorites = await userEngagementService.getUserFavoritesBySlug(slug, parseInt(page as string), parseInt(limit as string), sort);
         if (!favorites) {
             return void res.status(404).json({ error: 'Profile not found or favorites private' });
         }
@@ -63,13 +66,15 @@ router.get('/profile/:slug/favorites', async (req, res) => {
 // Combined endpoint: profile + favorites + recently-played in ONE round trip
 // Eliminates 3-request waterfall on the frontend (no more enabled: !!userProfile?.isPublic blocking)
 router.get('/profile/:slug/full', async (req, res) => {
+    res.set('Cache-Control', 'private, no-store');
     try {
         const { slug } = req.params;
         const { favLimit = '20', recentLimit = '20' } = req.query;
+        const sort = favoriteSort(req.query.sort);
         const currentUserId = await resolveCurrentUserId(req);
         const identity = await pgPublicProfileCacheIdentity(slug);
         if (!identity) return void res.status(404).json({ error: 'Profile not found' });
-        const cacheKey = `user-engagement-full:v2:${identity}:${currentUserId || 'anon'}:fl${favLimit}:rl${recentLimit}`;
+        const cacheKey = `user-engagement-full:v2:${identity}:${currentUserId || 'anon'}:fl${favLimit}:rl${recentLimit}:s${sort}`;
         const cached = await CacheManager.get(cacheKey);
         if (cached)
             return void res.json(cached);
@@ -81,7 +86,7 @@ router.get('/profile/:slug/full', async (req, res) => {
         let recentlyPlayed: any[] = [];
         if (profile.isPublic) {
             const [favResult, recentlyPlayedResult] = await Promise.all([
-                userEngagementService.getUserFavoritesBySlug(slug, 1, parseInt(favLimit as string)),
+                userEngagementService.getUserFavoritesBySlug(slug, 1, parseInt(favLimit as string), sort),
                 userEngagementService.getRecentlyPlayed(slug, parseInt(recentLimit as string)),
             ]);
             favorites = favResult?.favorites || [];

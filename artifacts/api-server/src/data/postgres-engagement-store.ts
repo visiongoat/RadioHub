@@ -63,6 +63,7 @@ export async function pgPublicProfileCacheIdentity(value: string): Promise<strin
 export async function pgPublicProfile(value: string, currentUserId?: string): Promise<any | null> {
   const result = await pool().query(
     `SELECT u.*,
+       ((${publicListeningSecondsSql}) / 60)::float8 AS listening_minutes,
        (SELECT count(*)::int FROM user_follows f WHERE f.following_id=u.id) followers_count,
        (SELECT count(*)::int FROM user_follows f WHERE f.follower_id=u.id) following_count,
        EXISTS(SELECT 1 FROM user_follows f WHERE f.follower_id=$2 AND f.following_id=u.id) is_following
@@ -75,11 +76,26 @@ export async function pgPublicProfile(value: string, currentUserId?: string): Pr
     const legacyId = await resolveLegacyUserHandle(value);
     return legacyId ? pgPublicProfile(legacyId, currentUserId) : null;
   }
-  const favorites = await pool().query<{ tags_raw: string | null; country: string | null }>(
-    `SELECT s.tags_raw, s.country FROM user_favorites f
-     JOIN stations s ON s.id=f.station_id WHERE f.user_id=$1 AND (s.is_list_visible IS TRUE OR COALESCE(s.visibility_expires_at<=now(),false))`,
-    [user.id],
-  );
+  const [favorites, recentListening] = await Promise.all([
+    pool().query<{ tags_raw: string | null; country: string | null }>(
+      `SELECT s.tags_raw, s.country FROM user_favorites f
+       JOIN stations s ON s.id=f.station_id WHERE f.user_id=$1 AND (s.is_list_visible IS TRUE OR COALESCE(s.visibility_expires_at<=now(),false))`,
+      [user.id],
+    ),
+    currentUserId ? pool().query<{ genre: string }>(
+      `WITH recent AS (
+         SELECT lower(regexp_replace(trim(split_part(
+           coalesce(nullif(nullif(lower(trim(h.genre)), ''), 'unknown'), s.tags_raw, ''), ',', 1
+         )), '[[:space:]_]+', '-', 'g')) AS genre, h.listen_duration
+         FROM listening_history h LEFT JOIN stations s ON s.id=h.station_id
+         WHERE h.user_id=$1 AND h.interaction_type='listen' AND h.listen_duration>0
+           AND h.listened_at >= now() - interval '30 days'
+       )
+       SELECT genre FROM recent WHERE genre NOT IN ('','unknown') AND length(genre)<=80
+       GROUP BY genre ORDER BY sum(listen_duration) DESC, genre LIMIT 1`,
+      [user.id],
+    ) : null,
+  ]);
   const genres = new Map<string, number>();
   const countries = new Map<string, number>();
   for (const station of favorites.rows) {
@@ -103,16 +119,17 @@ export async function pgPublicProfile(value: string, currentUserId?: string): Pr
     slug: user.slug || user.id,
     createdAt: user.created_at,
     favoriteStationsCount: total,
+    totalListeningMinutes: user.listening_minutes,
     isPublic: user.is_public_profile,
     followersCount: user.followers_count,
     followingCount: user.following_count,
     isFollowing: user.is_following,
     listeningStats: {
-      // Favorites are not playback telemetry. Do not invent durations/activity.
-      totalListenHours: null,
+      totalListenHours: user.listening_minutes / 60,
       uniqueStationsListened: null,
       favoriteGenres: ranked(genres, "genre"),
       favoriteCountries: ranked(countries, "country"),
+      ...(recentListening?.rows[0] && { topRecentGenre: recentListening.rows[0].genre }),
       peakListeningHours: [],
       joinedDate: new Date(user.created_at).toISOString(),
       lastActiveDate: new Date(user.updated_at).toISOString(),
@@ -121,7 +138,15 @@ export async function pgPublicProfile(value: string, currentUserId?: string): Pr
   };
 }
 
-export async function pgUserFavorites(value: string, page: number, limit: number): Promise<any | null> {
+export type PublicFavoriteSort = 'newest' | 'name' | 'name-desc';
+
+const publicFavoriteOrder: Record<PublicFavoriteSort, string> = {
+  newest: 'f.created_at DESC, f.station_id ASC',
+  name: 'lower(s.name) ASC, f.station_id ASC',
+  'name-desc': 'lower(s.name) DESC, f.station_id ASC',
+};
+
+export async function pgUserFavorites(value: string, page: number, limit: number, sort: PublicFavoriteSort = 'newest'): Promise<any | null> {
   const userId = await pgResolveUserId(value);
   if (!userId) return null;
   const publicResult = await pool().query<{ is_public_profile: boolean }>(
@@ -130,15 +155,16 @@ export async function pgUserFavorites(value: string, page: number, limit: number
   );
   if (!publicResult.rows[0]?.is_public_profile) return null;
   const offset = Math.max(0, page - 1) * limit;
-  const [rows, count] = await Promise.all([
+  const [rows, total] = await Promise.all([
     pool().query(
       `SELECT s.* FROM user_favorites f JOIN stations s ON s.id=f.station_id
-       WHERE f.user_id=$1 AND (s.is_list_visible IS TRUE OR COALESCE(s.visibility_expires_at<=now(),false)) ORDER BY f.created_at DESC LIMIT $2 OFFSET $3`,
+       WHERE f.user_id=$1 AND (s.is_list_visible IS TRUE OR COALESCE(s.visibility_expires_at<=now(),false))
+       ORDER BY ${publicFavoriteOrder[sort]} LIMIT $2 OFFSET $3`,
       [userId, limit, offset],
     ),
-    pool().query<{ count: string }>("SELECT count(*)::text count FROM user_favorites f JOIN stations s ON s.id=f.station_id WHERE f.user_id=$1 AND (s.is_list_visible IS TRUE OR COALESCE(s.visibility_expires_at<=now(),false))", [userId]),
+    pgVisibleUserFavoriteCount(userId),
   ]);
-  return { favorites: rows.rows.map(stationShape), total: Number(count.rows[0]?.count || 0), page, limit };
+  return { favorites: rows.rows.map(stationShape), total, page, limit };
 }
 
 export async function pgTrendingStations(country: string | undefined, limit: number): Promise<any> {
@@ -323,6 +349,15 @@ export async function pgFindStationRating(stationId: string, identity: RatingIde
   return result.rows[0] || null;
 }
 
+export async function pgVisibleUserFavoriteCount(userId: string): Promise<number> {
+  const count = await pool().query<{ count: string }>(
+    `SELECT count(*)::text count FROM user_favorites f JOIN stations s ON s.id=f.station_id
+     WHERE f.user_id=$1 AND (s.is_list_visible IS TRUE OR COALESCE(s.visibility_expires_at<=now(),false))`,
+    [userId],
+  );
+  return Number(count.rows[0]?.count || 0);
+}
+
 export async function pgFavoriteStationsForUser(
   userId: string,
   sort: string,
@@ -339,17 +374,17 @@ export async function pgFavoriteStationsForUser(
     values.push(limit, (page - 1) * limit);
     suffix = " LIMIT $2 OFFSET $3";
   }
-  const [rows, count] = await Promise.all([
+  const [rows, total] = await Promise.all([
     pool().query(
-      `SELECT ${compact ? stationCardSelection('s', true) : 's.*'},f.created_at AS favorited_at FROM user_favorites f
+      `SELECT ${compact ? stationCardSelection('s') : 's.*'},f.created_at AS favorited_at FROM user_favorites f
        JOIN stations s ON s.id=f.station_id WHERE f.user_id=$1 AND (s.is_list_visible IS TRUE OR COALESCE(s.visibility_expires_at<=now(),false)) ORDER BY ${order}${suffix}`,
       values,
     ),
-    pool().query<{ count: string }>("SELECT count(*)::text count FROM user_favorites f JOIN stations s ON s.id=f.station_id WHERE f.user_id=$1 AND (s.is_list_visible IS TRUE OR COALESCE(s.visibility_expires_at<=now(),false))", [userId]),
+    pgVisibleUserFavoriteCount(userId),
   ]);
   return {
     stations: rows.rows.map((row) => ({ ...(compact ? stationCardFromPostgres(row) : stationShape(row)), favoritedAt: row.favorited_at })),
-    total: Number(count.rows[0]?.count || 0),
+    total,
   };
 }
 

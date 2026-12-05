@@ -64,9 +64,11 @@ export interface UserProfile {
     followersCount?: number;
     followingCount?: number;
     isFollowing?: boolean;
+    totalListeningMinutes?: number;
     listeningStats: {
         totalListenHours: number;
         uniqueStationsListened: number;
+        topRecentGenre?: string;
         favoriteGenres: Array<{
             genre: string;
             count: number;
@@ -92,8 +94,8 @@ export class UserEngagementService {
     }
     // Get user favorites with station details
     // OPTIMIZED: no longer calls getUserProfileBySlug (was running all 9 queries again)
-    async getUserFavoritesBySlug(slug: string, page = 1, limit = 20): Promise<any> {
-        return pgUserFavorites(slug, page, limit);
+    async getUserFavoritesBySlug(slug: string, page = 1, limit = 20, sort?: Parameters<typeof pgUserFavorites>[3]): Promise<any> {
+        return pgUserFavorites(slug, page, limit, sort);
     }
     // Get trending stations based on real user favorites from UserFavorite collection
     async getTrendingStations(country?: string, limit = 50): Promise<any> {

@@ -79,7 +79,7 @@ export class PushNotificationService {
   static async sendToUser(userId: string, payload: NotificationPayload): Promise<boolean> {
     if (!process.env.VAPID_PUBLIC_KEY || !process.env.VAPID_PRIVATE_KEY) return false;
     try {
-      const pushSubscription: any = await pgGetUserPushSubscription(userId);
+      const pushSubscription: any = await pgGetUserPushSubscription(userId, true);
       if (!pushSubscription) return false;
 
       const notificationPayload = JSON.stringify({
@@ -335,8 +335,8 @@ export class PushNotificationService {
               offset += 1;
             } catch (error: any) {
               if (error.statusCode === 410 || error.statusCode === 404) {
-                await pgSetUserPushSubscription(user.id, null);
-                removedCount++;
+                if (await pgSetUserPushSubscription(user.id, null, user.subscription.endpoint)) removedCount++;
+                else offset += 1;
               } else {
                 offset += 1;
               }
