@@ -403,10 +403,11 @@ export default function RadioFrontend({
   useEffect(() => {
     // Defer genres to after hero paint (not visible in LCP)
     if ('requestIdleCallback' in window) {
-      requestIdleCallback(() => setShouldLoadGenres(true), { timeout: 2000 });
-    } else {
-      setTimeout(() => setShouldLoadGenres(true), 1500);
+      const loading = requestIdleCallback(() => setShouldLoadGenres(true), { timeout: 2000 });
+      return () => cancelIdleCallback(loading);
     }
+    const loading = setTimeout(() => setShouldLoadGenres(true), 1500);
+    return () => clearTimeout(loading);
   }, []);
 
   // SSR-injected genres (from window.__INITIAL_DATA__) provide an immediate
@@ -440,7 +441,8 @@ export default function RadioFrontend({
   
   useEffect(() => {
     // Reduced defer - 500ms for initial paint, then load immediately
-    setTimeout(() => setShouldLoadDiscoverableGenres(true), 500);
+    const loading = setTimeout(() => setShouldLoadDiscoverableGenres(true), 500);
+    return () => clearTimeout(loading);
   }, []);
 
   const { data: discoverableGenresResponse, isLoading: discoverableGenresLoading } = useQuery({

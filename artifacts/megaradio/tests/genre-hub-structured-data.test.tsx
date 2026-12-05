@@ -115,8 +115,9 @@ it.each([false, true])('hub metadata stays honest across pagination, country and
   const view = render(tree());
   await screen.findByRole('heading', { name: 'Genre Turkey 1 0' });
   expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(isMobile ? 9 : 27);
-  fireEvent.click(screen.getByRole('button', { name: '2', exact: true }));
+  fireEvent.click(screen.getByRole('link', { name: 'See More' }));
   await screen.findByRole('heading', { name: 'Genre Turkey 2 0' });
+  expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(isMobile ? 18 : 54);
   view.rerender(tree('Austria'));
   await screen.findByRole('heading', { name: 'Genre Austria 1 0' });
   fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'jazz' } });
