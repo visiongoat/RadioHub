@@ -82,9 +82,10 @@ export function communityListeningLabel(language: string) {
 }
 
 export function communityListeningDuration(minutes: number | undefined, language: string) {
-  if (!minutes || !Number.isFinite(minutes) || minutes < 1) return '';
-  const [unit, divisor] = minutes >= 1440 ? ['day', 1440] as const : minutes >= 60 ? ['hour', 60] as const : ['minute', 1] as const;
-  const time = new Intl.NumberFormat(language, { style: 'unit', unit, unitDisplay: 'short' }).format(Math.floor(minutes / divisor));
+  if (!minutes || !Number.isFinite(minutes) || minutes <= 0) return '';
+  const [unit, value] = minutes < 1 ? ['second', Math.round(minutes * 60)] as const
+    : minutes < 60 ? ['minute', Math.floor(minutes)] as const : ['hour', minutes / 60] as const;
+  const time = new Intl.NumberFormat(language, { style: 'unit', unit, unitDisplay: 'short', maximumFractionDigits: 1 }).format(value);
   return (listeningLabels[language.split('-')[0]] ?? listeningLabels.en)[1].replace('{time}', time);
 }
 

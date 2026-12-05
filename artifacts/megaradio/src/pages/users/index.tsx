@@ -1,7 +1,7 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { useState, useEffect, useRef } from 'react';
 import { Link } from 'wouter';
-import { SlidersHorizontal, Users, X, Check, RotateCcw } from 'lucide-react';
+import { SlidersHorizontal, Users, X, RotateCcw } from 'lucide-react';
 import { useSeoRouting } from '@/hooks/useSeoRouting';
 import { useTranslation } from '@/hooks/useTranslation';
 import { communityDisplayName, communityFavoriteCount, communityLabels, communityListeningDuration, communityListeningLabel, type CommunityProfile } from '@/lib/community-profile';
@@ -9,7 +9,7 @@ import { usersDirectoryCopy } from '@/lib/users-directory-copy';
 import { publicProfileLabels } from '@/lib/public-profile-labels';
 import { PublicProfileAvatar } from '@/components/ui/public-profile-avatar';
 import { apiFetch } from '@/lib/queryClient';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 
 interface UsersResponse { users: CommunityProfile[]; pagination: { page: number; pages: number }; }
 
@@ -29,31 +29,23 @@ export default function UsersIndex() {
     return () => clearTimeout(timer);
   }, [searchQuery]);
   const query = useInfiniteQuery({
-    queryKey: sortBy === 'listening' ? ['/api/public-profiles', { sortBy }] : ['/api/users/search', { q: debouncedSearch, limit, sortBy }],
+    queryKey: ['/api/users/search', { q: debouncedSearch, limit, sortBy }],
     initialPageParam: 1,
     queryFn: async ({ pageParam, signal }): Promise<UsersResponse> => {
-      if (sortBy === 'listening') {
-        const response = await apiFetch('/api/public-profiles?sort=listening&limit=100', { signal });
-        if (!response.ok) throw new Error(`Failed to load listening ranking (${response.status})`);
-        const result = await response.json();
-        if (result.sort !== 'listening' || !Array.isArray(result.data)) throw new Error('Invalid listening ranking');
-        return { users: result.data, pagination: { page: 1, pages: 1 } };
-      }
       const params = new URLSearchParams({ page: pageParam.toString(), limit: String(limit), sortBy,
         ...(debouncedSearch && { q: debouncedSearch }) });
       const response = await apiFetch(`/api/users/search?${params}`, { signal });
       if (!response.ok) throw new Error(`Failed to load users (${response.status})`);
       const result = await response.json();
       if (!Array.isArray(result.users) || !result.pagination || !Number.isFinite(result.pagination.page) || !Number.isFinite(result.pagination.pages)) throw new Error('Invalid users response');
+      if (sortBy === 'listening' && result.sortBy !== 'listening') throw new Error('Invalid listening ranking');
       return result;
     },
     getNextPageParam: last => last.pagination.page < last.pagination.pages ? last.pagination.page + 1 : undefined,
     staleTime: 30_000, refetchOnWindowFocus: true,
   });
-  const rankingTerm = sortBy === 'listening' ? debouncedSearch.toLocaleLowerCase(language) : '';
   const users = [...new Map((query.data?.pages.flatMap(page => page.users) || []).map(user => [user._id, user])).values()]
-    .filter(user => user.isPublicProfile !== false && (!rankingTerm ||
-      [communityDisplayName(user, ''), user.username].some(value => value?.toLocaleLowerCase(language).includes(rankingTerm))));
+    .filter(user => user.isPublicProfile !== false);
   const options = [['recent_favorites',labels.recentFavorites],['listening',communityListeningLabel(language)],['newest',copy.newest],['oldest',copy.oldest],['most_radios',copy.most],['least_radios',copy.least]];
   const reset = () => { setSearchQuery(''); setDebouncedSearch(''); setSortBy('recent_favorites'); searchRef.current?.focus(); };
   const focus = 'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4199] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0E0E0E]';
@@ -84,9 +76,12 @@ export default function UsersIndex() {
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-60 max-w-[calc(100vw-2rem)] rounded-[6px] border-white/10 bg-[#2F2F2F] p-1.5 font-ubuntu text-white">
-                {options.map(([value, label]) => <DropdownMenuItem key={value} onSelect={() => setSortBy(value)} className="min-h-11 cursor-pointer gap-3 rounded-[5px] px-3 text-sm focus:bg-white/10 focus:text-white">
-                  <span className="flex-1">{label}</span>{sortBy === value && <Check className="size-4 text-[#ff4199]" aria-hidden="true" />}
-                </DropdownMenuItem>)}
+                <DropdownMenuRadioGroup value={sortBy} onValueChange={setSortBy} aria-label={copy.sort}>
+                  {options.map(([value, label]) => <DropdownMenuRadioItem key={value} value={value}
+                    className="min-h-11 cursor-pointer rounded-[5px] text-sm focus:bg-white/10 focus:text-white data-[state=checked]:text-[#ff8fbe]">
+                    {label}
+                  </DropdownMenuRadioItem>)}
+                </DropdownMenuRadioGroup>
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
