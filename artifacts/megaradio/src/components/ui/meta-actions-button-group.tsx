@@ -1,27 +1,20 @@
 import { useGlobalPlayer } from "@/hooks/useGlobalPlayer";
-import { useSeoRouting } from "@/hooks/useSeoRouting";
 import { useChromecast } from "@/hooks/useChromecast";
 import { useToast } from "@/hooks/use-toast";
 import { getStreamProxyUrl } from "@/lib/utils";
 import { normalizePublicStationLogoUrl } from '@workspace/seo-shared/station-logo-url';
-import youtubeIcon from "@assets/youtube-logo.png";
-import spotifyIcon from "@assets/spotify-logo.png";
-import deezerIcon from "@assets/deezer.png";
 import chromecastIcon from "@assets/chromecast.png";
 import shareIcon from "@assets/sharebutton.png";
-import MusicServiceIcon from './music-service-icon';
+import { StationTrackLinks } from '@/components/stations/station-track-links';
 
 interface MetaActionsButtonGroupProps {
   className?: string;
   iconSize?: number;
   hideChromecast?: boolean;
-  appearance?: 'default' | 'mini-player';
 }
 
-export default function MetaActionsButtonGroup({ className, iconSize = 26, hideChromecast = false, appearance = 'default' }: MetaActionsButtonGroupProps) {
-  const miniPlayer = appearance === 'mini-player';
+export default function MetaActionsButtonGroup({ className, iconSize = 26, hideChromecast = false }: MetaActionsButtonGroupProps) {
   const { stationMeta, currentStation } = useGlobalPlayer();
-  const { getLocalizedUrl } = useSeoRouting();
   const { toast } = useToast();
   const {
     isAvailable: castAvailable,
@@ -33,21 +26,6 @@ export default function MetaActionsButtonGroup({ className, iconSize = 26, hideC
   } = useChromecast();
 
   if (!stationMeta?.title || !currentStation) return null;
-
-  const searchOnYoutube = () => {
-    const query = encodeURIComponent(stationMeta.title || '');
-    window.open(`https://www.youtube.com/results?search_query=${query}`, '_blank');
-  };
-
-  const searchOnSpotify = () => {
-    const query = encodeURIComponent(stationMeta.title || '');
-    window.open(`https://open.spotify.com/search/${query}`, '_blank');
-  };
-
-  const searchOnDeezer = () => {
-    const query = encodeURIComponent(stationMeta.title || '');
-    window.open(`https://www.deezer.com/search/${query}`, '_blank');
-  };
 
   const handleChromecast = async () => {
     if (!castAvailable) {
@@ -141,37 +119,8 @@ export default function MetaActionsButtonGroup({ className, iconSize = 26, hideC
 
   return (
     <div className={`flex items-center gap-3 ${className || ''}`}>
-      {/* 1. YouTube Search Button */}
-      <button
-        onClick={searchOnYoutube}
-        className="hover:opacity-80 transition-opacity"
-        title="Find on YouTube"
-        data-testid="youtube-search-button"
-      >
-        {miniPlayer ? <MusicServiceIcon service="youtube" /> : <img src={youtubeIcon} alt="YouTube" style={{ width: iconSize, height: iconSize }} />}
-      </button>
+      <StationTrackLinks track={stationMeta.title} iconSize={iconSize} />
 
-      {/* 2. Spotify Search Button */}
-      <button
-        onClick={searchOnSpotify}
-        className="hover:opacity-80 transition-opacity"
-        title="Find on Spotify"
-        data-testid="spotify-search-button"
-      >
-        {miniPlayer ? <MusicServiceIcon service="spotify" /> : <img src={spotifyIcon} alt="Spotify" style={{ width: iconSize, height: iconSize }} />}
-      </button>
-
-      {/* 3. Deezer Search Button */}
-      <button
-        onClick={searchOnDeezer}
-        className="hover:opacity-80 transition-opacity"
-        title="Find on Deezer"
-        data-testid="deezer-search-button"
-      >
-        {miniPlayer ? <MusicServiceIcon service="deezer" /> : <img src={deezerIcon} alt="Deezer" style={{ width: iconSize, height: iconSize }} />}
-      </button>
-
-      {/* 4. Chromecast Button */}
       {!hideChromecast && (
         <button
           onClick={handleChromecast}
@@ -191,7 +140,6 @@ export default function MetaActionsButtonGroup({ className, iconSize = 26, hideC
         </button>
       )}
 
-      {/* 5. Share Button */}
       <button
         onClick={handleShare}
         className="hover:opacity-80 transition-opacity"

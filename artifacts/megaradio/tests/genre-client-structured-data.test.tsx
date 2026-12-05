@@ -184,21 +184,31 @@ describe('genre client station-list ownership with real SEO and station anchors'
     Object.freeze(cached.structuredData.page); Object.freeze(cached.structuredData);
     client.setQueryData(['/api/seo/page-data', '/en/genres/pop?page=2', 'en'], cached);
     const view = render(tree('all')); await expectStations('all');
-    expect(screen.getByRole('link', { name: '2' })).toHaveAttribute('href', '/en/genres/pop?page=2');
-    fireEvent.click(screen.getByRole('link', { name: '2' }));
+    const more = document.querySelector<HTMLAnchorElement>('a[rel="next"]')!;
+    expect(more).toHaveAttribute('href', '/en/genres/pop?page=2');
+    fireEvent.click(more);
+    await screen.findByRole('heading', { name: 'Station all 2 0' });
+    expect(screen.getByRole('heading', { name: 'Station all 1 0' })).toBeVisible();
+    expect(window.location.search).toBe('');
+    navigate('/en/genres/pop?page=2');
     await expectStations('all', 2);
-    expect(window.location.search).toBe('?page=2');
     await waitFor(() => expect(document.title).toBe('Cached page two'));
     expect(document.querySelector('link[rel="canonical"]')).toHaveAttribute('href', `${origin}/en/genres/pop?page=2`);
     expect(client.getQueryData(['/api/seo/page-data', '/en/genres/pop?page=2', 'en'])).toEqual(cached);
     expect(JSON.stringify(cached)).toBe(before);
-    act(() => window.history.back()); await expectStations('all');
-    act(() => window.history.forward()); await expectStations('all', 2);
+    act(() => window.history.back());
+    await screen.findByRole('heading', { name: 'Station all 1 0' });
+    expect(screen.getByRole('heading', { name: 'Station all 2 0' })).toBeVisible();
+    expect(new Set(stationLinks().map(link => link.href)).size).toBe(30);
+    act(() => window.history.forward());
+    await waitFor(() => expect(window.location.search).toBe('?page=2'));
+    await expectStations('all', 2);
     view.rerender(tree('Austria')); await expectStations('Austria');
     expect(window.location.search).toBe('');
-    expect(screen.queryByRole('link', { name: '2' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '2' }));
-    await expectStations('Austria', 2);
+    expect(document.querySelector('a[rel="next"]')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'See More' }));
+    await screen.findByRole('heading', { name: 'Station Austria 2 0' });
+    expect(screen.getByRole('heading', { name: 'Station Austria 1 0' })).toBeVisible();
     expect(window.location.search).toBe('');
     expectNoStationLists();
   });
@@ -209,7 +219,7 @@ describe('genre client station-list ownership with real SEO and station anchors'
     client.setQueryData(['/api/seo/page-data', '/en/genres/pop', 'en'], payload('Cached genre'));
     render(tree()); await expectStations('Turkey');
     expect(document.title).toBe('Cached genre');
-    fireEvent.click(screen.getByRole('link', { name: /^Station Turkey 1 0 / }));
+    fireEvent.click(screen.getByRole('link', { name: 'Station Turkey 1 0' }));
     await screen.findByText('Station route');
     expect(pageSchemas()).toEqual([]);
     expect(document.querySelectorAll('[data-schema-scope="global"]')).toHaveLength(2);
@@ -233,8 +243,9 @@ describe('genre client station-list ownership with real SEO and station anchors'
   it('cannot apply an old route head after genre -> station -> back under StrictMode', async () => {
     localStorage.setItem('selectedCountry', 'all');
     const view = render(tree('all')); await expectStations('all');
-    expect(screen.getByRole('link', { name: '2' })).toHaveAttribute('href', '/en/genres/pop?page=2');
-    fireEvent.click(screen.getByRole('link', { name: '2' }));
+    const nextPage = document.querySelector<HTMLAnchorElement>('a[rel="next"]')!;
+    expect(nextPage).toHaveAttribute('href', '/en/genres/pop?page=2');
+    navigate(nextPage.getAttribute('href')!);
     await expectStations('all', 2);
     await waitFor(() => expect(pendingSeo.has('/en/genres/pop?page=2')).toBe(true));
     const oldGenreResponse = pendingSeo.get('/en/genres/pop?page=2')!;
@@ -266,7 +277,7 @@ describe('genre client station-list ownership with real SEO and station anchors'
 
   it('ignores a late station response after returning to a genre and preserves its canonical and lists omission', async () => {
     render(tree()); await expectStations('Turkey');
-    fireEvent.click(screen.getByRole('link', { name: /^Station Turkey 1 0 / }));
+    fireEvent.click(screen.getByRole('link', { name: 'Station Turkey 1 0' }));
     await screen.findByText('Station route');
     const stationUrl = window.location.pathname;
     await waitFor(() => expect(pendingSeo.has(stationUrl)).toBe(true));

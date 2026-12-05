@@ -145,7 +145,7 @@ export default function StationDetails() {
   // Use useSeoRouting to get cleanPath which handles ALL translated URLs automatically
   const { cleanPath, getLocalizedUrl, navigateWithLanguage } = useSeoRouting();
   const [, setLocation] = useLocation();
-  useSearch();
+  const search = useSearch();
   
   // Extract station identifier from cleanPath (already reverse-translated to English)
   // This works for ALL 57 languages automatically: /bg/stantsiya/dance-wave-2 → /station/dance-wave-2
@@ -259,11 +259,16 @@ export default function StationDetails() {
   const chatTrigger = useRef<HTMLButtonElement>(null);
   const chatOpen = Boolean(station && chatStationId === station._id);
   const chatAvailable = /^[a-f0-9]{24}$/i.test(station?._id ?? '');
+  const requestedChat = chatAvailable && new URLSearchParams(search).get('chat') === '1' ? station?._id : undefined;
   const chatLabel = t('station_live_chat', language === 'tr' ? 'Canlı sohbet' : 'Live chat');
 
   useEffect(() => {
     setChatStationId(null);
   }, [identifier]);
+
+  useEffect(() => {
+    if (requestedChat) setChatStationId(requestedChat);
+  }, [identifier, requestedChat]);
 
   // Task #371: publish the station name into the layout breadcrumb so the
   // last crumb shows the real name (matches SSR's stationData.name) instead

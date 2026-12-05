@@ -87,15 +87,19 @@ describe('genre URL pagination', () => {
     expect(parseGenrePage(`?page=${MAX_GENRE_DIRECTORY_PAGE + 1}`)).toBe(MAX_GENRE_DIRECTORY_PAGE + 1);
   });
 
-  it('keeps initial deep page, click URL, unrelated query/hash, and back/forward state', async () => {
+  it('appends more genres and keeps the deep-link href and current query intact', async () => {
     visit('/de/genres?page=3&source=test#grid');
     render(listing());
     await screen.findByRole('heading', { name: 'Genre Austria 3' });
     expect(listCalls().every(url => url.searchParams.get('page') === '3')).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: '4' }));
+    const more = screen.getByRole('link', { name: 'see_more' });
+    expect(more).toHaveAttribute('href', '/de/genres?page=4&source=test#grid');
+    fireEvent.click(more);
     await screen.findByRole('heading', { name: 'Genre Austria 4' });
-    expect(window.location.search).toBe('?page=4&source=test');
+    expect(screen.getByRole('heading', { name: 'Genre Austria 3' })).toBeVisible();
+    expect(window.location.search).toBe('?page=3&source=test');
     expect(window.location.hash).toBe('#grid');
+    expect(screen.getByRole('link', { name: 'see_more' })).toHaveAttribute('href', '/de/genres?page=5&source=test#grid');
     backTo('/de/genres');
     await screen.findByRole('heading', { name: 'Genre Austria 1' });
     backTo('/de/genres?page=3');
@@ -109,7 +113,7 @@ describe('genre URL pagination', () => {
     view.rerender(listing('Germany'));
     await screen.findByRole('heading', { name: 'Genre Germany 1' });
     expect(listCalls().filter(url => url.searchParams.get('countryName') === 'Germany').every(url => url.searchParams.get('page') === '1')).toBe(true);
-    fireEvent.click(screen.getByRole('button', { name: '3' }));
+    visit('/de/genres?page=3');
     await screen.findByRole('heading', { name: 'Genre Germany 3' });
     fireEvent.change(screen.getByPlaceholderText('search_genre'), { target: { value: 'Jazz' } });
     await waitFor(() => expect(listCalls().at(-1)?.searchParams.get('search')).toBe('Jazz'));
@@ -160,33 +164,34 @@ describe('genre URL pagination', () => {
 });
 
 describe('genre detail and localized states', () => {
-  it('loads saved-country page two globally, with real hrefs, reload and browser back/forward', async () => {
+  it('appends global slices and preserves the explicit page URL, history and reload', async () => {
     localStorage.setItem('selectedCountry', 'Austria');
     visit('/de/genres/jazz?page=2&source=test#grid');
     const view = render(detail());
     await screen.findByText('Station global 2');
     expect(screen.getAllByTestId('station-card')).toHaveLength(GENRE_STATIONS_PAGE_SIZE);
-    expect(detailCalls().every(url => url.searchParams.get('page') === '2' && !url.searchParams.has('country') && url.searchParams.get('limit') === String(GENRE_STATIONS_PAGE_SIZE))).toBe(true);
-    expect(screen.getByRole('link', { name: '2' })).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByRole('link', { name: '1' })).toHaveAttribute('href', '/de/genres/jazz?source=test#grid');
-    expect(screen.getByRole('link', { name: '3' })).toHaveAttribute('href', '/de/genres/jazz?page=3&source=test#grid');
-    fireEvent.click(screen.getByRole('link', { name: '3' }));
+    expect(detailCalls()[0].searchParams.get('page')).toBe('2');
+    const more = screen.getByRole('link', { name: 'see_more' });
+    expect(more).toHaveAttribute('href', '/de/genres/jazz?page=3&source=test#grid');
+    fireEvent.click(more);
     await screen.findByText('Station global 3');
-    expect(window.location.search).toBe('?page=3&source=test');
+    expect(screen.getByText('Station global 2')).toBeInTheDocument();
+    expect(screen.getAllByTestId('station-card')).toHaveLength(GENRE_STATIONS_PAGE_SIZE * 2);
+    expect(window.location.search).toBe('?page=2&source=test');
     expect(window.location.hash).toBe('#grid');
+    expect(screen.getByRole('link', { name: 'see_more' })).toHaveAttribute('href', '/de/genres/jazz?page=4&source=test#grid');
+
+    visit('/de/genres/jazz?page=3&source=test#grid');
+    await waitFor(() => expect(screen.queryByText('Station global 2')).not.toBeInTheDocument());
+    await screen.findByText('Station global 3');
     act(() => window.history.back());
     await screen.findByText('Station global 2');
     act(() => window.history.forward());
     await screen.findByText('Station global 3');
-    fireEvent.click(screen.getByRole('link', { name: '1' }));
-    await screen.findByText('Station global 1');
-    expect(window.location.search).toBe('?source=test');
-    act(() => window.history.back());
-    await screen.findByText('Station global 3');
     view.unmount(); client.clear();
     render(detail());
     await screen.findByText('Station global 3');
-    expect(detailCalls().every(url => !url.searchParams.has('country'))).toBe(true);
+    expect(detailCalls().every(url => !url.searchParams.has('country') && url.searchParams.get('limit') === String(GENRE_STATIONS_PAGE_SIZE))).toBe(true);
   });
 
   it.each([{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 }])('leaves modified/middle page clicks to the browser: %j', async modifiers => {
@@ -197,7 +202,7 @@ describe('genre detail and localized states', () => {
     let prevented: boolean | undefined;
     const observe = (event: Event) => { prevented = event.defaultPrevented; event.preventDefault(); };
     window.addEventListener('click', observe, { once: true });
-    act(() => screen.getByRole('link', { name: '3' }).dispatchEvent(event));
+    act(() => screen.getByRole('link', { name: 'see_more' }).dispatchEvent(event));
     expect(prevented).toBe(false);
     expect(window.location.search).toBe('?page=2');
     expect(detailCalls()).toHaveLength(1);
@@ -212,8 +217,8 @@ describe('genre detail and localized states', () => {
     expect(detailCalls().filter(url => url.searchParams.get('country') === 'Germany').every(url => url.searchParams.get('page') === '1')).toBe(true);
     expect(window.location.search).toBe('?source=test');
     expect(window.location.hash).toBe('#grid');
-    expect(screen.queryByRole('link', { name: '2' })).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: '2' }));
+    expect(screen.queryByRole('link', { name: 'see_more' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'see_more' }));
     await screen.findByText('Station Germany 2');
     expect(window.location.search).toBe('?source=test');
     view.rerender(detail('Austria'));
@@ -221,19 +226,19 @@ describe('genre detail and localized states', () => {
     expect(detailCalls().filter(url => url.searchParams.get('country') === 'Austria').every(url => url.searchParams.get('page') === '1')).toBe(true);
     view.rerender(detail('all'));
     await screen.findByText('Station global 1');
-    expect(screen.getByRole('link', { name: '2' })).toHaveAttribute('href', '/de/genres/jazz?source=test&page=2#grid');
+    expect(screen.getByRole('link', { name: 'see_more' })).toHaveAttribute('href', '/de/genres/jazz?source=test&page=2#grid');
     expect(window.location.search).not.toContain('country');
   });
 
   it('keeps initial personal page one local, but an explicit pageN navigation is global', async () => {
     visit('/de/genres/jazz'); render(detail());
     await screen.findByText('Station Austria 1');
-    fireEvent.click(screen.getByRole('button', { name: '2' }));
+    fireEvent.click(screen.getByRole('button', { name: 'see_more' }));
     await screen.findByText('Station Austria 2');
     expect(window.location.search).toBe('');
     backTo('/de/genres/jazz?page=2');
     await screen.findByText('Station global 2');
-    expect(screen.getByRole('link', { name: '3' })).toHaveAttribute('href', '/de/genres/jazz?page=3');
+    expect(screen.getByRole('link', { name: 'see_more' })).toHaveAttribute('href', '/de/genres/jazz?page=3');
   });
 
   it.each(['personal-first', 'global-first'])('isolates cached global and personal page-two slices: %s', async order => {
@@ -248,25 +253,21 @@ describe('genre detail and localized states', () => {
       await screen.findByText('Station Germany 1');
     }
     const country = order === 'personal-first' ? 'Austria' : 'Germany';
-    fireEvent.click(screen.getByRole('button', { name: '2' }));
+    fireEvent.click(screen.getByRole('button', { name: 'see_more' }));
     await screen.findByText(`Station ${country} 2`);
     backTo('/de/genres/jazz?page=2');
     expect(screen.queryByText(`Station ${country} 2`)).not.toBeInTheDocument();
     await screen.findByText('Station global 2');
-    expect(screen.getByRole('link', { name: '2' })).toHaveAttribute('aria-current', 'page');
     const slices = client.getQueryCache().findAll().filter(query => String(query.queryKey[0]).endsWith('/stations'));
-    expect(slices.some(query => query.queryKey[2] === 'all' && (query.queryKey[1] as any).page === 2)).toBe(true);
-    expect(slices.some(query => query.queryKey[2] === country && (query.queryKey[1] as any).page === 2)).toBe(true);
+    expect(slices.some(query => query.queryKey[3] === 'all' && query.queryKey[1] === 2)).toBe(true);
+    expect(slices.some(query => query.queryKey[3] === country && JSON.stringify(query.state.data).includes('Station ' + country + ' 2'))).toBe(true);
   });
 
   it('preserves the public page and 15-card request when pagination switches to mobile', async () => {
     visit('/de/genres/jazz?page=6'); render(detail());
     await screen.findByText('Station global 6');
     act(() => { Object.defineProperty(window, 'innerWidth', { value: 375 }); window.dispatchEvent(new Event('resize')); });
-    expect(screen.getByRole('link', { name: '6' })).toHaveAttribute('aria-current', 'page');
-    const labels = getGenrePageLabels('de');
-    expect(screen.getByRole('link', { name: labels.previous })).toHaveAttribute('href', '/de/genres/jazz?page=5');
-    expect(screen.getByRole('link', { name: labels.next })).toHaveAttribute('href', '/de/genres/jazz?page=7');
+    expect(screen.getByRole('link', { name: 'see_more' })).toHaveAttribute('href', '/de/genres/jazz?page=7');
     expect(detailCalls()).toHaveLength(1);
     expect(detailCalls()[0].searchParams.get('limit')).toBe(String(GENRE_STATIONS_PAGE_SIZE));
     expect(window.location.search).toBe('?page=6');
@@ -276,23 +277,20 @@ describe('genre detail and localized states', () => {
     visit('/dz/genres/jazz?page=2'); const view = render(detail());
     await screen.findByText('Station Algeria 2');
     expect(detailCalls()[0].searchParams.get('country')).toBe('Algeria');
-    expect(screen.getByRole('link', { name: '3' })).toHaveAttribute('href', '/dz/genres/jazz?page=3');
+    expect(screen.getByRole('link', { name: 'see_more' })).toHaveAttribute('href', '/dz/genres/jazz?page=3');
     view.rerender(detail('Germany'));
     await screen.findByText('Station Germany 1');
     expect(window.location.search).toBe('');
-    fireEvent.click(screen.getByRole('button', { name: '2' }));
+    fireEvent.click(screen.getByRole('button', { name: 'see_more' }));
     await screen.findByText('Station Germany 2');
     expect(window.location.search).toBe('');
   });
 
-  it('keeps the native last page and its disabled next arrow instead of clamping to page one', async () => {
+  it('keeps the native last page and hides See More when there are no further pages', async () => {
     visit('/de/genres/jazz?page=10'); render(detail());
     await screen.findByText('Station global 10');
     expect(screen.getAllByTestId('station-card')).toHaveLength(13);
-    const labels = getGenrePageLabels('de');
-    expect(screen.getByRole('button', { name: labels.next })).toBeDisabled();
-    expect(screen.getByRole('link', { name: labels.previous })).toHaveAttribute('href', '/de/genres/jazz?page=9');
-    expect(screen.getByRole('link', { name: '10' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.queryByRole('link', { name: 'see_more' })).not.toBeInTheDocument();
     expect(window.location.search).toBe('?page=10');
   });
 

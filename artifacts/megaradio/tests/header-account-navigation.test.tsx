@@ -30,7 +30,7 @@ beforeEach(() => {
   } } });
   client.setQueryData(['/api/filters/countries'], ['Germany']);
   client.setQueryData(['/api/countries', 'rich'], [{ name: 'Germany', stationCount: 100 }]);
-  client.setQueryData(['/api/user/notifications', 'listener', 1, 10, 'all'], { notifications: [], unreadCount: 0 });
+  client.setQueryData(['/api/user/notifications', 'listener', 'web', 'desktop', 1, 10], { notifications: [], unreadCount: 0 });
 });
 afterEach(() => { cleanup(); client.clear(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
@@ -89,7 +89,7 @@ it('retains custom translations from the current locale in the account menu', as
 
 it('opens the conversation when a message notification is clicked', async () => {
   const senderId = 'bbbbbbbbbbbbbbbbbbbbbbbb';
-  client.setQueryData(['/api/user/notifications', 'listener', 1, 10, 'all'], {
+  client.setQueryData(['/api/user/notifications', 'listener', 'web', 'desktop', 1, 10], {
     notifications: [{ _id: 'message-notification', type: 'new_message', fromUserId: senderId, title: 'New message', read: true }],
     unreadCount: 0,
   });

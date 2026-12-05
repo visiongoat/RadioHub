@@ -178,14 +178,14 @@ it('missing notification photos show a default avatar while system icons and pri
 it('notification query failure is not mislabeled as an empty inbox',async () => {
   fetchMock.mockImplementation(async()=>json({},500));
   mount(<NotificationsView/>);
-  expect(await screen.findByRole('alert')).toHaveTextContent('could not be loaded');
-  expect(screen.queryByText('No notifications yet')).not.toBeInTheDocument();
+  expect(await screen.findByRole('alert')).toHaveTextContent('Benachrichtigungen konnten nicht geladen werden.');
+  expect(screen.queryByText('Noch keine Benachrichtigungen')).not.toBeInTheDocument();
 });
 
 it('notification tabs request server-filtered pages rather than filtering the current page',async () => {
   fetchMock.mockImplementation(async(url:string)=>json({notifications:[{_id:msgId,type:url.includes('category=social')?'follow':'system',read:true,title:url.includes('category=social')?'Older social item':'Latest system item',message:'Body',createdAt:'2026-01-01'}],pagination:{page:1,pages:1,total:1},unreadCount:0,categoryCounts:{all:40,social:1,stations:0,system:39}}));
   mount(<NotificationsView/>);await screen.findByText('Latest system item');
-  fireEvent.click(screen.getByRole('button',{name:'Social 1'}));
+  fireEvent.click(screen.getByRole('button',{name:'Sozial 1'}));
   expect(await screen.findByText('Older social item')).toBeInTheDocument();
   expect(fetchMock.mock.calls.some(([url])=>String(url).includes('page=1&limit=20&category=social'))).toBe(true);
 });

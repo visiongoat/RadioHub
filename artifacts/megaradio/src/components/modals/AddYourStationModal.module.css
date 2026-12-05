@@ -1,0 +1,431 @@
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9998;
+  background: rgb(0 0 0 / 40%);
+  backdrop-filter: blur(6.5px);
+}
+
+.dialog {
+  --station-control-height: 38px;
+  --station-control-font-size: 14px;
+  --station-dialog-height: calc(var(--station-viewport-height, 100dvh) - 24px);
+  position: fixed;
+  z-index: 9999;
+  inset-inline: 0;
+  top: calc(var(--station-viewport-top, 0px) + var(--station-viewport-height, 100dvh) / 2);
+  width: min(324px, calc(100% - 32px));
+  margin-inline: auto;
+  transform: translateY(-50%);
+  border: 1px solid #5b5b5b;
+  border-radius: 10px;
+  outline: none;
+  background: #101318;
+  color: #fff;
+  color-scheme: dark;
+  text-align: center;
+}
+
+.dialogScroller {
+  max-height: calc(var(--station-dialog-height) - 2px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 16px;
+  padding: 26px 21px 29px;
+}
+
+.title {
+  color: #ff4199;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 22px;
+}
+
+.description {
+  max-width: 250px;
+  margin: 9px auto 0;
+  font-size: 14px;
+  line-height: 16px;
+  text-wrap: pretty;
+}
+
+.form {
+  margin: 35px auto 0;
+  text-align: start;
+}
+
+.fields {
+  display: grid;
+  min-inline-size: 0;
+  gap: 8px;
+}
+
+.dialog .control {
+  display: block;
+  width: 100%;
+  height: var(--station-control-height);
+  min-width: 0;
+  padding: 0 15px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: #454545;
+  color: #fff;
+  font-size: var(--station-control-font-size);
+  font-weight: 500;
+  box-shadow: none;
+}
+
+.dialog .control::placeholder,
+.dialog .control[data-placeholder="true"] {
+  color: #b3b3b3;
+  opacity: 1;
+}
+
+.dialog .control:focus-visible,
+.dropzone:focus-visible,
+.removeLogo:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+.dialog .control[aria-invalid="true"],
+.dropzone[aria-invalid="true"] {
+  border-color: #ff5555;
+}
+
+.cityAnchor,
+.dialog .choiceTrigger {
+  position: relative;
+}
+
+.dialog .choiceTrigger {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  text-align: start;
+}
+
+.dialog .choiceTrigger,
+.dialog .hasDisclosure {
+  padding-inline-end: 48px;
+}
+
+.dialog .choiceTrigger[data-state="open"]:not([aria-invalid="true"]) {
+  border-color: #b3b3b3;
+}
+
+.choiceText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cityDisclosure {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  width: 48px;
+}
+
+.cityDisclosure:disabled {
+  opacity: .55;
+}
+
+.disclosure {
+  position: absolute;
+  inset-inline-end: 12px;
+  top: 50%;
+  display: grid;
+  width: 24px;
+  height: 24px;
+  transform: translateY(-50%);
+  place-items: center;
+  border-radius: 50%;
+  background: #373737;
+  pointer-events: none;
+}
+
+.disclosure img {
+  transform: rotate(-90deg);
+  transition: transform 140ms ease;
+}
+
+.disclosure[data-expanded="true"] img {
+  transform: rotate(90deg);
+}
+
+.dialog .options {
+  z-index: 1;
+  width: var(--radix-popover-trigger-width);
+  max-height: min(292px, var(--radix-popover-content-available-height));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+  border: 1px solid #393939;
+  border-radius: 6px;
+  background: #101010;
+  color: #fff;
+  text-align: start;
+  box-shadow: 0 12px 30px rgb(0 0 0 / 40%);
+}
+
+.command {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: transparent;
+  color: inherit;
+}
+
+.command [cmdk-input-wrapper] {
+  flex: none;
+  margin: 6px 6px 0;
+  border: 1px solid #4a4a4a;
+  border-radius: 5px;
+  background: #1d1d1d;
+}
+
+.command .optionSearch {
+  height: 38px;
+  font-size: 16px;
+}
+
+.optionList {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 6px;
+  scrollbar-width: thin;
+  scrollbar-color: #5b5b5b transparent;
+}
+
+.dialog .option {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 40px;
+  padding: 7px 9px;
+  border-radius: 5px;
+  color: #fff;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+.dialog .option:is(:hover, [data-current]) {
+  background: #282828;
+}
+
+.dialog .option:is([data-selected="true"], [aria-selected="true"]) {
+  background: #2d2d2d;
+  outline: 1px solid #ddd;
+  outline-offset: -1px;
+}
+
+.optionLabel {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.flag {
+  flex: none;
+  width: 24px;
+  height: 18px;
+  border-radius: 3px;
+  object-fit: cover;
+}
+
+.emptyOptions {
+  color: #b3b3b3;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .disclosure img {
+    transition: none;
+  }
+}
+
+.dropzone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  width: 100%;
+  min-height: 106px;
+  margin-top: 2px;
+  padding: 12px 12px 18px;
+  border: 1px dashed #9f9f9f;
+  border-radius: 5px;
+  background: #1b1b1b;
+  color: #c9c9c9;
+  text-align: center;
+}
+
+.dropzone:hover,
+.dragging {
+  border-color: #ff4199;
+  background: #252027;
+}
+
+.logoTitle {
+  color: #a0a0a0;
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 24px;
+}
+
+.logoInstruction {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 500;
+  margin-top: 9px;
+  line-height: 17px;
+  text-overflow: ellipsis;
+}
+
+.logoLimit {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 14px;
+}
+
+.removeLogo {
+  margin-top: 6px;
+  color: #ff80b8;
+  font-size: 14px;
+  text-decoration: underline;
+}
+
+.actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 17px;
+}
+
+.dialog .actions button {
+  width: 111px;
+  min-height: var(--station-control-height);
+  height: auto;
+  padding: 5px 8px;
+  border-radius: 5px;
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 24px;
+  white-space: normal;
+}
+
+.dialog .cancel {
+  border-color: #8d8d8d;
+  background: transparent;
+  color: #fff;
+}
+
+.dialog .cancel:hover {
+  background: #252525;
+}
+
+.dialog .send {
+  background: #ff4199;
+  color: #fff;
+}
+
+.dialog .send:hover {
+  background: #ed3288;
+}
+
+.error {
+  margin-top: 6px;
+  color: #ff6666;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.status {
+  margin-top: 24px;
+  color: #ff6666;
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.success {
+  color: #7ad664;
+}
+
+@media (max-width: 639px) {
+  /* Keep iOS from zooming the dialog when the keyboard opens. */
+  .dialog input.control:focus {
+    font-size: 16px;
+  }
+}
+
+@media (min-width: 640px) {
+  .dialog {
+    --station-control-height: 60px;
+    --station-control-font-size: 20px;
+    --station-dialog-height: calc(var(--station-viewport-height, 100dvh) - 32px);
+    width: 586px;
+    background: #0e0e0e;
+  }
+
+  .dialogScroller {
+    padding-block: 38px;
+  }
+
+  .title {
+    font-size: 22px;
+    line-height: 26px;
+  }
+
+  .description {
+    max-width: 304px;
+    margin-top: 20px;
+  }
+
+  .form {
+    max-width: 310px;
+    margin-top: 39px;
+  }
+
+  .fields {
+    gap: 13px;
+  }
+
+  .dialog .choiceTrigger,
+  .dialog .hasDisclosure {
+    padding-inline-end: 60px;
+  }
+
+  .cityDisclosure {
+    width: 60px;
+  }
+
+  .disclosure {
+    inset-inline-end: 10px;
+    width: 40px;
+    height: 40px;
+  }
+
+  .dropzone {
+    margin-top: 0;
+  }
+
+  .actions {
+    justify-content: center;
+    gap: 13px;
+    margin-top: 31px;
+  }
+
+  .error {
+    font-size: 16px;
+  }
+
+  .status {
+    margin-top: 32px;
+    font-size: 20px;
+  }
+}

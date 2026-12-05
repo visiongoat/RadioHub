@@ -1,0 +1,64 @@
+.genre-rail-mask {
+  position: relative;
+}
+
+.genre-rail {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.genre-rail:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: -2px;
+}
+
+.genre-rail-track {
+  display: flex;
+  width: max-content;
+  gap: 10px;
+}
+
+@media (min-width: 768px) {
+  .genre-rail-track {
+    gap: 20px;
+  }
+
+  .genre-rail-mask[data-scroll-end="true"]:not(:focus-within)::after,
+  .genre-rail-mask[data-scroll-start="true"]:not(:focus-within)::before {
+    position: absolute;
+    inset-block: 0;
+    width: min(87px, 30%);
+    content: "";
+    pointer-events: none;
+  }
+
+  .genre-rail-mask::after {
+    inset-inline-end: 0;
+  }
+
+  .genre-rail-mask::before {
+    inset-inline-start: 0;
+  }
+
+  .genre-rail-mask::after,
+  .genre-rail-mask:dir(rtl)::before {
+    background: linear-gradient(to left, #2f2f2f, transparent);
+  }
+
+  .genre-rail-mask::before,
+  .genre-rail-mask:dir(rtl)::after {
+    background: linear-gradient(to right, #2f2f2f, transparent);
+  }
+}
+
+@media (pointer: fine) {
+  .genre-rail {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+
+  .genre-rail:hover,
+  .genre-rail:focus-within {
+    scrollbar-color: #888 #2f2f2f;
+  }
+}

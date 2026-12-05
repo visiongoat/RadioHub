@@ -2,9 +2,11 @@ import { useState, useEffect, useContext, useRef, useMemo, useCallback, Suspense
 import { createPortal } from "react-dom";
 import { fetchStationCardList } from '@/lib/station-card-list-request';
 import { getLocalizedCountryDisplayName } from '@/utils/localized-country';
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { foldForSearch } from '@/utils/search-text';
+import { useQuery } from "@tanstack/react-query";
 import { apiRequest } from '@/lib/queryClient';
-import { notificationTarget } from '@/lib/notification-target';
+import { AccountNotifications } from './account-notifications';
+import { useAccountNotifications } from '@/hooks/useAccountNotifications';
 import { tvPairingLoginReturnTo, withAuthReturnTo } from '@/lib/safe-auth-return';
 import { Link, useLocation } from "wouter";
 import { User } from "lucide-react";
@@ -72,7 +74,7 @@ export default function RadioHeader({
   const [isMobileProfileMenuOpen, setIsMobileProfileMenuOpen] = useState(false);
   
   const { t, setLanguage, localeTranslations } = useTranslation();
-  const { getLocalizedUrl, cleanPath, navigateTranslated, currentLanguage } = useSeoRouting();
+  const { getLocalizedUrl, cleanPath, englishPath, navigateTranslated, currentLanguage } = useSeoRouting();
   const quickSearchCopy = getQuickSearchCopy(currentLanguage);
   const profileNavCopy = getProfileNavCopy(currentLanguage);
   const englishProfileNav = getProfileNavCopy('en');
@@ -221,7 +223,10 @@ export default function RadioHeader({
   useEffect(() => {
     if (!isNotificationDropdownOpen) return;
     const id = window.requestAnimationFrame(() => {
-      focusFirstInside(notificationDropdownRef.current);
+      const root = notificationDropdownRef.current;
+      const row = root?.querySelector<HTMLElement>('[data-testid^="notification-item-"]');
+      if (row) row.focus();
+      else focusFirstInside(root);
     });
     return () => window.cancelAnimationFrame(id);
   }, [isNotificationDropdownOpen, focusFirstInside]);
@@ -245,24 +250,12 @@ export default function RadioHeader({
   const { playStation } = useGlobalPlayer();
   const { user, isAuthenticated, isLoading: authLoading } = useAuth();
   const { isPremium } = usePremiumStatus();
-  const notificationQueryClient = useQueryClient();
-  const notificationUserId = user?._id || (user as any)?.id || '';
+  const notificationUserId = isAuthenticated ? (user?._id || (user as { id?: string } | null)?.id || '') : '';
+  const { data: notificationsData } = useAccountNotifications(notificationUserId, 'desktop', 1, true);
+  const unreadCount = notificationsData?.unreadCount ?? 0;
+  const currentPath = (englishPath || cleanPath).replace(/\/$/, '');
+  const genresActive = currentPath === '/genres' || currentPath.startsWith('/genres/');
 
-  // Fetch user notifications (with 30s polling for real-time message notifications)
-  const { data: notificationsData, isLoading: notificationsLoading, isError: notificationsError } = useQuery({
-    queryKey: ['/api/user/notifications', notificationUserId, 1, 10, 'all'],
-    queryFn: async ({ signal }) => {
-      const response = await apiRequest('GET', '/api/user/notifications?page=1&limit=10', { signal });
-      return response.json();
-    },
-    enabled: !!isAuthenticated && !!notificationUserId,
-    refetchInterval: 30_000,
-    staleTime: 10_000,
-  });
-
-  const notifications = (notificationsData as any)?.notifications || [];
-  const unreadCount = (notificationsData as any)?.unreadCount || 0;
-  
   // Debounce search query
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -322,7 +315,7 @@ export default function RadioHeader({
       }
       
       // Check for notification dropdown clicks (button or dropdown itself)
-      const notificationElements = document.querySelectorAll('button[aria-label="Notifications"], [data-notification-dropdown]');
+      const notificationElements = document.querySelectorAll('[data-notification-trigger], [data-notification-dropdown]');
       let clickedNotificationElement = false;
       for (let i = 0; i < notificationElements.length; i++) {
         if (notificationElements[i].contains(target)) {
@@ -414,17 +407,6 @@ export default function RadioHeader({
       ? t('nav_global', 'Global')
       : getLocalizedCountryDisplayName(selectedCountry, currentLanguage),
   [selectedCountry, currentLanguage, t]);
-
-  // Filter countries based on search.
-  // SEARCH FOLD (2026-07-04): diacritic-insensitive matching so 'turk' finds
-  // 'Türkiye', 'cote' finds 'Côte d'Ivoire', etc. NFD strips combining marks;
-  // the explicit Turkish dotless-i mappings cover the one case NFD doesn't.
-  const foldForSearch = (v: string): string =>
-    v
-      .toLowerCase()
-      .replace(/\u0131/g, 'i') // dotless i
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '');
 
   const filteredCountries = useMemo(() => {
     if (!countries) return [];
@@ -860,7 +842,7 @@ export default function RadioHeader({
   const countryPanelStyle = countryAnchor ? (() => {
     const rect = countryAnchor.getBoundingClientRect();
     const inForm = countryAnchor.hasAttribute('data-country-picker-form');
-    const width = Math.min(window.innerWidth - 32, inForm ? rect.width : window.innerWidth >= 1280 ? 239 : 300);
+    const width = Math.min(window.innerWidth - 32, inForm ? rect.width : 340);
     const below = window.innerHeight - rect.bottom - 24;
     const above = rect.top - 24;
     const openAbove = inForm && below < 220 && above > below;
@@ -907,12 +889,12 @@ export default function RadioHeader({
             </div>
 
             <div className="ml-auto hidden min-w-0 items-center gap-3 xl:flex min-[1400px]:gap-4 2xl:gap-5 [&>.nav-item]:min-w-0 [&>.nav-item]:truncate [&>.nav-item]:px-0 [&>.nav-item]:text-sm min-[1400px]:[&>.nav-item]:text-[15px]">
-              <Link href={getLocalizedUrl("/genres")} title={t('nav_genres', 'Genres')} className="nav-item">{t('nav_genres', 'Genres')}</Link>
-              <button type="button" className="nav-item" aria-haspopup="dialog" onClick={event => setAddStationTrigger(event.currentTarget)}>
+              <Link href={getLocalizedUrl("/genres")} title={t('nav_genres', 'Genres')} className="nav-item" aria-current={genresActive ? 'page' : undefined}>{t('nav_genres', 'Genres')}</Link>
+              <button type="button" className="nav-item" aria-haspopup="dialog" aria-expanded={Boolean(addStationTrigger)} onClick={event => setAddStationTrigger(event.currentTarget)}>
                 {t('nav_add_your_station', currentLanguage === 'tr' ? 'Radyonu Ekle' : 'Add Your Radio')}
               </button>
               {isAuthenticated ? (
-                <Link href={getLocalizedUrl('/profile/favorites')} className="nav-item">
+                <Link href={getLocalizedUrl('/profile/favorites')} className="nav-item" aria-current={currentPath === '/profile/favorites' ? 'page' : undefined}>
                   {profileNavLabel('nav_your_favorites', 'favorites')}
                 </Link>
               ) : (
@@ -945,14 +927,15 @@ export default function RadioHeader({
                     onClick={toggleNotificationDropdown}
                     className="relative flex items-center justify-center flex-shrink-0 max-sm:absolute max-sm:left-[96px] max-sm:top-[23px]"
                     style={{ width: '24px', height: '24px' }}
-                    aria-label="Notifications"
+                    aria-label={t('notifications_title', currentLanguage === 'tr' ? 'Bildirimler' : 'Notifications')}
+                    data-notification-trigger
                     aria-haspopup="dialog"
                     aria-expanded={isNotificationDropdownOpen}
                     data-testid="button-notifications-mobile"
                   >
-                    <img src={notificationIcon} alt="Notifications" style={{ width: '24px', height: '24px' }} />
+                    <img src={notificationIcon} alt="" style={{ width: '24px', height: '24px' }} />
                     {unreadCount > 0 && (
-                      <span className="absolute bg-[#FF4199]" style={{ width: '8px', height: '8px', borderRadius: '30px', top: '1px', right: '0px' }} />
+                      <span aria-hidden="true" data-testid="notification-unread-indicator" className="absolute bg-[#FF4199]" style={{ width: '8px', height: '8px', borderRadius: '30px', top: '1px', right: '0px' }} />
                     )}
                   </button>
                   
@@ -1136,14 +1119,15 @@ export default function RadioHeader({
                     onClick={toggleNotificationDropdown}
                     className="hidden xl:flex relative items-center justify-center"
                     style={{ width: '24px', height: '24px' }}
-                    aria-label="Notifications"
+                    aria-label={t('notifications_title', currentLanguage === 'tr' ? 'Bildirimler' : 'Notifications')}
+                    data-notification-trigger
                     aria-haspopup="dialog"
                     aria-expanded={isNotificationDropdownOpen}
                     data-testid="button-notifications-desktop"
                   >
-                    <img src={notificationIcon} alt="Notifications" style={{ width: '24px', height: '24px' }} />
+                    <img src={notificationIcon} alt="" style={{ width: '24px', height: '24px' }} />
                     {unreadCount > 0 && (
-                      <span className="absolute bg-[#FF4199]" style={{ width: '8px', height: '8px', borderRadius: '30px', top: '1px', right: '0px' }} />
+                      <span aria-hidden="true" data-testid="notification-unread-indicator" className="absolute bg-[#FF4199]" style={{ width: '8px', height: '8px', borderRadius: '30px', top: '1px', right: '0px' }} />
                     )}
                   </button>
 
@@ -1493,6 +1477,8 @@ export default function RadioHeader({
         >
           <div className="flex max-h-[inherit] flex-col overflow-hidden p-[15px] text-sm">
             <div className="relative mb-3 shrink-0">
+              <img src="/icons/country-picker-search.svg" alt="" width={18} height={18}
+                className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={countrySearchQuery}
@@ -1505,7 +1491,7 @@ export default function RadioHeader({
                 aria-controls="header-country-list-auth"
                 aria-activedescendant={activeCountryId ? `header-country-auth-${activeCountryId}` : undefined}
                 aria-autocomplete="list"
-                className="h-[38px] w-full rounded-[5px] border-2 border-[#5c5c5c] bg-[#1b1b1b] px-3 text-sm text-white placeholder:text-white/70 transition-colors focus:border-[#8f8f95] focus:outline-none focus:ring-0"
+                className="h-[38px] w-full rounded-[5px] border-2 border-[#5c5c5c] bg-[#1b1b1b] ps-10 pe-3 text-sm text-white placeholder:text-white/70 transition-colors focus:border-[#8f8f95] focus:outline-none focus:ring-0"
                 placeholder={t('general_search_countries', 'Search countries...')}
                 autoFocus
               />
@@ -1525,13 +1511,13 @@ export default function RadioHeader({
                 role="option"
                 aria-selected={activeCountryId === 'global'}
                 onMouseEnter={() => setActiveCountryById('global')}
-                className={`relative flex cursor-pointer select-none items-center rounded-[5px] px-2 py-1.5 hover:bg-[#2A2A2A] ${activeCountryId === 'global' ? countryActiveClass : ''}`}
+                className={`relative flex cursor-pointer select-none items-center min-h-[38px] gap-3 rounded-[5px] px-2 py-1 hover:bg-[#2A2A2A] ${activeCountryId === 'global' ? countryActiveClass : ''}`}
                 onClick={() => {
                   onCountryChange?.("all", true);
                   closeCountryDropdownAndRestoreFocus();
                 }}
               >
-                <span className="pr-4">
+                <span className="grid w-7 shrink-0 place-items-center">
                   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="h-6 w-6 fill-[#FF4199]">
                     <path fillRule="evenodd" d="M12 2.25c-5.385 0-9.75 4.365-9.75 9.75s4.365 9.75 9.75 9.75 9.75-4.365 9.75-9.75S17.385 2.25 12 2.25ZM6.262 6.072a8.25 8.25 0 1010.562-.766 4.5 4.5 0 01-1.318 1.357L14.25 7.5l.165.33a.809.809 0 01-1.086 1.085l-.604-.302a1.125 1.125 0 00-1.298.21l-.132.131c-.439.44-.439 1.152 0 1.591l.296.296c.256.257.622.374.98.314l1.17-.195c.323-.054.654.036.905.245l1.33 1.108c.32.267.46.694.358 1.1a8.7 8.7 0 01-2.288 4.04l-.723.724a1.125 1.125 0 01-1.298.21l-.153-.076a1.125 1.125 0 01-.622-1.006v-1.089c0-.298-.119-.585-.33-.796l-1.347-1.347a1.125 1.125 0 01-.21-1.298L9.75 12l-1.64-1.64a6 6 0 01-1.676-3.257l-.172-1.03Z" clipRule="evenodd" />
                   </svg>
@@ -1550,7 +1536,7 @@ export default function RadioHeader({
                   role="option"
                   aria-selected={isActive}
                   onMouseEnter={() => setActiveCountryById(itemId)}
-                  className={`relative flex cursor-pointer select-none items-center rounded-[5px] px-2 py-1.5 hover:bg-[#2A2A2A] ${isActive ? countryActiveClass : ''}`}
+                  className={`relative flex cursor-pointer select-none items-center min-h-[38px] gap-3 rounded-[5px] px-2 py-1 hover:bg-[#2A2A2A] ${isActive ? countryActiveClass : ''}`}
                   onClick={() => {
                     onCountryChange?.(country.name, true);
                     setSelectedCountryObj({ name: country.name, code: country.code ?? '' });
@@ -1562,7 +1548,7 @@ export default function RadioHeader({
                   }}
                   title={country.displayName}
                 >
-                  <span className="pr-3 flex items-center justify-center w-10 flex-shrink-0">
+                  <span className="grid w-7 shrink-0 place-items-center">
                     {country.code ? (
                       <img
                         src={countryFlagUrl(country.code)}
@@ -1583,8 +1569,8 @@ export default function RadioHeader({
                       </span>
                     )}
                   </span>
-                  <span className="flex-1 min-w-0 truncate text-white">{country.displayName}</span>
-                  {typeof country.stationCount === 'number' && <span className="ms-2 shrink-0 text-xs tabular-nums text-[#bcbcc0]">
+                  <span className="flex-1 min-w-0 break-words text-white">{country.displayName}</span>
+                  {typeof country.stationCount === 'number' && <span className="shrink-0 text-xs tabular-nums text-[#bcbcc0]">
                     {country.stationCount.toLocaleString(currentLanguage)}
                   </span>}
                 </div>
@@ -1608,6 +1594,8 @@ export default function RadioHeader({
         >
           <div className="flex max-h-[inherit] flex-col overflow-hidden p-[15px] text-sm">
             <div className="relative mb-3 shrink-0">
+              <img src="/icons/country-picker-search.svg" alt="" width={18} height={18}
+                className="pointer-events-none absolute start-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={countrySearchQuery}
@@ -1620,7 +1608,7 @@ export default function RadioHeader({
                 aria-controls="header-country-list-unauth"
                 aria-activedescendant={activeCountryId ? `header-country-unauth-${activeCountryId}` : undefined}
                 aria-autocomplete="list"
-                className="h-[38px] w-full rounded-[5px] border-2 border-[#5c5c5c] bg-[#1b1b1b] px-3 text-sm text-white placeholder:text-white/70 transition-colors focus:border-[#8f8f95] focus:outline-none focus:ring-0"
+                className="h-[38px] w-full rounded-[5px] border-2 border-[#5c5c5c] bg-[#1b1b1b] ps-10 pe-3 text-sm text-white placeholder:text-white/70 transition-colors focus:border-[#8f8f95] focus:outline-none focus:ring-0"
                 placeholder={t('general_search_countries', 'Search countries...')}
                 autoFocus
               />
@@ -1640,18 +1628,18 @@ export default function RadioHeader({
                 role="option"
                 aria-selected={activeCountryId === 'global'}
                 onMouseEnter={() => setActiveCountryById('global')}
-                className={`relative flex cursor-pointer select-none items-center rounded-[5px] px-2 py-1.5 hover:bg-[#2A2A2A] ${activeCountryId === 'global' ? countryActiveClass : ''}`}
+                className={`relative flex cursor-pointer select-none items-center min-h-[38px] gap-3 rounded-[5px] px-2 py-1 hover:bg-[#2A2A2A] ${activeCountryId === 'global' ? countryActiveClass : ''}`}
                 onClick={() => {
                   onCountryChange?.("all", true);
                   closeCountryDropdownAndRestoreFocus();
                 }}
               >
-                <span className="pr-3 flex items-center justify-center w-10 flex-shrink-0">
+                <span className="grid w-7 shrink-0 place-items-center">
                   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="h-6 w-6 fill-[#FF4199]">
                     <path fillRule="evenodd" d="M12 2.25c-5.385 0-9.75 4.365-9.75 9.75s4.365 9.75 9.75 9.75 9.75-4.365 9.75-9.75S17.385 2.25 12 2.25ZM6.262 6.072a8.25 8.25 0 1010.562-.766 4.5 4.5 0 01-1.318 1.357L14.25 7.5l.165.33a.809.809 0 01-1.086 1.085l-.604-.302a1.125 1.125 0 00-1.298.21l-.132.131c-.439.44-.439 1.152 0 1.591l.296.296c.256.257.622.374.98.314l1.17-.195c.323-.054.654.036.905.245l1.33 1.108c.32.267.46.694.358 1.1a8.7 8.7 0 01-2.288 4.04l-.723.724a1.125 1.125 0 01-1.298.21l-.153-.076a1.125 1.125 0 01-.622-1.006v-1.089c0-.298-.119-.585-.33-.796l-1.347-1.347a1.125 1.125 0 01-.21-1.298L9.75 12l-1.64-1.64a6 6 0 01-1.676-3.257l-.172-1.03Z" clipRule="evenodd" />
                   </svg>
                 </span>
-                <span className="flex-1 min-w-0 truncate text-white font-medium">{t('nav_global', 'Global')}</span>
+                <span className="flex-1 min-w-0 break-words text-white font-medium">{t('nav_global', 'Global')}</span>
               </div>
               {filteredCountries.map((country, index: number) => {
                 // Unique per row even when ISO-code fallbacks collide.
@@ -1665,7 +1653,7 @@ export default function RadioHeader({
                   role="option"
                   aria-selected={isActive}
                   onMouseEnter={() => setActiveCountryById(itemId)}
-                  className={`relative flex cursor-pointer select-none items-center rounded-[5px] px-2 py-1.5 hover:bg-[#2A2A2A] ${isActive ? countryActiveClass : ''}`}
+                  className={`relative flex cursor-pointer select-none items-center min-h-[38px] gap-3 rounded-[5px] px-2 py-1 hover:bg-[#2A2A2A] ${isActive ? countryActiveClass : ''}`}
                   onClick={() => {
                     onCountryChange?.(country.name, true);
                     localStorage.setItem('selectedCountry', country.name);
@@ -1676,7 +1664,7 @@ export default function RadioHeader({
                   }}
                   title={country.displayName}
                 >
-                  <span className="pr-3 flex items-center justify-center w-10 flex-shrink-0">
+                  <span className="grid w-7 shrink-0 place-items-center">
                     {country.code ? (
                       <img
                         src={countryFlagUrl(country.code)}
@@ -1697,8 +1685,8 @@ export default function RadioHeader({
                       </span>
                     )}
                   </span>
-                  <span className="flex-1 min-w-0 truncate text-white">{country.displayName}</span>
-                  {typeof country.stationCount === 'number' && <span className="ms-2 shrink-0 text-xs tabular-nums text-[#bcbcc0]">
+                  <span className="flex-1 min-w-0 break-words text-white">{country.displayName}</span>
+                  {typeof country.stationCount === 'number' && <span className="shrink-0 text-xs tabular-nums text-[#bcbcc0]">
                     {country.stationCount.toLocaleString(currentLanguage)}
                   </span>}
                 </div>
@@ -1711,159 +1699,20 @@ export default function RadioHeader({
       );
       })()}
 
-      {/* Notification Dropdown - Portal rendered - Figma: 331x312px, border-radius 4px, border 1px #4D4D4D */}
-      {isNotificationDropdownOpen && isAuthenticated && (() => {
-        const isDesktop = window.innerWidth >= 1280;
-        const rect = isDesktop
-          ? notificationButtonDesktopRef.current?.getBoundingClientRect()
-          : notificationButtonRef.current?.getBoundingClientRect();
-        const dropdownWidth = isDesktop ? 331 : Math.min(window.innerWidth - 32, 331);
-        const left = isDesktop 
-          ? (rect ? rect.right - dropdownWidth : 'auto')
-          : undefined;
-        const right = !isDesktop ? 16 : undefined;
-        const top = rect ? (window.scrollY + rect.bottom + 12) : 'auto';
-        
+      {isNotificationDropdownOpen && notificationUserId && (() => {
+        const rect = lastNotificationTriggerRef.current?.getBoundingClientRect();
+        const width = Math.min(window.innerWidth - 24, 372);
+        const left = Math.max(12, Math.min((rect?.right ?? window.innerWidth) - width, window.innerWidth - width - 12));
         return createPortal(
-        <div 
-          ref={notificationDropdownRef}
-          data-notification-dropdown
-          className="fixed bg-black shadow-2xl z-50"
-          style={{
-            width: dropdownWidth,
-            height: '312px',
-            top: top,
-            left: left,
-            right: right,
-            borderRadius: '4px',
-            border: '1px solid #4D4D4D'
-          }}
-          role="dialog"
-          aria-label={t('notifications_title', 'Notifications')}
-          tabIndex={-1}
-          onKeyDown={buildDropdownKeyHandler(
-            notificationDropdownRef,
-            closeNotificationDropdownAndRestoreFocus
-          )}
-          data-testid="notification-dropdown"
-        >
-          {/* Header - Figma: Ubuntu Medium 14px, no icon */}
-          <div className="px-[19px] py-[14px]">
-            <span className="font-ubuntu font-medium text-white" style={{ fontSize: '14px', lineHeight: '100%' }}>
-              {t('notifications_title', 'Notifications')}
-            </span>
-          </div>
-          
-          {/* Notifications List - Figma: item layout 248x32px, left 19px - scrollbar hidden */}
-          <div className="overflow-y-auto scrollbar-hide" style={{ maxHeight: 'calc(312px - 42px)', scrollbarWidth: 'none', msOverflowStyle: 'none' } as React.CSSProperties}>
-            {notificationsError ? <p role="alert">{t('notifications_load_failed', 'Notifications could not be loaded.')}</p> : notificationsLoading ? (
-              <div className="flex items-center justify-center py-8">
-                <div className="animate-spin rounded-full h-5 w-5 border-2 border-gray-500 border-t-white"></div>
-              </div>
-            ) : notifications.length > 0 ? (
-              notifications.map((notification: any, index: number) => {
-                const fromUser = typeof notification.fromUserId === 'object' ? notification.fromUserId : null;
-                const isMessage = notification.type === 'new_message';
-                const isFollow = notification.type === 'follow' || notification.type === 'unfollow';
-                const isStation = notification.type === 'new_station';
-                const isUnread = !notification.read && !notification.isRead;
-
-                const handleNotifClick = async () => {
-                  const destination = notificationTarget(notification, currentLanguage);
-                  if (destination) { setIsNotificationDropdownOpen(false); setLocation(destination); }
-                  if (notification._id && isUnread) {
-                    apiRequest('PATCH', `/api/user/notifications/${encodeURIComponent(notification._id)}/read`)
-                      .then(() => notificationQueryClient.invalidateQueries({ queryKey: ['/api/user/notifications'] })).catch(() => {});
-                  }
-                };
-
-                return (
-                <div 
-                  key={notification._id || index}
-                  onClick={handleNotifClick}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      handleNotifClick();
-                    }
-                  }}
-                  role="button"
-                  tabIndex={0}
-                  className="flex items-center gap-3 hover:bg-[#1A1A1A] focus:bg-[#1A1A1A] focus:outline-none focus:ring-2 focus:ring-[#FF4199] focus:ring-inset transition-colors cursor-pointer relative"
-                  style={{ padding: '8px 19px', minHeight: '48px', background: isUnread ? 'rgba(255,65,153,0.05)' : undefined }}
-                  data-testid={`notification-item-${index}`}
-                >
-                  {isUnread && <div className="absolute left-2 top-1/2 -translate-y-1/2 w-1.5 h-1.5 rounded-full bg-[#FF4199]" />}
-                  {/* Icon - 32x32px */}
-                  <div 
-                    className="flex-shrink-0 overflow-hidden"
-                    style={{ width: '32px', height: '32px', borderRadius: '16.49px' }}
-                    aria-hidden="true"
-                  >
-                    {isStation && notification.data?.stationFavicon ? (
-                      <img 
-                        src={notification.data.stationFavicon} 
-                        alt="" 
-                        className="w-full h-full object-cover"
-                        onError={(e) => { (e.target as HTMLImageElement).style.display = 'none'; }}
-                      />
-                    ) : (isFollow || isMessage) && fromUser ? (
-                      <PublicProfileAvatar profile={fromUser} name="" size={32} className="h-full w-full" />
-                    ) : (
-                      <div className="w-full h-full bg-[#2F2F2F] flex items-center justify-center">
-                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className="w-4 h-4 text-gray-400">
-                          <path fillRule="evenodd" d="M7.5 6a4.5 4.5 0 119 0 4.5 4.5 0 01-9 0zM3.751 20.105a8.25 8.25 0 0116.498 0 .75.75 0 01-.437.695A18.683 18.683 0 0112 22.5c-2.786 0-5.433-.608-7.812-1.7a.75.75 0 01-.437-.695z" clipRule="evenodd" />
-                        </svg>
-                      </div>
-                    )}
-                  </div>
-                  
-                  {/* Content */}
-                  <div className="flex-1 min-w-0">
-                    <div className="font-ubuntu font-medium text-white truncate" style={{ fontSize: '14px', lineHeight: '100%' }}>
-                      {isStation
-                        ? `${notification.data?.stationSlug?.split('-').map((w: string) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ') || notification.title?.replace(' Added', '') || 'Station'} added. Click to listen!`
-                        : isMessage && fromUser
-                          ? `${fromUser.fullName || fromUser.username || 'Someone'} size mesaj yazdı`
-                          : notification.title || t('notifications_new_station', 'New notification')}
-                    </div>
-                    <div className="font-ubuntu font-normal mt-1" style={{ fontSize: '14px', lineHeight: '100%', color: '#777777' }}>
-                      {notification.createdAt ? (
-                        (() => {
-                          const date = new Date(notification.createdAt);
-                          const now = new Date();
-                          const diffMs = now.getTime() - date.getTime();
-                          const diffMins = Math.floor(diffMs / (1000 * 60));
-                          const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
-                          const diffDays = Math.floor(diffHours / 24);
-                          if (diffDays > 0) return `${diffDays} day${diffDays > 1 ? 's' : ''} ago`;
-                          if (diffHours > 0) return `${diffHours} hour${diffHours > 1 ? 's' : ''} ago`;
-                          if (diffMins > 0) return `${diffMins} min ago`;
-                          return 'Just now';
-                        })()
-                      ) : '1 day ago'}
-                    </div>
-                  </div>
-                </div>
-                );
-              })
-            ) : (
-              <div className="flex flex-col items-center justify-center py-8 px-4 text-center">
-                <div 
-                  className="flex items-center justify-center bg-[#2F2F2F] mb-3"
-                  style={{ width: '32px', height: '32px', borderRadius: '16.49px' }}
-                >
-                  <img src={notificationIcon} alt="" style={{ width: '16px', height: '16px', opacity: 0.5 }} />
-                </div>
-                <span className="font-ubuntu" style={{ fontSize: '14px', color: '#777777' }}>
-                  {t('notifications_empty', 'No notifications yet')}
-                </span>
-              </div>
-            )}
-          </div>
-        </div>,
-        document.body
-      );
+          <div ref={notificationDropdownRef} data-notification-dropdown role="dialog" tabIndex={-1}
+            aria-label={t('notifications_title', currentLanguage === 'tr' ? 'Bildirimler' : 'Notifications')}
+            className="fixed z-50 flex max-h-[min(460px,calc(100dvh-105px))] flex-col overflow-hidden rounded-lg border border-[#454545] bg-[#101010] shadow-2xl"
+            style={{ width, left, top: (rect?.bottom ?? 0) + 10 }}
+            onKeyDown={buildDropdownKeyHandler(notificationDropdownRef, closeNotificationDropdownAndRestoreFocus)}
+            data-testid="notification-dropdown">
+            <AccountNotifications key={notificationUserId} owner={notificationUserId} onNavigate={closeNotificationDropdownAndRestoreFocus} />
+          </div>, document.body,
+        );
       })()}
 
       {/* Mobile Profile Dropdown Portal */}

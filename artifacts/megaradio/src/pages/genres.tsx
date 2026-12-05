@@ -1,22 +1,13 @@
 import { genreDisplayName, genreSearchQuery } from '@workspace/seo-shared/genre-localization';
-import { useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "react";
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { GenrePageTitle } from "@/components/layout/genre-page-title";
 import { useSeoRouting } from "@/hooks/useSeoRouting";
 import { useTranslation } from "@/hooks/useTranslation";
 import { useGenreMobileViewport, useGenrePagination } from '@/hooks/useGenrePageState';
 import { getGenrePageLabels } from '@/utils/genre-page-labels';
-import { Swiper, SwiperSlide } from 'swiper/react';
-import { FreeMode } from 'swiper/modules';
-import type { Swiper as GenreSwiper } from 'swiper';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
-import 'swiper/css';
-import 'swiper/css/free-mode';
-
-// Import icons
-import arrowLeftIcon from "@assets/arrow-left.png";
-import arrowRightIcon from "@assets/arrow-right.png";
+import './genres.css';
 
 interface Genre {
   _id: string;
@@ -59,28 +50,32 @@ export default function GenresPage({
   const isMobile = useGenreMobileViewport();
   const limit = isMobile ? 9 : 27;
   const countryParam = getPreferredCountryCode(selectedCountry) || 'global';
-  const { currentPage, changePage: handlePageChange } = useGenrePagination(JSON.stringify([countryParam, canonicalSearch, limit]));
+  const filterScope = JSON.stringify([countryParam, canonicalSearch, limit]);
+  const { currentPage, pageHref } = useGenrePagination(filterScope);
 
-  // Fetch genres from 7-day cache (precomputed endpoint)
-  const { data: genresResponse, isLoading: genresLoading, isError: genresError, refetch: retryGenres, isFetching: genresFetching } = useQuery({
+  const genreQuery = useInfiniteQuery({
     queryKey: ['/api/genres/precomputed', currentPage, canonicalSearch, countryParam, limit],
-    queryFn: async ({ signal }) => {
+    initialPageParam: currentPage,
+    queryFn: async ({ pageParam, signal }) => {
       const params = new URLSearchParams({
         countryName: countryParam,
-        page: currentPage.toString(),
+        page: pageParam.toString(),
         limit: String(limit),
-        search: canonicalSearch
+        search: canonicalSearch,
+        excludeFeatured: String(!canonicalSearch),
       });
       
       const response = await fetch(`/api/genres/precomputed?${params}`, { signal });
       if (!response.ok) throw new Error('Failed to fetch genres');
       return await response.json() as GenresResponse;
     },
+    getNextPageParam: (lastPage, _pages, lastPageNumber) =>
+      lastPage.data.length > 0 && lastPageNumber < lastPage.totalPages ? lastPageNumber + 1 : undefined,
     staleTime: 7 * 24 * 60 * 60 * 1000, // 7 days
   });
 
   // Fetch popular genres from 7-day cache (top 5 by station count)
-  const { data: popularGenresResponse, isLoading: popularLoading, isError: popularError, refetch: retryPopular, isFetching: popularFetching } = useQuery({
+  const { data: popularGenresResponse, isLoading: popularLoading, isError: popularError, refetch: retryPopular, isFetching: popularFetching } = useQuery<Genre[]>({
     queryKey: ['/api/genres/popular', countryParam],
     queryFn: async ({ signal }) => {
       const params = new URLSearchParams({
@@ -98,28 +93,70 @@ export default function GenresPage({
   });
 
   const popularGenres = popularGenresResponse || [];
-  const genres = genresResponse?.data || [];
-  const totalGenres = genresResponse?.count || 0;
-  const totalPages = genresResponse?.totalPages || 1;
-
-  const popularTrack = useRef<GenreSwiper | null>(null);
+  const genres = [...new Map(
+    genreQuery.data?.pages.flatMap(page => page.data.map(genre => [genre.slug, genre] as const)),
+  ).values()];
+  const nextPage = currentPage + (genreQuery.data?.pages.length ?? 1);
+  const railRef = useRef<HTMLDivElement>(null);
+  const genreGrid = useRef<HTMLDivElement>(null);
+  const nextFocus = useRef<{ scope: string; index: number } | null>(null);
+  const focusScope = JSON.stringify([filterScope, currentPage]);
   const [trackEdges, setTrackEdges] = useState({ atStart: true, atEnd: true });
-  const updateTrackEdges = (swiper: GenreSwiper, progress = swiper.progress) => {
-    const atStart = swiper.isLocked || progress <= 0.01;
-    const atEnd = swiper.isLocked || progress >= 0.99;
-    setTrackEdges(previous => previous.atStart === atStart && previous.atEnd === atEnd
-      ? previous : { atStart, atEnd });
-  };
+
+  useEffect(() => {
+    const rail = railRef.current;
+    if (!rail || !popularGenresResponse?.length) return;
+    const update = () => {
+      const offset = Math.abs(rail.scrollLeft);
+      const atStart = offset <= 1;
+      const atEnd = rail.scrollWidth - rail.clientWidth - offset <= 1;
+      setTrackEdges(previous => previous.atStart === atStart && previous.atEnd === atEnd
+        ? previous : { atStart, atEnd });
+    };
+    update();
+    rail.addEventListener('scroll', update, { passive: true });
+    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(update);
+    resize?.observe(rail);
+    if (rail.firstElementChild) resize?.observe(rail.firstElementChild);
+    return () => {
+      rail.removeEventListener('scroll', update);
+      resize?.disconnect();
+    };
+  }, [countryParam, popularGenresResponse]);
+
+  useLayoutEffect(() => {
+    const requested = nextFocus.current;
+    if (!requested) return;
+    if (requested.scope !== focusScope || genreQuery.isFetchNextPageError) {
+      nextFocus.current = null;
+    } else if (genres.length > requested.index) {
+      nextFocus.current = null;
+      const firstAdded = genreGrid.current?.children[requested.index];
+      if (firstAdded instanceof HTMLElement) firstAdded.focus({ preventScroll: true });
+    }
+  }, [focusScope, genreQuery.isFetchNextPageError, genres.length]);
+
+  function loadMore(event: MouseEvent<HTMLAnchorElement>) {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    event.preventDefault();
+    if (genreQuery.isFetching || !genreQuery.hasNextPage) return;
+    if (event.detail === 0) nextFocus.current = { scope: focusScope, index: genres.length };
+    void genreQuery.fetchNextPage({ cancelRefetch: false });
+  }
 
   const searchLabel = t('search_genre', 'Search genre');
+  const popularLabel = t('popular', 'Popular');
 
   return (
     <div>
       <GenrePageTitle title={labels.genres} />
       <div className="container pb-10 pt-4 text-white max-sm:!px-5 md:pt-5">
-        <div className="mb-2.5 grid gap-4 overflow-hidden rounded-[8px] bg-[#2f2f2f] pb-3 ps-[11px] pt-3 md:mb-5 md:min-h-[91px] md:grid-cols-[minmax(0,453px)_minmax(0,1fr)] md:items-center md:gap-[35px] md:py-5 md:ps-[18px] md:pe-3">
+        <div className="mb-2.5 grid gap-4 overflow-hidden rounded-[10px] bg-[#2f2f2f] pb-3 ps-[11px] pt-3 md:mb-5 md:min-h-[91px] md:grid-cols-[min(38%,453px)_minmax(0,1fr)] md:items-center md:gap-[35px] md:py-5 md:ps-[18px]">
           <label className="me-[11px] flex h-[34px] min-w-0 items-center gap-2.5 rounded-[5px] bg-[#454545] px-2.5 focus-within:ring-2 focus-within:ring-inset focus-within:ring-[#8f8f95] md:me-0 md:h-[45px] md:gap-4 md:px-6">
-            <img src="/icons/search-normal.svg" width="20" height="20" alt="" className="size-4 shrink-0 opacity-70 md:size-6" />
+            <picture className="shrink-0">
+              <source media="(min-width: 768px)" srcSet="/icons/home-search/search-normal.svg" />
+              <img src="/icons/home-search/search-normal-16.svg" alt="" />
+            </picture>
             <input
               type="search"
               value={searchQuery}
@@ -131,49 +168,23 @@ export default function GenresPage({
           </label>
 
           <div className="flex min-w-0 flex-col gap-2.5 md:flex-row md:items-center md:gap-6">
-            <span className="shrink-0 text-sm font-medium text-[#ff4fa0] md:text-xl">{t('popular', 'Popular')}</span>
+            <span className="shrink-0 text-sm font-medium text-[#ff4fa0] md:text-xl">{popularLabel}</span>
             <div className="flex min-w-0 flex-1 items-center gap-2">
               {popularGenres.length > 0 ? (
-                <>
-                <Swiper
-                  modules={[FreeMode]}
-                  cssMode
-                  onSwiper={swiper => { popularTrack.current = swiper; updateTrackEdges(swiper); }}
-                  onProgress={updateTrackEdges}
-                  onResize={swiper => updateTrackEdges(swiper)}
-                  onLock={swiper => updateTrackEdges(swiper)}
-                  onUnlock={swiper => updateTrackEdges(swiper)}
-                  spaceBetween={10}
-                  slidesPerView="auto"
-                  freeMode
-                  watchOverflow
-                  breakpoints={{ 768: { spaceBetween: 20 } }}
-                  className="popular-genres-swiper min-w-0 flex-1"
-                >
-                  {popularGenres.map((genre: Genre, index: number) => (
-                    <SwiperSlide key={genre._id || index} className="!w-auto">
-                      <Link
-                        href={getLocalizedUrl(`/genres/${genre.slug}`)}
-                        className="inline-flex min-h-8 min-w-[83px] items-center justify-center whitespace-nowrap rounded-[5px] bg-[#454545] px-3 text-xs text-white/80 transition-colors hover:bg-[#505050] hover:text-[#ff4199] focus-visible:text-[#ff4199] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white md:min-h-[45px] md:min-w-[147px] md:text-xl"
-                      >
-                        {genreDisplayName(genre, language)}
-                      </Link>
-                    </SwiperSlide>
-                  ))}
-                </Swiper>
-                <div className="hidden shrink-0 gap-1 md:flex">
-                  <button type="button" aria-label={labels.previous} disabled={trackEdges.atStart}
-                    onClick={() => popularTrack.current?.slidePrev()}
-                    className="grid size-8 place-items-center rounded-full text-white/80 hover:bg-white/10 focus-visible:outline focus-visible:outline-white disabled:opacity-30">
-                    <ChevronLeft size={18} className="rtl:rotate-180" aria-hidden="true" />
-                  </button>
-                  <button type="button" aria-label={labels.next} disabled={trackEdges.atEnd}
-                    onClick={() => popularTrack.current?.slideNext()}
-                    className="grid size-8 place-items-center rounded-full text-white/80 hover:bg-white/10 focus-visible:outline focus-visible:outline-white disabled:opacity-30">
-                    <ChevronRight size={18} className="rtl:rotate-180" aria-hidden="true" />
-                  </button>
+                <div className="genre-rail-mask min-w-0 flex-1"
+                  data-scroll-start={!trackEdges.atStart} data-scroll-end={!trackEdges.atEnd}>
+                  <div className="genre-rail" key={countryParam} ref={railRef} role="group"
+                    aria-label={popularLabel} tabIndex={trackEdges.atStart && trackEdges.atEnd ? undefined : 0}>
+                    <div className="genre-rail-track">
+                      {popularGenres.map(genre => (
+                        <Link key={genre.slug} href={getLocalizedUrl(`/genres/${genre.slug}`)}
+                          className="inline-flex min-h-8 min-w-[83px] shrink-0 items-center justify-center whitespace-nowrap rounded-[5px] bg-[#454545] px-3 text-xs font-medium text-white/80 transition-colors hover:bg-[#505050] hover:text-[#ff4199] focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white md:min-h-[45px] md:min-w-[147px] md:text-xl">
+                          {genreDisplayName(genre, language)}
+                        </Link>
+                      ))}
+                    </div>
+                  </div>
                 </div>
-                </>
               ) : popularLoading ? (
                 <div className="flex gap-2.5 overflow-hidden md:gap-5">
                   {Array.from({ length: 4 }, (_, index) => (
@@ -190,14 +201,14 @@ export default function GenresPage({
         </div>
 
           {/* Genres Grid - exact layout from original */}
-          {genresError ? (
-            <p role="alert" className="py-5 text-white/70">{labels.error} <button disabled={genresFetching} onClick={() => void retryGenres()} className="underline">{labels.retry}</button></p>
-          ) : genresLoading ? (
+          {genreQuery.isLoadingError ? (
+            <p role="alert" className="py-5 text-white/70">{labels.error} <button disabled={genreQuery.isFetching} onClick={() => void genreQuery.refetch()} className="underline">{labels.retry}</button></p>
+          ) : genreQuery.isLoading ? (
             <p role="status" className="py-5 text-white/70">{labels.loading}</p>
-          ) : genres.length === 0 ? (
+          ) : genres.length === 0 && (canonicalSearch || popularGenres.length === 0) ? (
             <p role="status" className="py-5 text-white/70">{labels.emptyGenres}</p>
           ) : null}
-          <div className="grid grid-cols-1 gap-x-[21px] gap-y-2.5 md:grid-cols-2 lg:grid-cols-3 lg:gap-y-5">
+          <div ref={genreGrid} className="grid grid-cols-1 gap-x-[21px] gap-y-2.5 md:grid-cols-2 lg:grid-cols-3 lg:gap-y-5">
             {genres.map((genre: Genre, i: number) => (
               <Link
                 key={genre._id || i}
@@ -214,182 +225,18 @@ export default function GenresPage({
             ))}
           </div>
 
-          {/* Pagination - Responsive: Desktop full, Mobile compact */}
-          <div className="py-8 grid items-center justify-center">
-          {totalPages > 1 && (
-            <div className="flex items-center gap-1 md:gap-2">
-              {/* Previous button - Desktop: 51x38, Mobile: 40x32 */}
-              <button
-                onClick={() => handlePageChange(currentPage - 1)}
-                disabled={currentPage <= 1}
-                className={`flex items-center justify-center transition-colors ${
-                  currentPage <= 1 ? 'opacity-40 cursor-not-allowed' : 'hover:opacity-80'
-                }`}
-                style={{ borderRadius: '8px', backgroundColor: '#2F2F2F' }}
-              >
-                <div className="w-10 h-8 md:w-[51px] md:h-[38px] flex items-center justify-center">
-                  <img 
-                    src={arrowLeftIcon} 
-                    alt={labels.previous}
-                    className="w-5 h-5 md:w-[26px] md:h-[26px]"
-                  />
-                </div>
-              </button>
-              
-              {/* Page numbers - Responsive: Desktop 51x38, Mobile 36x32 */}
-              {(() => {
-                const buttons = [];
-                const maxVisible = isMobile ? 3 : 5;
-                
-                const buttonClass = "w-9 h-8 md:w-[51px] md:h-[38px] flex items-center justify-center text-[13px] md:text-[16px] font-bold text-white hover:opacity-80";
-                
-                const getButtonStyle = (isActive: boolean) => ({
-                  borderRadius: '8px',
-                  backgroundColor: isActive ? '#FF4199' : '#2F2F2F',
-                  fontFamily: "'Ubuntu', sans-serif",
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                  transition: 'opacity 0.2s'
-                });
-                
-                if (totalPages <= maxVisible + 2) {
-                  for (let i = 1; i <= totalPages; i++) {
-                    buttons.push(
-                      <button
-                        key={i}
-                        onClick={() => handlePageChange(i)}
-                        className={buttonClass}
-                        style={getButtonStyle(i === currentPage)}
-                      >
-                        {i}
-                      </button>
-                    );
-                  }
-                } else {
-                  if (isMobile) {
-                    if (currentPage <= 3) {
-                      for (let i = 1; i <= 3; i++) {
-                        buttons.push(
-                          <button key={i} onClick={() => handlePageChange(i)} className={buttonClass} style={getButtonStyle(i === currentPage)}>
-                            {i}
-                          </button>
-                        );
-                      }
-                      buttons.push(<span key="el" className={buttonClass} style={getButtonStyle(false)}>...</span>);
-                      buttons.push(
-                        <button key={totalPages} onClick={() => handlePageChange(totalPages)} className={buttonClass} style={getButtonStyle(totalPages === currentPage)}>
-                          {totalPages}
-                        </button>
-                      );
-                    } else if (currentPage >= totalPages - 2) {
-                      buttons.push(
-                        <button key={1} onClick={() => handlePageChange(1)} className={buttonClass} style={getButtonStyle(1 === currentPage)}>
-                          1
-                        </button>
-                      );
-                      buttons.push(<span key="el" className={buttonClass} style={getButtonStyle(false)}>...</span>);
-                      for (let i = totalPages - 2; i <= totalPages; i++) {
-                        buttons.push(
-                          <button key={i} onClick={() => handlePageChange(i)} className={buttonClass} style={getButtonStyle(i === currentPage)}>
-                            {i}
-                          </button>
-                        );
-                      }
-                    } else {
-                      buttons.push(
-                        <button key={1} onClick={() => handlePageChange(1)} className={buttonClass} style={getButtonStyle(false)}>
-                          1
-                        </button>
-                      );
-                      buttons.push(<span key="el1" className={buttonClass} style={getButtonStyle(false)}>...</span>);
-                      buttons.push(
-                        <button key={currentPage} onClick={() => handlePageChange(currentPage)} className={buttonClass} style={getButtonStyle(true)}>
-                          {currentPage}
-                        </button>
-                      );
-                      buttons.push(<span key="el2" className={buttonClass} style={getButtonStyle(false)}>...</span>);
-                      buttons.push(
-                        <button key={totalPages} onClick={() => handlePageChange(totalPages)} className={buttonClass} style={getButtonStyle(false)}>
-                          {totalPages}
-                        </button>
-                      );
-                    }
-                  } else {
-                    if (currentPage <= 4) {
-                      for (let i = 1; i <= 5; i++) {
-                        buttons.push(
-                          <button key={i} onClick={() => handlePageChange(i)} className={buttonClass} style={getButtonStyle(i === currentPage)}>
-                            {i}
-                          </button>
-                        );
-                      }
-                      buttons.push(<span key="ellipsis" className={buttonClass} style={getButtonStyle(false)}>...</span>);
-                      buttons.push(
-                        <button key={totalPages} onClick={() => handlePageChange(totalPages)} className={buttonClass} style={getButtonStyle(totalPages === currentPage)}>
-                          {totalPages}
-                        </button>
-                      );
-                    } else if (currentPage >= totalPages - 3) {
-                      buttons.push(
-                        <button key={1} onClick={() => handlePageChange(1)} className={buttonClass} style={getButtonStyle(1 === currentPage)}>
-                          1
-                        </button>
-                      );
-                      buttons.push(<span key="ellipsis" className={buttonClass} style={getButtonStyle(false)}>...</span>);
-                      for (let i = totalPages - 4; i <= totalPages; i++) {
-                        buttons.push(
-                          <button key={i} onClick={() => handlePageChange(i)} className={buttonClass} style={getButtonStyle(i === currentPage)}>
-                            {i}
-                          </button>
-                        );
-                      }
-                    } else {
-                      buttons.push(
-                        <button key={1} onClick={() => handlePageChange(1)} className={buttonClass} style={getButtonStyle(1 === currentPage)}>
-                          1
-                        </button>
-                      );
-                      buttons.push(<span key="ellipsis1" className={buttonClass} style={getButtonStyle(false)}>...</span>);
-                      for (let i = currentPage - 1; i <= currentPage + 1; i++) {
-                        buttons.push(
-                          <button key={i} onClick={() => handlePageChange(i)} className={buttonClass} style={getButtonStyle(i === currentPage)}>
-                            {i}
-                          </button>
-                        );
-                      }
-                      buttons.push(<span key="ellipsis2" className={buttonClass} style={getButtonStyle(false)}>...</span>);
-                      buttons.push(
-                        <button key={totalPages} onClick={() => handlePageChange(totalPages)} className={buttonClass} style={getButtonStyle(totalPages === currentPage)}>
-                          {totalPages}
-                        </button>
-                      );
-                    }
-                  }
-                }
-                
-                return buttons;
-              })()}
-              
-              {/* Next button - Desktop: 51x38, Mobile: 40x32 */}
-              <button
-                onClick={() => handlePageChange(currentPage + 1)}
-                disabled={currentPage >= totalPages}
-                className={`flex items-center justify-center transition-colors ${
-                  currentPage >= totalPages ? 'opacity-40 cursor-not-allowed' : 'hover:opacity-80'
-                }`}
-                style={{ borderRadius: '8px', backgroundColor: '#2F2F2F' }}
-              >
-                <div className="w-10 h-8 md:w-[51px] md:h-[38px] flex items-center justify-center">
-                  <img 
-                    src={arrowRightIcon} 
-                    alt={labels.next}
-                    className="w-5 h-5 md:w-[26px] md:h-[26px]"
-                  />
-                </div>
-              </button>
+          {(genreQuery.hasNextPage || genreQuery.isFetchNextPageError) && (
+            <div className="pb-[60px] pt-4 text-center [overflow-anchor:none] md:pb-20 md:pt-[30px]">
+              {genreQuery.isFetchNextPageError && <p role="alert" className="mb-3 text-sm text-white/70">{labels.error}</p>}
+              <a href={pageHref(nextPage)} rel="next" onClick={loadMore}
+                aria-disabled={genreQuery.isFetching || undefined}
+                className="inline-flex min-h-10 items-center justify-center rounded-full bg-white/20 px-[18px] py-2 text-sm font-bold text-white transition-colors hover:bg-white/25 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FF4199] aria-disabled:cursor-wait md:min-h-[45px] md:px-[21px] md:text-[15px]">
+                {genreQuery.isFetchingNextPage ? labels.loading
+                  : genreQuery.isFetchNextPageError ? labels.retry
+                    : t('see_more', 'See More')}
+              </a>
             </div>
           )}
-          </div>
       </div>
     </div>
   );

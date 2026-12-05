@@ -16,6 +16,7 @@ import { getAdSensePageType } from '@/lib/adsense-runtime';
 import { AD_SLOTS, usesInlineMobileCatalogAd } from '@/lib/advertising-placements';
 import PrivacySettingsButton, { WebAnalyticsConsentNotice } from "@/components/ads/PrivacySettingsButton";
 import { isRenderableFooterSocialLink } from '@/lib/footer-social-links';
+import { ChevronDown, Globe } from 'lucide-react';
 
 interface FooterSocialLink {
   _id: string;
@@ -28,7 +29,6 @@ interface FooterSocialLink {
 const platformColors: Record<string, string> = {
   facebook: '#1877F2',
   instagram: '#E4405F',
-  twitter: '#1DA1F2',
   linkedin: '#0A66C2',
   whatsapp: '#25D366',
   telegram: '#0088CC',
@@ -43,8 +43,20 @@ const footerLinkClass = "inline-flex min-w-0 items-center min-h-11 md:min-h-[30p
 const figmaSocialIcons: Record<string, string> = {
   facebook: '/icons/footer/facebook.svg',
   instagram: '/icons/footer/instagram.svg',
-  twitter: '/icons/footer/twitter.svg',
+  twitter: '/icons/footer/x.svg',
 };
+
+const languageFlagCountries: Record<string, string> = {
+  en: 'gb', es: 'es', fr: 'fr', de: 'de', pt: 'br', it: 'it', ru: 'ru',
+  zh: 'cn', tr: 'tr', ja: 'jp', ko: 'kr', hi: 'in', he: 'il',
+};
+
+function LanguageFlag({ language }: { language: string }) {
+  const country = languageFlagCountries[language];
+  return country
+    ? <img src={`/flags/${country}-40.webp`} width={24} height={24} alt="" className="size-6 shrink-0 rounded-full object-cover" />
+    : <Globe aria-hidden="true" className="size-6 shrink-0" />;
+}
 
 const getSocialIcon = (platform: string) => {
   if (figmaSocialIcons[platform]) {
@@ -164,7 +176,7 @@ export default function Footer() {
     <a key={link._id} href={link.url} target="_blank" rel="noopener noreferrer nofollow"
       className="inline-flex size-12 shrink-0 items-center justify-center rounded-full text-white transition-opacity hover:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white"
       style={figmaSocialIcons[link.platform] ? undefined : { backgroundColor: platformColors[link.platform] || '#FF4199' }}
-      aria-label={link.platform} title={link.platform}>
+      aria-label={link.platform === 'twitter' ? 'X' : link.platform} title={link.platform === 'twitter' ? 'X' : link.platform}>
       {getSocialIcon(link.platform)}
     </a>
   );
@@ -276,11 +288,9 @@ export default function Footer() {
               className="footer-language-trigger"
               data-testid="footer-language-selector"
             >
-              <span aria-hidden="true" className="footer-language-code">{currentLangInfo?.code || 'en'}</span>
-              <span className="min-w-0 flex-1 text-left text-white">{currentLangInfo?.name || 'English'}</span>
-              <svg aria-hidden="true" className={`w-4 h-4 shrink-0 text-gray-400 transition-transform ${isLanguageDropdownOpen ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-              </svg>
+              <LanguageFlag language={currentLangInfo?.code || 'en'} />
+              <span className="min-w-0 flex-1 text-start text-white">{currentLangInfo?.name || 'English'}</span>
+              <ChevronDown aria-hidden="true" className={`size-[18px] shrink-0 transition-transform ${isLanguageDropdownOpen ? 'rotate-180' : ''}`} />
             </button>
             
             {/* Language Dropdown */}
@@ -309,13 +319,13 @@ export default function Footer() {
                         setIsLanguageDropdownOpen(false);
                         setLanguageSearchQuery("");
                       }}
-                      className={`min-h-11 w-full rounded-lg px-3 py-2 text-left text-sm hover:bg-[#2A2A2A] transition-colors flex items-center justify-between gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#FF4199] ${
+                      className={`min-h-11 w-full rounded-[5px] px-3 py-2 text-start text-sm hover:bg-[#2A2A2A] transition-colors flex items-center gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#FF4199] ${
                         lang.code === currentLanguage ? 'bg-[#FF4199]/20 text-[#FF4199]' : 'text-white'
                       }`}
                       data-testid={`language-option-${lang.code}`}
                     >
+                      <LanguageFlag language={lang.code} />
                       <span>{lang.name}</span>
-                      <span className="text-xs text-gray-400 uppercase">{lang.code}</span>
                     </button>
                   ))}
                   {filteredLanguages.length === 0 && <p role="status" className="px-3 py-4 text-sm text-gray-400">{t('no_results', 'No results')}</p>}

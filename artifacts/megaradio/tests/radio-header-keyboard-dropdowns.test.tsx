@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, act, fireEvent } from "@testing-library/react";
+import { render, screen, act, fireEvent, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React from "react";
@@ -109,9 +109,9 @@ function makeQueryClient(notifications: any[] = []) {
   });
   qc.setQueryData(["/api/filters/countries"], ["Turkey", "Germany"]);
   qc.setQueryData(["/api/countries", "rich"], [{ name: "Turkey", stationCount: 100 }]);
-  qc.setQueryData(["/api/user/notifications", authState.current.user?.id || '', 1, 10, 'all'], {
+  qc.setQueryData(["/api/user/notifications", authState.current.user?.id || '', "web", "desktop", 1, 10], {
     notifications,
-    unreadCount: notifications.length,
+    unreadCount: notifications.filter(item => !item.read).length,
   });
   return qc;
 }
@@ -135,6 +135,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 // The notification bell + mobile profile triggers each render twice (one is
@@ -165,6 +166,20 @@ const SAMPLE_NOTIFICATION = {
 };
 
 describe("RadioHeader notifications bell — keyboard support", () => {
+  it('clears the unread bell indicator after a successful scoped bulk read', async () => {
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => init?.method === 'PATCH'
+      ? Response.json({ success: true })
+      : Response.json({ notifications: [{ ...SAMPLE_NOTIFICATION, read: true }], unreadCount: 0 }));
+    vi.stubGlobal('fetch', fetchMock);
+    renderHeader([SAMPLE_NOTIFICATION]);
+    expect(screen.getAllByTestId('notification-unread-indicator')).not.toHaveLength(0);
+    fireEvent.click(getNotificationTrigger());
+    fireEvent.click(screen.getByRole('button', { name: 'Mark all as read' }));
+    await waitFor(() => expect(screen.queryAllByTestId('notification-unread-indicator')).toHaveLength(0));
+    expect(fetchMock.mock.calls.some(([url, init]) => url.endsWith('/read-all?category=desktop') && init?.method === 'PATCH')).toBe(true);
+    expect(screen.getByRole('button', { name: 'Mark all as read' })).toBeDisabled();
+  });
+
   it("keeps notification avatars decorative and replaces failed or missing photos with a visible default icon", () => {
     renderHeader([
       { _id: 'follow1', type: 'follow', title: 'New follower', read: true,
@@ -236,30 +251,28 @@ describe("RadioHeader notifications bell — keyboard support", () => {
     expect(item).toHaveFocus();
   });
 
-  it("opening with an empty list focuses the dialog root so Escape/Tab still work", () => {
+  it("opening an empty list focuses the first filter", () => {
     renderHeader([]);
     const trigger = getNotificationTrigger();
     fireEvent.click(trigger);
 
     const dropdown = getNotificationDropdown();
     expect(dropdown).not.toBeNull();
-    expect(dropdown).toHaveFocus();
+    expect(dropdown!.querySelector('button[aria-pressed="true"]')).toHaveFocus();
   });
 
-  it("Tab and Shift+Tab inside the open dropdown stay trapped on the only focusable item", async () => {
+  it("wraps keyboard focus at the notification panel boundaries", async () => {
     const user = userEvent.setup();
     renderHeader([SAMPLE_NOTIFICATION]);
     fireEvent.click(getNotificationTrigger());
-    const item = screen.getByTestId("notification-item-0");
-    expect(item).toHaveFocus();
-
+    const dropdown = getNotificationDropdown()!;
+    const first = dropdown.querySelector<HTMLButtonElement>('button:not([disabled])')!;
+    const last = dropdown.querySelector<HTMLAnchorElement>('a[href]')!;
+    last.focus();
     await user.tab();
-    expect(getNotificationDropdown()).not.toBeNull();
-    expect(item).toHaveFocus();
-
+    expect(first).toHaveFocus();
     await user.tab({ shift: true });
-    expect(getNotificationDropdown()).not.toBeNull();
-    expect(item).toHaveFocus();
+    expect(last).toHaveFocus();
   });
 
   it("Escape closes the dropdown and restores focus to the originating trigger", async () => {
