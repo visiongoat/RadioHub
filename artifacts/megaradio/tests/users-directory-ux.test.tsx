@@ -45,6 +45,27 @@ it('never renders private profiles and uses one whole-card accessible link',asyn
   expect(link).toHaveAttribute('href','/de/users/radio-friend');expect(link.querySelector('button')).toBeNull();
   expect(screen.queryByText('Private Person')).toBeNull();
 });
+it('runs listening sort through the regular paginated directory, with server-side search', async () => {
+  const fetch = vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+    const url = new URL(String(input), 'https://themegaradio.com');
+    if (url.searchParams.get('sortBy') !== 'listening') return response([{_id:'1',fullName:'Directory Listener'}]);
+    expect(url.pathname).toBe('/api/users/search');
+    const page = Number(url.searchParams.get('page'));
+    const name = url.searchParams.has('q') ? 'Search Listener' : page === 2 ? 'Second Listener' : 'Ranked Listener';
+    return new Response(JSON.stringify({ sortBy:'listening', users:[{_id:name, fullName:name, totalListeningMinutes:45}], pagination:{page,pages:2} }), {status:200});
+  });
+  mount();
+  await screen.findByText('Directory Listener');
+  fireEvent.keyDown(screen.getByRole('button', {name:/Benutzer sortieren/}), {key:'Enter'});
+  fireEvent.click(await screen.findByRole('menuitemradio', {name:'Meiste Hörzeit'}));
+  expect(await screen.findByText('Ranked Listener')).toBeInTheDocument();
+  expect(screen.getByText('45 Min. gehört')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', {name:'Weitere Benutzer laden'}));
+  expect(await screen.findByText('Second Listener')).toBeInTheDocument();
+  fireEvent.change(screen.getByRole('searchbox'), {target:{value:'sirin'}});
+  expect(await screen.findByText('Search Listener')).toBeInTheDocument();
+  expect(String(fetch.mock.calls.at(-1)?.[0])).toContain('page=1&limit=18&sortBy=listening&q=sirin');
+});
 it('tries the second stored avatar once then uses a request-free default avatar within the fixed crop',()=>{
   const view=render(<PublicProfileAvatar profile={{avatar:'/broken.jpg',profileImageUrl:'/other.jpg'}} name="Radio Friend" className="size-16"/>);
   fireEvent.error(screen.getByRole('img',{name:'Radio Friend'}));

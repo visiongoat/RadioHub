@@ -69,6 +69,9 @@ beforeEach(() => {
   client.setQueryData(['/api/genres/precomputed', 'all'], { data: [genre] });
   client.setQueryData(['/api/genres/discoverable'], [discoverGenre]);
   client.setQueryData(['/api/public-profiles'], { data: [profile] });
+  client.setQueryData(['/api/public-profiles', { sort: 'listening', limit: 6 }], {
+    sort: 'listening', data: [{ _id: 'ranked-listener', displayName: 'Ranked Listener', totalListeningMinutes: 450 }],
+  });
   client.setQueryData(['/api/user/favorites', { sort: 'newest' }], {
     stations: [{ ...station, _id: 'favorite', name: 'Favorite Radio' }],
   });
@@ -119,7 +122,10 @@ it('renders one hero H1, H2 catalog sections and H3 genre, station and community
   }
   expect(screen.getAllByRole('heading', { level: 3, name: 'Catalog Radio' })).toHaveLength(2);
   expect(screen.getByRole('heading', { level: 3, name: 'Community Listener' }))
-    .toHaveAttribute('class', 'text-base md:text-lg font-medium text-white truncate');
+    .toHaveClass('text-base', 'md:text-lg', 'font-medium', 'text-white', 'truncate');
+  const rankedCard = screen.getByRole('heading', { level: 3, name: 'Ranked Listener' }).parentElement;
+  expect(rankedCard).toHaveTextContent('7.5 hr listened');
+  expect(rankedCard?.querySelector('img')).toHaveAttribute('src', '/icons/profile/listening-activity.svg');
   const rock = screen.getByRole('heading', { level: 3, name: 'Rock' });
   expect(rock).toHaveClass('home-genre-title');
   expect(rock.closest('.home-genre-tile')).toBeInTheDocument();
@@ -157,7 +163,7 @@ it('keeps the in-view community request placeholder at the same H2 level as the 
   expect(sectionHeading('Community Favorites')).toHaveAttribute('class', 'section-header pb-4');
   expect(screen.queryByRole('heading', { name: 'Community Listener' })).toBeNull();
   expect(sectionHeading('Community Favorites').parentElement?.nextElementSibling)
-    .toHaveClass('grid-cols-1', 'sm:grid-cols-2', 'md:grid-cols-3', 'gap-y-3', 'md:gap-y-[20px]');
+    .toHaveClass('grid-cols-1', 'sm:grid-cols-2', 'lg:grid-cols-3', 'gap-y-3', 'md:gap-y-5');
 });
 
 it('uses H2 for the pending popular section and reserves the same grid as the cards', () => {

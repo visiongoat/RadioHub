@@ -126,7 +126,7 @@ function PublicUsersSection({ inViewFromParent }: { inViewFromParent: boolean })
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
   });
-  const { data: listeningProfiles } = useQuery<{ sort?: string; data: CommunityProfile[] }>({
+  const { data: listeningProfiles, isLoading: isListeningLoading } = useQuery<{ sort?: string; data: CommunityProfile[] }>({
     queryKey: ['/api/public-profiles', { sort: 'listening', limit: 6 }],
     enabled: inViewFromParent,
     staleTime: 60_000,
@@ -192,7 +192,8 @@ function PublicUsersSection({ inViewFromParent }: { inViewFromParent: boolean })
     }
   };
 
-  if (isLoading || !inViewFromParent) {
+  const gridLayout = 'grid grid-cols-1 gap-x-[21px] gap-y-3 sm:grid-cols-2 md:gap-y-5 lg:grid-cols-3';
+  if (isLoading || isListeningLoading || !inViewFromParent) {
     return (
       <div ref={sectionRef} className="container">
         <div className="flex justify-between pb-4">
@@ -200,8 +201,7 @@ function PublicUsersSection({ inViewFromParent }: { inViewFromParent: boolean })
             {t('homepage_community_favorites')}
           </h2>
         </div>
-        {/* 3x3 Grid skeleton - optimized height for mobile */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-x-[21px] gap-y-3 md:gap-y-[20px]">
+        <div className={gridLayout} aria-hidden="true">
           {Array(6).fill(0).map((_, i) => (
             <div key={i} className="animate-pulse bg-[#2f2f2f] rounded-[10px] p-3 md:p-4 h-20 lg:h-[130px]">
               <div className="flex items-center gap-3 h-full">
@@ -239,25 +239,25 @@ function PublicUsersSection({ inViewFromParent }: { inViewFromParent: boolean })
         </Link>
       </div>
       
-      {/* Users 3x3 Grid Layout - Optimized mobile height */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-x-[21px] gap-y-3 md:gap-y-[20px]">
-        {publicProfiles.slice(0, 6).map((user) => {
+      <div className={gridLayout}>
+        {publicProfiles.map((user) => {
           const duration = communityListeningDuration(user.totalListeningMinutes, language);
+          const name = communityDisplayName(user, t('user_anonymous', 'Anonymous'));
           return <div
             key={`public-user-${user._id}`}
-            className="flex min-h-20 items-center rounded-[10px] bg-[#2F2F2F] px-3 py-3 transition-colors hover:bg-[#3A3A3A] md:px-4 lg:min-h-[130px] lg:px-[23px]"
+            className="flex min-h-20 min-w-0 items-center rounded-[10px] bg-[#2F2F2F] px-3 py-3 transition-colors hover:bg-[#3A3A3A] md:px-4 lg:min-h-[130px] xl:px-[23px]"
           >
-            <Link href={getLocalizedUrl(`/users/${user.slug || user._id}`)} className="flex min-w-0 flex-1 items-center">
-            <PublicProfileAvatar profile={user} name={communityDisplayName(user, t('user_anonymous', 'Anonymous'))}
-              className="size-12 shrink-0 rounded-full shadow-inner md:size-14 lg:size-16" />
-            <div className="min-w-0 flex-1 ps-3 md:ps-4 lg:ps-[22px]">
-              <h3 className="text-base md:text-lg font-medium text-white truncate">{communityDisplayName(user, t('user_anonymous', 'Anonymous'))}</h3>
-              <p className="text-xs md:text-sm font-medium text-gray-400 truncate">
-                {duration || `${communityFavoriteCount(user).toLocaleString(language)} ${labels.radios}`}
-              </p>
-              {duration && <img src="/icons/profile/listening-activity.svg" alt="" width={103} height={62}
-                className="mt-1 h-auto w-14 max-w-full opacity-50 md:w-20" />}
-            </div>
+            <Link href={getLocalizedUrl(`/users/${encodeURIComponent(user.slug || user._id)}`)} className="flex min-w-0 flex-1 items-center rounded-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#FF4199]">
+              <PublicProfileAvatar profile={user} name={name}
+                className="size-12 shrink-0 rounded-full shadow-inner md:size-14 xl:size-16" />
+              <div className="min-w-0 flex-1 ps-3 md:ps-4 xl:ps-[22px]">
+                <h3 className="truncate text-base font-medium text-white md:text-lg" title={name}>{name}</h3>
+                <p className="text-xs font-medium text-gray-400 md:text-sm">
+                  {duration || `${communityFavoriteCount(user).toLocaleString(language)} ${labels.radios}`}
+                </p>
+                {duration && <img src="/icons/profile/listening-activity.svg" alt="" width={103} height={62}
+                  className="mt-1 h-auto w-12 max-w-full opacity-70 md:w-16" />}
+              </div>
             </Link>
             {/* Follow Button - Apple-style Animation */}
             {user._id !== currentUser?._id && <button
