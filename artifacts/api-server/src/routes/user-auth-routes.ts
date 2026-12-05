@@ -150,55 +150,38 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
     // Lists/searches only users that have isPublicProfile:true (privacy-safe).
     // Default sort: createdAt desc (newest community members first).
     // Used by /users (Discover/Community) page; supports search by username/fullName/email.
-    // Also supports sortBy: newest|oldest|most_radios|least_radios|recent_favorites.
+    // Also supports sortBy: newest|oldest|most_radios|least_radios|recent_favorites|listening.
     // Accepts BOTH `q` and `search` for query (legacy compat).
     app.get("/api/users/search", async (req, res) => {
         res.set('X-Robots-Tag', 'noindex, nofollow');
         try {
             const { q, search, page = 1, limit = 20, sortBy = 'newest' } = req.query;
-            const limitNum = Math.min(Math.max(Number(limit) || 20, 1), 50);
-            const pageNum = Math.max(Number(page) || 1, 1);
-            const skip = (pageNum - 1) * limitNum;
-            const filter: any = {
-                isPublicProfile: true,
-                status: 'active',
-            };
+            const limitNum = Math.min(Math.max(Math.trunc(Number(limit)) || 20, 1), 50);
+            const parsedPage = Math.trunc(Number(page));
+            const pageNum = Number.isSafeInteger(parsedPage) ? Math.min(Math.max(parsedPage, 1), 2_147_483_647) : 1;
             const queryStr = String(q ?? search ?? '').trim();
-            if (queryStr.length >= 2) {
-                // Escape regex meta-chars to prevent NoSQL $regex injection / ReDoS.
-                const safe = queryStr.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-                filter.$or = [
-                    { username: { $regex: safe, $options: 'i' } },
-                    { fullName: { $regex: safe, $options: 'i' } },
-                    { email: { $regex: safe, $options: 'i' } },
-                ];
-            }
-            // STRICT ALLOWLIST — email + IDs + tokens + provider IDs are NEVER returned to public callers,
-            // even though search BY email is supported (one-way: searchable, not enumerable).
-            const PUBLIC_FIELDS = '_id username fullName avatar location bio followersCount followingCount createdAt slug';
             const sortKey = String(sortBy);
-            const useAggregation = sortKey === 'most_radios' || sortKey === 'least_radios';
-            {
-                const result = await pgListUsers({
-                    query: queryStr, status: 'active', publicOnly: true,
-                    sortBy: sortKey, page: pageNum, limit: limitNum,
-                });
-                const users = result.users.map((user: any) => ({
-                    _id: user._id, ...publicUserIdentity(user), location: user.location, bio: user.bio,
-                    followersCount: user.followersCount || 0, followingCount: user.followingCount || 0,
-                    favoriteStationsCount: user.favoriteStationsCount || 0,
-                    lastFavoritedAt: user.lastFavoritedAt,
-                    createdAt: user.createdAt, slug: user.slug,
-                }));
-                res.set('Cache-Control', 'no-store');
-                res.set('CDN-Cache-Control', 'no-store');
-                res.set('Cloudflare-CDN-Cache-Control', 'no-store');
-                return void res.json({ users, pagination: {
-                        page: pageNum, limit: limitNum, total: result.total,
-                        pages: Math.ceil(result.total / limitNum),
-                        hasMore: pageNum < Math.ceil(result.total / limitNum),
-                    } });
-            }
+            const sortByListening = sortKey === 'listening';
+            const result = await pgListUsers({
+                query: queryStr, status: 'active', publicOnly: true,
+                sortBy: sortKey, page: pageNum, limit: limitNum,
+            });
+            const users = result.users.map((user: any) => ({
+                _id: user._id, ...publicUserIdentity(user), location: user.location, bio: user.bio,
+                followersCount: user.followersCount || 0, followingCount: user.followingCount || 0,
+                favoriteStationsCount: user.favoriteStationsCount || 0,
+                lastFavoritedAt: user.lastFavoritedAt,
+                createdAt: user.createdAt, slug: user.slug,
+                ...(sortByListening ? { totalListeningMinutes: user.totalListeningMinutes } : {}),
+            }));
+            res.set('Cache-Control', 'no-store');
+            res.set('CDN-Cache-Control', 'no-store');
+            res.set('Cloudflare-CDN-Cache-Control', 'no-store');
+            const pages = Math.ceil(result.total / limitNum);
+            return void res.json({
+                ...(sortByListening ? { sortBy: 'listening' } : {}), users,
+                pagination: { page: pageNum, limit: limitNum, total: result.total, pages, hasMore: pageNum < pages },
+            });
         }
         catch (error) {
             logger.log('User search error:', error);
