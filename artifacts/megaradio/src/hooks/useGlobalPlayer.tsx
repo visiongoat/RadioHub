@@ -44,6 +44,7 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
   const stationHistory = useRef<StationHistory>({ stations: [], index: -1 });
   const playbackGenre = useRef<string | undefined>(undefined);
   const pendingStationChange = useRef<AbortController | null>(null);
+  const playbackRequest = useRef(0);
   
   // Simplified state management - minimal refs
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -745,6 +746,16 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
   const playStation = async (station: Station, pageStations?: Station[], step?: { index?: number; genre?: string }) => {
     if (isStationInformationPage(station)) return;
     pendingStationChange.current?.abort();
+    const request = ++playbackRequest.current;
+    const startPlayback = (source: string) => {
+      if (request !== playbackRequest.current) return;
+      void safePlay(source).catch(error => {
+        if (error?.name === 'NotAllowedError' && request === playbackRequest.current) {
+          setIsLoading(false);
+          setIsPlaying(false);
+        }
+      });
+    };
     // Health controls discovery lists, not explicit playback attempts. A user
     // opening a detail URL (or an admin reviewing it) can always try the stream.
     try {
@@ -838,6 +849,7 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
           logger.log('⚠️ Playlist resolution failed, using original URL');
         }
       }
+      if (request !== playbackRequest.current) return;
       
       // Store candidates for fallback iteration
       streamCandidatesRef.current = candidates;
@@ -862,6 +874,7 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
         
         // 🚀 LAZY LOAD HLS.JS: Only import when actually streaming HLS (reduces payload by 226.7 KiB)
         import('hls.js').then(({ default: Hls }) => {
+          if (request !== playbackRequest.current) return;
           if (Hls.isSupported()) {
             // Simple HLS configuration
             const hls = new Hls({
@@ -875,10 +888,11 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
             
             hls.on(Hls.Events.MANIFEST_PARSED, () => {
               logger.log('✅ HLS manifest loaded - Safari iOS simple play');
-              safePlay('hls-manifest-ready').catch(console.error);
+              startPlayback('hls-manifest-ready');
             });
             
             hls.on(Hls.Events.ERROR, (event, data) => {
+              if (request !== playbackRequest.current) return;
               if (data.fatal) {
                 console.error('❌ Fatal HLS error:', data);
                 
@@ -895,7 +909,7 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
                   
                   // Try proxy fallback after delay
                   setTimeout(() => {
-                    if (audioRef.current && currentStation && !isPlayPendingRef.current) {
+                    if (request === playbackRequest.current && audioRef.current && currentStation && !isPlayPendingRef.current) {
                       const originalUrl = currentStation.url || currentStation.urlResolved || '';
                       if (!originalUrl) return;
                       const encodedUrl = btoa(originalUrl).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
@@ -904,7 +918,7 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
                       logger.log('🎯 HLS fallback: Using proxy stream');
                       audioRef.current.src = proxyUrl;
                       audioRef.current.load();
-                      safePlay('hls-proxy-fallback').catch(console.error);
+                      startPlayback('hls-proxy-fallback');
                     }
                   }, 1000);
                 } else {
@@ -920,7 +934,7 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
           } else if (audio.canPlayType('application/vnd.apple.mpegurl')) {
             logger.log('🍎 Safari iOS HLS: Simple setAttribute approach');
             audio.setAttribute('src', streamUrl);
-            safePlay('safari-hls').catch(console.error);
+            startPlayback('safari-hls');
           } else {
             console.error('❌ HLS not supported');
             setHasError(true);
@@ -928,6 +942,7 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
             return;
           }
         }).catch(error => {
+          if (request !== playbackRequest.current) return;
           logger.error('❌ Failed to load HLS.js:', error);
           setHasError(true);
           setIsLoading(false);
@@ -936,7 +951,7 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
       } else {
         logger.log('🎵 Direct Stream: Smart proxy routing');
 
-        finalStreamUrl = resolveStreamUrl(streamUrl, currentStation);
+        finalStreamUrl = resolveStreamUrl(streamUrl, station);
         if (finalStreamUrl !== streamUrl) {
           logger.log('🔒 Routing through stream proxy (mixed-content / bad-port / sslError)');
         } else {
@@ -946,10 +961,8 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
         // SAFARI iOS: Simple setAttribute like working radio players
         audio.setAttribute('src', finalStreamUrl);
         
-        // Wait a moment for the src to be set before playing
-        setTimeout(() => {
-          safePlay('direct-stream').catch(console.error);
-        }, 100);
+        // Keep play() in the click's activation when the stream is already known.
+        startPlayback('direct-stream');
         
         logger.log('✅ Safari iOS simple play approach started');
       }
@@ -1013,6 +1026,7 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
       });
       
     } catch (error) {
+      if (request !== playbackRequest.current) return;
       console.error('❌ Station play error:', error);
       setHasError(true);
       setIsLoading(false);
@@ -1040,18 +1054,22 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
     logger.log(`🎵 Safe play starting (${context})`);
     isPlayPendingRef.current = true;
     
+    let promise: Promise<void> | null = null;
     try {
       // Store the promise to track it
-      playPromiseRef.current = audioRef.current.play();
-      await playPromiseRef.current;
+      promise = audioRef.current.play();
+      playPromiseRef.current = promise;
+      await promise;
       logger.log(`✅ Play succeeded (${context})`);
     } catch (error) {
       logger.log(`❌ Play failed (${context}):`, error);
       throw error;
     } finally {
       // Always clear pending status
-      isPlayPendingRef.current = false;
-      playPromiseRef.current = null;
+      if (playPromiseRef.current === promise) {
+        isPlayPendingRef.current = false;
+        playPromiseRef.current = null;
+      }
     }
   };
 
@@ -1075,6 +1093,7 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
 
   // RADIOLISE STYLE: Radio pause = kill station completely  
   const pause = () => {
+    playbackRequest.current++;
     pendingStationChange.current?.abort();
     listeningHistory.suspend();
     logger.log('⏸️ Radio pause - KILLING STATION (live radio doesn\'t pause)');
@@ -1120,6 +1139,7 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
   usePlaybackSpaceShortcut({ enabled: !!currentStation, isPlaying, pause: pauseStation, resume: resumeStation });
   
   const stop = () => {
+    playbackRequest.current++;
     pendingStationChange.current?.abort();
     logger.log('⏹️ Manual stop (simple) - USER INITIATED');
     logger.log('🔍 Manual stop called from:', new Error().stack?.split('\n')[2]);
@@ -1253,7 +1273,7 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
     playAtLogin,
     globalListeningTime,
     formattedGlobalListeningTime: formatGlobalListeningTime(globalListeningTime),
-    isHydrated: true
+    isHydrated: !!audioElement
   };
 
   return (

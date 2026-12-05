@@ -35,6 +35,7 @@ import bgGradient from "@assets/bg-gradient.lossless.png";
 import nosignalIcon from "@assets/nosignal.png";
 import StationLogo from "@/components/ui/station-logo";
 import { readStationBootstrap } from '@/lib/station-bootstrap';
+import { consumeStationSelection } from '@/lib/station-navigation';
 import { apiRequest } from '@/lib/queryClient';
 import { getStationControlLabels } from '@/utils/station-control-labels';
 import { getStationImageAlt } from '@workspace/seo-shared/station-image-alt';
@@ -186,7 +187,7 @@ export default function StationDetails() {
   const { t, language, localeTranslations } = useTranslation();
   const controlLabels = useMemo(() => getStationControlLabels(language, localeTranslations), [language, localeTranslations]);
   const { toast } = useToast();
-  const { currentStation, isPlaying, playStation, pauseStation, stopStation, stationMeta, hasError, isLoading: playbackLoading } = useGlobalPlayer();
+  const { currentStation, isPlaying, playStation, pauseStation, stopStation, stationMeta, hasError, isLoading: playbackLoading, isHydrated } = useGlobalPlayer();
 
   // Apply radio theme
   useEffect(() => {
@@ -202,6 +203,7 @@ export default function StationDetails() {
   // Immediate redirect for ObjectId URLs - don't wait for station data
   useEffect(() => {
     const currentIdentifier = stationSlug || stationId;
+    const requestedPath = window.location.pathname;
     if (getRetiredLocaleFromPath(window.location.pathname)) return;
     
     // Check if the current identifier is an ObjectId (24 hex characters)
@@ -212,9 +214,9 @@ export default function StationDetails() {
           const response = await fetch(`/api/station/${currentIdentifier}`);
           if (response.ok) {
             const stationData = await response.json();
-            if (stationData.slug) {
+            if (stationData.slug && window.location.pathname === requestedPath) {
               const slugUrl = getStationUrl(stationData);
-              setLocation(slugUrl);
+              setLocation(slugUrl, { replace: true, state: window.history.state });
             }
           }
         } catch (error) {
@@ -254,6 +256,15 @@ export default function StationDetails() {
   const apiStatus = Number(error?.message.match(/^(\d{3}):/)?.[1]);
   const canUseBootstrap = !(apiStatus >= 400 && apiStatus < 500 && apiStatus !== 408 && apiStatus !== 429);
   const station = apiStation ?? (canUseBootstrap ? bootstrapStation : undefined);
+
+  useEffect(() => {
+    if (!isHydrated || !station || (!apiStation && !(station.urlResolved || station.url))) return;
+    if (!consumeStationSelection(window.location.href, window.history.state)) return;
+    // Cards carrying a stream may already have handed this station to the player.
+    if (currentStation?._id === station._id || isStationInformationPage(station)
+      || !(station.urlResolved || station.url)) return;
+    void playStation(station);
+  }, [apiStation, currentStation?._id, isHydrated, playStation, station]);
   const stationEditorial = getStationEditorial(station, language, window.location.pathname);
   const [chatStationId, setChatStationId] = useState<string | null>(null);
   const chatTrigger = useRef<HTMLButtonElement>(null);
@@ -303,18 +314,10 @@ export default function StationDetails() {
   const stationCountryQuery = getStationCountryQuery(station || {});
   const targetCountry = stationCountryQuery || getStationCountryQuery({ country: detectedCountry });
 
-  // Note: Auto-play removed to comply with browser autoplay policies
-  // Users must manually click the play button to start playback
-  // This prevents the "play() failed because the user didn't interact with the document first" error
-
   const { allSimilarStations, loadingSimilar, allCountryStations, loadingCountry, countryStationsTotal } =
     useStationRelatedStations(station, targetCountry, identifier);
   const { showMoreCountryCount, setShowMoreCountryCount, isAboutExpanded, setIsAboutExpanded } =
     useStationDetailExpansion(identifier, station?._id);
-
-  // Track if page has loaded for future use
-  const [pageLoaded, setPageLoaded] = useState(false);
-  const [autoPlayTriggered, setAutoPlayTriggered] = useState(false);
 
   // DYNAMIC DEDUPLICATION: Filter similar names + exclude IDs across sections
   // Step 1: Filter Similar Radios for duplicate names
@@ -354,15 +357,6 @@ export default function StationDetails() {
     
     return result;
   }, [allCountryStations, similarBaseNames, station?._id, showMoreCountryCount]);
-
-  // Mark page as loaded when station data is available - NO AUTO-PLAY
-  useEffect(() => {
-    if (station && station._id && !pageLoaded) {
-      setPageLoaded(true);
-      // Remove auto-play behavior to match original GitHub design
-      // Original doesn't auto-play when visiting station page
-    }
-  }, [station?._id, pageLoaded]);
 
   // Helper function for country flags - matching original
   const getCountryImage = (countrycode: string) => {

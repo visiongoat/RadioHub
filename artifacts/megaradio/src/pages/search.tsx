@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Search as SearchIcon, Loader2, Music, Globe, Radio } from "lucide-react";
 import { useTranslation } from "@/hooks/useTranslation";
 import { useSeoRouting } from "@/hooks/useSeoRouting";
+import { usePlaySelectedStation } from '@/hooks/usePlaySelectedStation';
 import { SeoHead } from "@/components/SeoHead";
 import { HighlightMatch } from "@/components/HighlightMatch";
 import { normalizePublicStationLogoUrl } from '@workspace/seo-shared/station-logo-url';
@@ -17,6 +18,8 @@ interface SearchStation {
   _id?: string;
   name: string;
   slug?: string;
+  url?: string;
+  urlResolved?: string;
   country?: string;
   countrycode?: string;
   genre?: string;
@@ -62,6 +65,7 @@ const PAGE_STEP = 10;
 
 export default function SearchPage() {
   const { t } = useTranslation();
+  const playStationOnOpen = usePlaySelectedStation();
   const { currentLanguage, getLocalizedUrl } = useSeoRouting();
   const langPrefix = currentLanguage === "en" ? "" : `/${currentLanguage}`;
 
@@ -170,7 +174,7 @@ export default function SearchPage() {
   // genres → countries → stations. Each item carries the href to navigate to
   // on Enter and an id used to wire up the focus ring + scroll-into-view.
   const flatItems = useMemo(() => {
-    const items: { id: string; href: string }[] = [];
+    const items: { id: string; href: string; station?: SearchStation }[] = [];
     for (const g of genres) {
       items.push({
         id: `genre-${g.slug}`,
@@ -189,6 +193,7 @@ export default function SearchPage() {
       items.push({
         id: `station-${slug}-${idx}`,
         href: getLocalizedUrl(`/station/${slug}`),
+        station,
       });
     });
     return items;
@@ -396,6 +401,7 @@ export default function SearchPage() {
       const target = flatItems[activeIndex] ?? flatItems[0];
       if (target) {
         e.preventDefault();
+        if (target.station) playStationOnOpen(target.station);
         navigate(target.href);
       }
     }
@@ -659,6 +665,7 @@ export default function SearchPage() {
                           role="option"
                           aria-selected={isActive}
                           onMouseEnter={() => setActiveById(id)}
+                          onClick={event => playStationOnOpen(station, event)}
                           className={`flex items-center gap-4 p-3 rounded-xl bg-white/5 hover:bg-white/10 transition-colors ${isActive ? focusRingClass : ""}`}
                           data-testid={`link-station-${slug}`}
                         >

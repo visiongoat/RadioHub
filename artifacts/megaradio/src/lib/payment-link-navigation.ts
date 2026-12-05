@@ -1,5 +1,5 @@
 import { navigate, useBrowserLocation, type BrowserLocationHook } from 'wouter/use-browser-location';
-import { stationNavigationState } from './station-navigation';
+import { stationNavigationState, stationSelectionState } from './station-navigation';
 
 export const isPaymentLinkPath = (path: string) => /^\/pay\/?$/.test(path);
 const initialDocumentUrl = typeof window === 'undefined' ? '' : window.location.href;
@@ -30,7 +30,8 @@ export const navigateWithPaymentBoundary: typeof navigate = (to, options) => {
     else window.location.assign(target.href);
     return;
   }
-  const state = stationNavigationState(current, target, window.history.state, options?.state);
+  const originState = stationNavigationState(current, target, window.history.state, options?.state);
+  const state = stationSelectionState(current, target, originState, navigator.userActivation?.isActive === true, !!options?.replace);
   navigate<unknown>(to, state === options?.state ? options : { ...options, state });
 };
 
