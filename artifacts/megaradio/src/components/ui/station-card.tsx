@@ -73,7 +73,7 @@ interface StationCardProps {
   onFavorite?: (stationId: string, isFavorite: boolean) => void;
   showVotes?: boolean; // Control whether to show votes
   headingLevel?: 2 | 3 | 4;
-  variant?: 'genre' | 'profile';
+  variant?: 'genre' | 'profile' | 'favorites';
   countryScoped?: boolean;
   showEngagement?: boolean;
   engagement?: StationEngagement;
@@ -93,7 +93,8 @@ const StationCard = memo(function StationCard({
 }: StationCardProps) {
   const Heading = `h${headingLevel}` as const;
   const inGenre = variant === 'genre';
-  const profileCard = variant === 'profile';
+  const personalFavorite = variant === 'favorites';
+  const profileCard = variant === 'profile' || personalFavorite;
   const compactArtwork = inGenre || profileCard;
   const playButtonSize = inGenre ? 'size-11 border-2 border-transparent bg-clip-padding lg:size-10 lg:border-0' : 'size-11 lg:size-10';
   const [isFavorite, setIsFavorite] = useState(false);
@@ -289,7 +290,7 @@ const StationCard = memo(function StationCard({
         {/* Favorite Button - Mobile Only - 44x44 mobile tap target (was 40x40
             in Figma; bumped to meet WCAG 2.5.5 / Apple HIG 44px minimum
             without disturbing the existing visual border-radius look). */}
-        <div className="md:hidden">
+        <div className={personalFavorite ? 'md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100' : 'md:hidden'}>
           <FavoriteButton 
             stationId={station._id} 
             className="!w-11 !h-11 !rounded-[32.22px] !border-[1.6px] !border-black !bg-transparent"

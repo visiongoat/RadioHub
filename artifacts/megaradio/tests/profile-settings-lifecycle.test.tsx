@@ -25,6 +25,7 @@ let client: QueryClient;
 beforeEach(() => {
   vi.clearAllMocks(); fixture.user = user(); fixture.language = 'de';
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  vi.stubGlobal('matchMedia', vi.fn(() => ({ addEventListener: vi.fn(), removeEventListener: vi.fn() })));
   client = new QueryClient({ defaultOptions: { queries: { retry: false, queryFn: async () => [] }, mutations: { retry: false } } });
   fixture.request.mockResolvedValue({ json: async () => ({ user: fixture.user }) });
   fixture.favoritePage.mockReset().mockResolvedValue({});

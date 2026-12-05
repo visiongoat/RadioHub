@@ -42,7 +42,10 @@ export default function ProfileLayout({ children }: ProfileLayoutProps) {
     return value && !(language !== 'en' && value === englishNav[name]) ? value : navCopy[name];
   };
   const { getLocalizedUrl, englishPath } = useSeoRouting();
-  const isMessagesPage = englishPath.replace(/\/$/, '') === '/profile/messages';
+  const profilePath = englishPath.replace(/\/$/, '');
+  const isMessagesPage = profilePath === '/profile/messages';
+  const usesDesignGutter = /^\/profile\/(favorites|discover|settings)$/.test(profilePath);
+  const contentSpacing = hasProfileContentBreadcrumbs(profilePath) ? 'pt-5 pb-8' : 'py-8';
   const [location] = useLocation();
 
   const queryClient = useQueryClient();
@@ -162,7 +165,7 @@ export default function ProfileLayout({ children }: ProfileLayoutProps) {
         {/* Main Content Area - full width with sidebar offset */}
         <div className={`relative w-full ${isMessagesPage ? 'h-full min-h-0' : ''}`}>
           <div className={`w-full bg-[#0E0E0E] ${isMessagesPage ? 'h-full min-h-0 lg:pl-[250px]' : ''}`}>
-            <div className={isMessagesPage ? 'h-full min-h-0' : `${PROFILE_CONTENT_INSET} ${hasProfileContentBreadcrumbs(englishPath) ? 'pt-5 pb-8' : 'py-8'}`}>
+            <div className={isMessagesPage ? 'h-full min-h-0' : `${PROFILE_CONTENT_INSET} ${contentSpacing} ${usesDesignGutter ? 'max-md:!px-5' : ''} ${profilePath === '/profile/favorites' ? 'max-md:!pt-3' : ''}`}>
               {children}
             </div>
           </div>

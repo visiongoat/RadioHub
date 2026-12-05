@@ -215,7 +215,7 @@ export function getStationBreadcrumbParents(state: unknown, destination: string,
   return parents;
 }
 
-export function RouteBreadcrumbs({ placement = 'page' }: { placement?: 'page' | 'content' } = {}) {
+export function RouteBreadcrumbs({ placement = 'page', compact = false }: { placement?: 'page' | 'content'; compact?: boolean } = {}) {
   const [location] = useLocation();
   const historyState = useHistoryState<unknown>();
   const { t, localeTranslations } = useTranslation();
@@ -254,10 +254,13 @@ export function RouteBreadcrumbs({ placement = 'page' }: { placement?: 'page' | 
 
   if (items.length === 0 || (getLegacyStationGuideRoute(location) && seoPage?.query.data?.legacyGuideId)) return null;
 
+  const pageSpacing = isProfilePage ? PROFILE_CONTENT_INSET : isGenreIndex ? '' : 'px-4';
+  const spacing = placement === 'content' ? (compact ? 'mt-1 mb-3' : 'mt-2 mb-5') : `bg-[#101010] py-3 ${pageSpacing}`;
+
   return (
     <nav
       aria-label="breadcrumb"
-      className={`breadcrumb text-xs sm:text-sm ${placement === 'content' ? 'mt-2 mb-5' : `bg-[#101010] py-3 ${isProfilePage ? PROFILE_CONTENT_INSET : isGenreIndex ? '' : 'px-4'}`}`}
+      className={`breadcrumb ${compact ? 'hidden text-sm md:block' : 'text-xs sm:text-sm'} ${spacing}`}
     >
       <ol className={`${placement === 'content' || isProfilePage ? '' : 'container mx-auto '}${isGenreIndex ? 'max-sm:!px-5 ' : ''}flex flex-wrap items-center gap-2 text-gray-400`}>
         {items.map((item, idx) => {
