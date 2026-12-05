@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
-import { Bell, BellOff, Settings, TestTube, Heart, Radio } from 'lucide-react';
+import { Bell, BellOff, Settings, Heart, Radio } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { usePushNotifications } from '@/hooks/usePushNotifications';
 import { useAuth } from '@/hooks/useAuth';
@@ -34,7 +34,6 @@ function NotificationSettingsSession({ user, isAuthenticated }: Pick<ReturnType<
     subscribe,
     unsubscribe,
     requestPermission,
-    sendTestNotification
   } = usePushNotifications();
 
   const [settings, setSettings] = useState({
@@ -109,21 +108,6 @@ function NotificationSettingsSession({ user, isAuthenticated }: Pick<ReturnType<
     }
   };
 
-  const handleTestNotification = async () => {
-    try {
-      await sendTestNotification();
-      toast({
-        title: "Test Sent",
-        description: "Check your notifications!",
-      });
-    } catch (error) {
-      toast({
-        title: "Test Failed",
-        description: "Could not send test notification",
-        variant: "destructive"
-      });
-    }
-  };
 
   const handleSettingChange = async (setting: string, value: boolean) => {
     if (!isAuthenticated || savingRef.current) return;
@@ -214,23 +198,13 @@ function NotificationSettingsSession({ user, isAuthenticated }: Pick<ReturnType<
                       {isLoading ? "Enabling..." : "Enable Notifications"}
                     </Button>
                   ) : (
-                    <>
-                      <Button 
-                        variant="outline" 
-                        onClick={handleTestNotification}
-                        data-testid="button-test-notification"
-                      >
-                        <TestTube className="h-4 w-4 mr-2" />
-                        Test
-                      </Button>
-                      <Button 
+                      <Button
                         variant="destructive" 
                         onClick={handleUnsubscribe}
                         data-testid="button-disable-notifications"
                       >
                         Disable
                       </Button>
-                    </>
                   )}
                 </div>
               </div>

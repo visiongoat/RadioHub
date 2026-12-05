@@ -1,3 +1,5 @@
+import { apiFetch } from '@/lib/queryClient';
+
 export interface PushSubscriptionData {
   endpoint: string;
   keys: {
@@ -142,21 +144,14 @@ export class PushNotificationManager {
         // No active subscription to unsubscribe
         return true;
       }
-
-      const success = await this.subscription.unsubscribe();
-      
-      if (success) {
-        // Successfully unsubscribed from push notifications
-        this.subscription = null;
-        
-        // Notify server about unsubscription
-        await this.removeSubscriptionFromServer();
-        
-        return true;
-      } else {
-        // Failed to unsubscribe from push notifications
-        return false;
-      }
+      const { endpoint } = this.subscription;
+      const response = await apiFetch('/api/user/push-subscription', {
+        method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ endpoint }),
+      });
+      if (!response.ok) return false;
+      // The browser endpoint can also be used after switching MegaRadio accounts.
+      this.subscription = null;
+      return true;
     } catch (error) {
       // Error unsubscribing from push notifications
       return false;
@@ -173,7 +168,12 @@ export class PushNotificationManager {
       }
 
       this.subscription = await this.registration.pushManager.getSubscription();
-      return this.subscription !== null;
+      if (!this.subscription) return false;
+      const bytes = new TextEncoder().encode(this.subscription.endpoint);
+      const digest = await crypto.subtle.digest('SHA-256', bytes);
+      const fingerprint = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('');
+      const response = await apiFetch('/api/user/push-subscription', { cache: 'no-store' });
+      return response.ok && (await response.json()).fingerprint === fingerprint;
     } catch (error) {
       // Error checking subscription status
       return false;
@@ -223,7 +223,7 @@ export class PushNotificationManager {
    */
   private async sendSubscriptionToServer(subscription: PushSubscriptionData): Promise<void> {
     try {
-      const response = await fetch('/api/user/push-subscription', {
+      const response = await apiFetch('/api/user/push-subscription', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json'
@@ -239,25 +239,6 @@ export class PushNotificationManager {
     } catch (error) {
       // Failed to send subscription to server
       throw error;
-    }
-  }
-
-  /**
-   * Remove subscription from server
-   */
-  private async removeSubscriptionFromServer(): Promise<void> {
-    try {
-      const response = await fetch('/api/user/push-subscription', {
-        method: 'DELETE'
-      });
-
-      if (response.ok) {
-        // Subscription removed from server
-      } else {
-        // Failed to remove subscription from server
-      }
-    } catch (error) {
-      // Error removing subscription from server
     }
   }
 

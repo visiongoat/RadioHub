@@ -44,23 +44,25 @@ export function usePushNotifications(messages?: PushNotificationMessages): UsePu
   const [isLoading, setIsLoading] = useState(false);
   const { success, error } = useNotifications();
 
-  const pushManager = PushNotificationManager.getInstance();
+  const [pushManager] = useState(() => PushNotificationManager.getInstance());
 
   // Initialize push notification support
   useEffect(() => {
+    let active = true;
     const checkSupport = async () => {
+      setIsLoading(true);
       const initialized = await pushManager.initialize();
+      const subscribed = initialized && await pushManager.isSubscribed();
+      if (!active) return;
       setIsSupported(initialized);
-      
-      if (initialized) {
-        const subscribed = await pushManager.isSubscribed();
-        setIsSubscribed(subscribed);
-        setPermission(pushManager.getPermissionStatus());
-      }
+      setIsSubscribed(subscribed);
+      if (initialized) setPermission(pushManager.getPermissionStatus());
+      setIsLoading(false);
     };
 
-    checkSupport();
-  }, []);
+    void checkSupport();
+    return () => { active = false; };
+  }, [pushManager]);
 
   // Listen for permission changes
   useEffect(() => {

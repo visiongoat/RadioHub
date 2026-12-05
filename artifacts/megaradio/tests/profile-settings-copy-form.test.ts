@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ACTIVE_SITEMAP_LANGUAGES } from '@workspace/seo-shared/seo-config';
 import { getProfileSettingsCopy, profileSettingsCopyCoverage } from '../src/lib/profile-settings-copy';
+import { profileAccountCopy } from '../src/lib/profile-account-copy';
 import { profileSettingsDefaults, profileSettingsPayload, profileSettingsSchema } from '../src/lib/profile-settings-form';
 
 describe('profile settings localization', () => {
@@ -9,7 +10,9 @@ describe('profile settings localization', () => {
     const translated = getProfileSettingsCopy(language);
     expect(profileSettingsCopyCoverage[language]).toBe(Object.keys(english).length);
     expect(Object.values(translated).every(text => typeof text === 'string' && text.trim())).toBe(true);
+    expect(Object.keys(profileAccountCopy(language)).sort()).toEqual(Object.keys(profileAccountCopy('en')).sort());
     if (language !== 'en') {
+      expect(profileAccountCopy(language).managePassword).not.toBe(profileAccountCopy('en').managePassword);
       expect(translated.intro).not.toBe(english.intro);
       expect(translated.playback).not.toBe(english.playback);
       expect(translated.saveFailed).not.toBe(english.saveFailed);
@@ -34,24 +37,24 @@ describe('profile settings localization', () => {
 describe('profile settings payload', () => {
   const copy = getProfileSettingsCopy('de');
   const defaults = { ...profileSettingsDefaults(null), name: '  Alice  ', email: ' alice@example.test ' };
-  it('omits a whitespace-only password, normalizes names and retains the backend preference contract', () => {
+  it('keeps passwords out of profile saves, normalizes names and retains the backend preference contract', () => {
     const parsed = profileSettingsSchema(copy).parse({ ...defaults, password: '        ', is_public_profile: true, is_autoplay_at_login: true, play_at_login: 'FAVORITE', language: 'he' });
     expect(profileSettingsPayload(parsed)).toEqual({
       fullName: 'Alice', email: 'alice@example.test', location: '', isPublicProfile: true,
       preferences: { language: 'he', autoplay: true, playAtLogin: 'FAVORITE' },
     });
   });
-  it('preserves intentional whitespace in a real password and rejects UTF-8 values over72 bytes', () => {
-    const schema = profileSettingsSchema(copy);
-    expect(profileSettingsPayload(schema.parse({ ...defaults, password: ' new password ' })).password).toBe(' new password ');
-    expect(schema.safeParse({ ...defaults, password: 'é'.repeat(36) }).success).toBe(true);
-    const result = schema.safeParse({ ...defaults, password: 'é'.repeat(37) });
-    expect(result.success).toBe(false);
-    if (!result.success) expect(result.error.issues[0].message).toBe(copy.passwordInvalid);
+  it('ignores injected password fields even if a stale profile form still supplies one', () => {
+    const parsed = profileSettingsSchema(copy).parse({ ...defaults, password: ' unused password ' });
+    expect(profileSettingsPayload(parsed)).not.toHaveProperty('password');
   });
   it('normalizes an unknown stored playback value to the supported default', () => {
     expect(profileSettingsDefaults({ preferences: { playAtLogin: 'legacy', autoplay: false } } as any).play_at_login).toBe('LAST_PLAYED');
     expect(profileSettingsDefaults({ preferences: { language: 'de-AT' } } as any).language).toBe('de');
     expect(profileSettingsDefaults({ preferences: { language: 'unknown-language' } } as any).language).toBe('en');
+  });
+  it('displays the current site language without overwriting the account language on unrelated saves', () => {
+    expect(profileSettingsDefaults({ preferences: { language: 'en' } } as any, 'tr').language).toBe('tr');
+    expect(profileSettingsPayload(defaults, false).preferences).not.toHaveProperty('language');
   });
 });
