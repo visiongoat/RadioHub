@@ -25,3 +25,29 @@ export function stationNavigationState(from: URL, to: URL, currentState: unknown
   if (!origin) return nextState;
   return { ...(nextState && typeof nextState === 'object' ? nextState : {}), stationOrigin: origin };
 }
+
+let selectionSequence = 0;
+// In-memory only. A reload or a previously consumed history entry stays silent.
+let pendingSelection: { href: string; id: number } | undefined;
+
+export function stationSelectionState(from: URL, to: URL, state: unknown, userActivated: boolean, replace: boolean) {
+  const fields = state && typeof state === 'object' ? state : {};
+  const sameStation = getLanguageFromPath(from.pathname).cleanPath.replace(/\/$/, '')
+    === getLanguageFromPath(to.pathname).cleanPath.replace(/\/$/, '');
+  const isSelection = !replace && userActivated && !sameStation;
+  const isCanonicalRedirect = replace && pendingSelection?.href === from.href
+    && 'stationSelection' in fields && fields.stationSelection === pendingSelection.id;
+  if (from.origin !== to.origin || !isStationNavigationPath(to.pathname) || (!isSelection && !isCanonicalRedirect)) {
+    pendingSelection = undefined;
+    return state;
+  }
+  pendingSelection = { href: to.href, id: ++selectionSequence };
+  return { ...fields, stationSelection: pendingSelection.id };
+}
+
+export function consumeStationSelection(href: string, state: unknown): boolean {
+  if (pendingSelection?.href !== href || !state || typeof state !== 'object'
+    || !('stationSelection' in state) || state.stationSelection !== pendingSelection.id) return false;
+  pendingSelection = undefined;
+  return true;
+}

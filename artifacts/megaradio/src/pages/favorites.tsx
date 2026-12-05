@@ -5,6 +5,7 @@ import FavoriteButton from "@/components/ui/favorite-button";
 import OptimizedImage from "@/components/ui/optimized-image";
 import VirtualizedStationList from "@/components/ui/virtualized-station-list";
 import { useGlobalPlayer } from "@/hooks/useGlobalPlayer";
+import { usePlaySelectedStation } from '@/hooks/usePlaySelectedStation';
 import { Heart, Play, Square, Loader2, ThumbsUp } from "lucide-react";
 import { useTranslation } from "@/hooks/useTranslation";
 import { useSeoRouting } from "@/hooks/useSeoRouting";
@@ -17,6 +18,7 @@ export default function Favorites() {
   const [showSortDropdown, setShowSortDropdown] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const { currentStation, playStation, stopStation, isLoading: playerLoading } = useGlobalPlayer();
+  const playStationOnOpen = usePlaySelectedStation();
   const { t } = useTranslation();
   const { getLocalizedUrl } = useSeoRouting();
 
@@ -198,7 +200,7 @@ export default function Favorites() {
               className="flex cursor-pointer items-center rounded-[10px] bg-[#2F2F2F] p-5 h-[130px] overflow-hidden hover:bg-[#3F3F3F] transition-colors"
             >
               {/* Station Image - clickable for navigation */}
-              <Link href={getLocalizedUrl(`/station/${station.slug || station._id}`)} className="flex-shrink-0">
+              <Link href={getLocalizedUrl(`/station/${station.slug || station._id}`)} onClick={event => playStationOnOpen(station, event)} className="flex-shrink-0">
                 <div className="h-[90px] w-[90px]">
                   <OptimizedImage
                     key={`img-${station._id}`}
@@ -214,7 +216,7 @@ export default function Favorites() {
               </Link>
 
               {/* Station Info - Figma: name 20px medium, country 15px light */}
-              <Link href={getLocalizedUrl(`/station/${station.slug || station._id}`)} className="flex-1 min-w-0 ml-4 overflow-hidden">
+              <Link href={getLocalizedUrl(`/station/${station.slug || station._id}`)} onClick={event => playStationOnOpen(station, event)} className="flex-1 min-w-0 ml-4 overflow-hidden">
                 <div className="cursor-pointer">
                   <h4 className="text-[16px] md:text-[20px] font-medium text-white truncate hover:text-[#FF4199] transition-colors">
                     {station.name}
