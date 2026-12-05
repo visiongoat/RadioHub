@@ -75,6 +75,7 @@ import { registerStreamProxyRoutes } from './routes/stream-proxy-routes';
 import { registerRegionsRecommendationsRoutes } from './routes/regions-recommendations-routes';
 import { registerMiscRoutes } from './routes/misc-routes';
 import { registerPublicFeedbackRoutes } from './routes/public-feedback-routes';
+import { registerStationSubmissionRoutes } from './routes/station-submission-routes';
 import { registerWebPushRoutes } from './routes/web-push-routes';
 import { registerIapValidationRoutes } from './routes/iap-validation-routes';
 import { registerAdminIapRoutes } from './routes/admin-iap-routes';
@@ -778,6 +779,7 @@ export async function registerRoutes(app: Express, options?: RegisterRoutesOptio
   registerWebPushRoutes(app, deps);
   registerMiscRoutes(app, deps, { apiOnly: isApiOnly });
   registerPublicFeedbackRoutes(app);
+  registerStationSubmissionRoutes(app);
   registerIapValidationRoutes(app);
   registerAdminIapRoutes(app, deps);
   registerAppleWebhookRoutes(app);

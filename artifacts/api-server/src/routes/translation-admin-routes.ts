@@ -37,8 +37,8 @@ import { pgAddRecentlyPlayed, pgFavoriteStationsForUser, pgFindStationRating, pg
 import { ensurePostgresUser } from "../data/auth-token-store";
 import { getStationByIdentifier } from "../data/station-read-store";
 import { incrementStationClick } from "../data/station-write-store";
-import { pgCreateNotification, pgDismissAllNotifications, pgListNotifications, pgMarkAllNotificationsRead, pgMarkNotificationRead, notificationCategories, type NotificationCategory } from "../data/postgres-notification-store";
-import { pgFindUserByEmail, pgFindUserByIdOrSlug, pgUpdateUser, pgUserFavoriteCount, pgUserFollowCounts, pgUsersNeedingProfileFix, newPublicUserId } from "../data/postgres-user-store";
+import { pgDismissAllNotifications, pgListNotifications, pgMarkAllNotificationsRead, pgMarkNotificationRead, notificationCategories, type NotificationCategory } from "../data/postgres-notification-store";
+import { pgFindUserByEmail, pgFindUserByIdOrSlug, pgUpdateUser, pgUserFavoriteCount, pgUserFollowCounts, pgUsersNeedingProfileFix } from "../data/postgres-user-store";
 // Module-scoped lock for the auto-translate route. The translation pipeline
 // reads existing rows, calls OpenAI in batches, then writes results — running
 // two concurrent jobs for the same language causes duplicate-key errors,
@@ -108,15 +108,6 @@ export function registerTranslationAdminRoutes(app: Express, deps: any) {
             : null;
         const tokenDoc = bearerToken ? await findActiveAuthToken(bearerToken) : null;
         return tokenDoc?.userId ? String(tokenDoc.userId) : undefined;
-    }
-    async function createUserNotification(input: Record<string, any>): Promise<any> {
-        const id = newPublicUserId();
-        let result: any;
-        {
-            result = await pgCreateNotification({ id, ...input } as any);
-        }
-        await CacheManager.clearByPattern(`notifications:postgres:${input.userId}:`).catch(() => {});
-        return result;
     }
     // Remove duplicate endpoint - using the one below that includes auto-population
     // ADMIN TRANSLATION LANGUAGES API - Manage translation languages
@@ -1668,20 +1659,6 @@ ${keysText}`;
             const result = await userEngagementService.addFavorite(currentUserId, String(stationId));
             if (!result.success)
                 return void res.status(500).json({ error: result.message });
-            await createUserNotification({
-                userId: currentUserId,
-                type: 'favorite_station',
-                title: '🌟 Station Added to Favorites',
-                message: `You added "${station.name}" to your favorites`,
-                data: {
-                    stationId: station._id,
-                    stationName: station.name,
-                    stationCountry: station.country,
-                    stationGenre: station.genre
-                },
-                read: false,
-                createdAt: new Date()
-            });
             await publicStationCache.clearByPattern(`user-favorites:${currentUserId}`);
             res.json(result);
         }
@@ -1705,25 +1682,6 @@ ${keysText}`;
             const result = await userEngagementService.removeFavorite(currentUserId, stationId);
             if (!result.success)
                 return void res.status(500).json({ error: result.message });
-            // Get station info for notification
-            const station = await getStationByIdentifier(stationId);
-            // Create notification for the user about removing favorite
-            if (station) {
-                await createUserNotification({
-                    userId: currentUserId,
-                    type: 'system',
-                    title: '💔 Station Removed from Favorites',
-                    message: `You removed "${station.name}" from your favorites`,
-                    data: {
-                        stationId: stationId,
-                        stationName: station.name,
-                        stationCountry: station.country,
-                        stationGenre: station.genre
-                    },
-                    read: false,
-                    createdAt: new Date()
-                });
-            }
             await publicStationCache.clearByPattern(`user-favorites:${currentUserId}`);
             res.json(result);
         }
