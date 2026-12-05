@@ -89,6 +89,17 @@ export function communityListeningDuration(minutes: number | undefined, language
   return (listeningLabels[language.split('-')[0]] ?? listeningLabels.en)[1].replace('{time}', time);
 }
 
+export function profileListeningTime(minutes: number | undefined, language: string) {
+  if (typeof minutes !== 'number' || !Number.isFinite(minutes) || minutes < 0) return '';
+  const format = (value: number, unit: 'hour' | 'minute' | 'second') =>
+    new Intl.NumberFormat(language, { style: 'unit', unit, unitDisplay: 'short' }).format(value);
+  const seconds = minutes > 0 && minutes < 1 ? Math.max(1, Math.floor(minutes * 60)) : 0;
+  if (seconds) return format(seconds, 'second');
+  const wholeMinutes = Math.floor(minutes);
+  const hours = Math.floor(wholeMinutes / 60);
+  return [hours ? format(hours, 'hour') : '', format(wholeMinutes % 60, 'minute')].filter(Boolean).join(' ');
+}
+
 export function invalidateCommunityProfiles(queryClient: QueryClient): void {
   void queryClient.invalidateQueries({ queryKey: ['/api/public-profiles'] });
   void queryClient.invalidateQueries({ queryKey: ['/api/users/search'] });

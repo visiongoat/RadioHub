@@ -4,8 +4,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import ProfileSettings from '../src/pages/profile-settings';
 
-const fixture = vi.hoisted(() => ({ user: {} as any, request: vi.fn(), toast: vi.fn(), language: 'de', subscribe: vi.fn(), unsubscribe: vi.fn(), sendTest: vi.fn() }));
-vi.mock('@/hooks/useSeoRouting', () => ({ useSeoRouting: () => ({ getLocalizedUrl: (path: string) => `/${fixture.language}${path}` }) }));
+const fixture = vi.hoisted(() => ({ user: {} as any, request: vi.fn(), favoritePage: vi.fn(), toast: vi.fn(), changeLanguage: vi.fn(), language: 'de', subscribe: vi.fn(), unsubscribe: vi.fn(), sendTest: vi.fn() }));
+vi.mock('@/hooks/useSeoRouting', () => ({ useSeoRouting: () => ({ getLocalizedUrl: (path: string) => `/${fixture.language}${path}`, changeLanguage: fixture.changeLanguage }) }));
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: fixture.user }) }));
 vi.mock('@/components/auth/ProtectedRoute', () => ({ ProtectedRoute: ({ children }: any) => children }));
 vi.mock('@/components/RouteBreadcrumbs', () => ({ RouteBreadcrumbs: () => null }));
@@ -13,13 +13,13 @@ vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: fixture.toast })
 vi.mock('@/hooks/usePushNotifications', () => ({ usePushNotifications: () => ({ isSupported: true, isSubscribed: false, permission: 'default', isLoading: false, subscribe: fixture.subscribe, unsubscribe: fixture.unsubscribe, sendTestNotification: fixture.sendTest }) }));
 vi.mock('@/components/ManageSubscriptionButton', () => ({ ManageSubscriptionButton: () => <button>Manage subscription</button> }));
 vi.mock('@/hooks/useTranslation', () => ({ useTranslation: () => ({ language: fixture.language, localeTranslations: {} }) }));
-vi.mock('@/lib/queryClient', () => ({ apiRequest: (...args: any[]) => fixture.request(...args), oauthBearerHeader: () => ({ Authorization: 'Bearer fixture-only' }), resolveApiUrl: (url: string) => url }));
+vi.mock('@/lib/queryClient', () => ({ apiRequest: (...args: any[]) => fixture.request(...args), getQueryFn: () => fixture.favoritePage, oauthBearerHeader: () => ({ Authorization: 'Bearer fixture-only' }), resolveApiUrl: (url: string) => url }));
 vi.mock('@/components/ui/select', () => ({
-  Select: ({ children }: any) => <div>{children}</div>, SelectContent: ({ children }: any) => <div>{children}</div>,
+  Select: ({ children, value, onValueChange }: any) => <div><input aria-label="Selected option" value={value} onChange={event => onValueChange(event.target.value)} />{children}</div>, SelectContent: ({ children }: any) => <div>{children}</div>,
   SelectItem: ({ children, value }: any) => <span data-language-option={value}>{children}</span>,
   SelectTrigger: ({ children }: any) => <div>{children}</div>, SelectValue: ({ placeholder }: any) => <span>{placeholder}</span>,
 }));
-const user = (id = 'alice') => ({ _id: id, fullName: id === 'alice' ? 'Alice' : 'Bob', email: `${id}@example.test`, avatar: `/${id}.png`, preferences: { language: 'de', autoplay: false, playAtLogin: 'RANDOM' }, isPublicProfile: true });
+const user = (id = 'alice') => ({ _id: id, fullName: id === 'alice' ? 'Alice' : 'Bob', email: `${id}@example.test`, avatar: `/${id}.png`, preferences: { language: 'de', autoplay: false, playAtLogin: 'RANDOM' }, isPublicProfile: true, notificationSettings: { pushEnabled: true } });
 const deferred = <T,>() => { let resolve!: (value: T) => void; let reject!: (error: Error) => void; const promise = new Promise<T>((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; };
 let client: QueryClient;
 beforeEach(() => {
@@ -27,11 +27,23 @@ beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   client = new QueryClient({ defaultOptions: { queries: { retry: false, queryFn: async () => [] }, mutations: { retry: false } } });
   fixture.request.mockResolvedValue({ json: async () => ({ user: fixture.user }) });
+  fixture.favoritePage.mockReset().mockResolvedValue({});
   Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: vi.fn(() => 'blob:pending-avatar') });
   Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
 });
 afterEach(() => { cleanup(); client.clear(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 const mount = () => render(<ProfileSettings />, { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> });
+
+it('reads the favorite total from the same API as the saved stations and refreshes after a favorite edit', async () => {
+  fixture.user = { ...user(), favoriteStationsCount: 0 };
+  fixture.favoritePage.mockResolvedValue({ pagination: { total: 145 } });
+  mount();
+  expect(await screen.findByText('145')).toBeVisible();
+  expect(fixture.favoritePage).toHaveBeenCalledWith(expect.objectContaining({ queryKey: ['/api/user/favorites', { sort: 'newest', page: 1, limit: 1, slim: 1 }] }));
+  fixture.favoritePage.mockResolvedValue({ pagination: { total: 144 } });
+  await act(async () => { await client.invalidateQueries({ queryKey: ['/api/user/favorites'] }); });
+  expect(await screen.findByText('144')).toBeVisible();
+});
 
 it('keeps dirty name/privacy when same account refreshes and resets on account switch', async () => {
   const view = mount();
@@ -75,10 +87,29 @@ it('keeps edits typed during a pending successful save', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Änderungen verwerfen' }));
   expect(screen.getByLabelText('Vollständiger Name')).toHaveValue('Submitted name');
 });
-it('rejects too-short password locally and exposes error', async () => {
-  mount(); fireEvent.change(screen.getByLabelText('Passwort'), { target: { value: 'short' } });
-  fireEvent.submit(screen.getByRole('button', { name: 'Änderungen speichern' }).closest('form')!);
-  await screen.findByRole('alert'); expect(fixture.request).not.toHaveBeenCalled();
+it('applies the saved language after the newer draft is resolved', async () => {
+  const save = deferred<any>();
+  fixture.request.mockReturnValueOnce(save.promise);
+  mount();
+  const language = screen.getAllByLabelText('Selected option')[1];
+  fireEvent.change(language, { target: { value: 'tr' } });
+  const saveButton = screen.getByRole('button', { name: 'Änderungen speichern' });
+  fireEvent.click(saveButton);
+  await waitFor(() => expect(fixture.request).toHaveBeenCalledWith('PUT', '/api/auth/profile', expect.objectContaining({
+    body: expect.objectContaining({ preferences: expect.objectContaining({ language: 'tr' }) }),
+  })));
+  fireEvent.change(screen.getByLabelText('Vollständiger Name'), { target: { value: 'Newer draft' } });
+  await act(async () => save.resolve({ json: async () => ({ user: user() }) }));
+  expect(fixture.changeLanguage).not.toHaveBeenCalled();
+  expect(screen.getByLabelText('Vollständiger Name')).toHaveValue('Newer draft');
+  fireEvent.click(screen.getByRole('button', { name: 'Änderungen verwerfen' }));
+  expect(fixture.changeLanguage).toHaveBeenCalledWith('tr');
+});
+it('offers a dedicated password flow from Account and no inline password field', () => {
+  mount();
+  expect(screen.getByRole('heading', { name: 'Konto' })).toBeVisible();
+  expect(screen.getByRole('link', { name: 'Passwort verwalten' })).toHaveAttribute('href', '/de/change-password');
+  expect(screen.queryByLabelText('Passwort')).not.toBeInTheDocument();
 });
 it('uploads to actual authenticated avatar endpoint and rolls back failed preview', async () => {
   const upload = deferred<Response>(); const fetchMock = vi.fn(() => upload.promise); vi.stubGlobal('fetch', fetchMock);
@@ -128,15 +159,13 @@ it('saves toggles with the supported playback contract and clears normalized dra
   expect(screen.getByLabelText('Favorit')).toBeEnabled();
   fireEvent.click(screen.getByLabelText('Favorit'));
   fireEvent.change(screen.getByLabelText('Vollständiger Name'), { target: { value: '  New name  ' } });
-  fireEvent.change(screen.getByLabelText('Passwort'), { target: { value: '        ' } });
   fireEvent.click(screen.getByRole('button', { name: 'Änderungen speichern' }));
   await waitFor(() => expect(fixture.request).toHaveBeenCalledWith('PUT', '/api/auth/profile', { body: {
     fullName: 'New name', email: 'alice@example.test', location: '', isPublicProfile: true,
-    preferences: { language: 'de', autoplay: true, playAtLogin: 'FAVORITE' },
+    preferences: { autoplay: true, playAtLogin: 'FAVORITE' },
   } }));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Änderungen speichern' })).toBeDisabled());
   expect(screen.getByLabelText('Vollständiger Name')).toHaveValue('New name');
-  expect(screen.getByLabelText('Passwort')).toHaveValue('');
   expect(fixture.toast).toHaveBeenCalledTimes(1);
 });
 

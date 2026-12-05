@@ -17,6 +17,7 @@ export interface User {
   totalListeningTime?: number;
   lastLoginAt?: Date;
   createdAt: Date;
+  subscription?: { plan?: string; platform?: string; isActive?: boolean; paddleBillingKind?: 'recurring' | 'one_time' };
   // Play at login preferences
   playAtLogin?: 'last-played' | 'favorite' | 'random' | 'disabled';
   autoplay?: boolean;
@@ -27,6 +28,7 @@ export interface User {
   };
   // Notification preferences
   notificationSettings?: {
+    pushEnabled?: boolean;
     favorites: boolean;
     nowPlaying: boolean;
     newStations: boolean;

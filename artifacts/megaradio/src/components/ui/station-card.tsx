@@ -73,7 +73,7 @@ interface StationCardProps {
   onFavorite?: (stationId: string, isFavorite: boolean) => void;
   showVotes?: boolean; // Control whether to show votes
   headingLevel?: 2 | 3 | 4;
-  variant?: 'genre';
+  variant?: 'genre' | 'profile';
   countryScoped?: boolean;
   showEngagement?: boolean;
   engagement?: StationEngagement;
@@ -93,6 +93,8 @@ const StationCard = memo(function StationCard({
 }: StationCardProps) {
   const Heading = `h${headingLevel}` as const;
   const inGenre = variant === 'genre';
+  const profileCard = variant === 'profile';
+  const compactArtwork = inGenre || profileCard;
   const playButtonSize = inGenre ? 'size-11 border-2 border-transparent bg-clip-padding lg:size-10 lg:border-0' : 'size-11 lg:size-10';
   const [isFavorite, setIsFavorite] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -194,7 +196,7 @@ const StationCard = memo(function StationCard({
 
   return (
     <div 
-      className={`group flex items-center rounded-[10px] bg-[#2F2F2F] overflow-hidden w-full md:w-full h-[102px] lg:h-[130px] lg:p-[20px] transition-colors duration-300 ease-out hover:bg-[#383838] cursor-pointer ${inGenre ? 'px-[13px]' : 'p-3'}`}
+      className={`group flex items-center rounded-[10px] bg-[#2F2F2F] overflow-hidden w-full md:w-full h-[102px] lg:h-[130px] lg:p-[20px] transition-colors duration-300 ease-out hover:bg-[#383838] cursor-pointer ${compactArtwork ? 'px-[13px]' : 'p-3'}`}
       style={{ maxWidth: '100%' }}
     >
       <Link
@@ -204,12 +206,12 @@ const StationCard = memo(function StationCard({
           handleNavigateAndPlay();
         }}
         aria-label={getStationListenLabel(station.name, t, language)}
-        className={`flex-shrink-0 cursor-pointer relative bg-[#1a1a1a] rounded-[9px] overflow-hidden block ${inGenre ? 'size-[73px] lg:size-[90px]' : 'w-[70px] h-[70px] md:w-[90px] md:h-[90px]'}`}
+        className={`flex-shrink-0 cursor-pointer relative bg-[#1a1a1a] rounded-[9px] overflow-hidden block ${compactArtwork ? 'size-[73px] lg:size-[90px]' : 'w-[70px] h-[70px] md:w-[90px] md:h-[90px]'}`}
       >
         <StationLogo
           station={station}
           size="card"
-          sizes={inGenre ? '(min-width: 1024px) 90px, 73px' : '(min-width: 768px) 90px, 70px'}
+          sizes={compactArtwork ? '(min-width: 1024px) 90px, 73px' : '(min-width: 768px) 90px, 70px'}
           alt={getStationImageAlt(station, language, t)}
           className="absolute inset-0 rounded-[9px]"
         />
@@ -222,12 +224,19 @@ const StationCard = memo(function StationCard({
           e.preventDefault();
           handleNavigateAndPlay();
         }}
-        className={`${inGenre ? 'ms-[18px] lg:ms-5 pe-2' : 'ms-3 pe-3 md:ms-5 md:pe-5'} min-w-0 flex-1 cursor-pointer flex flex-col justify-center gap-[4px] text-inherit no-underline`}
+        className={`${compactArtwork ? `${profileCard ? 'ms-3 min-[360px]:ms-[18px]' : 'ms-[18px]'} lg:ms-5 pe-2` : 'ms-3 pe-3 md:ms-5 md:pe-5'} min-w-0 flex-1 cursor-pointer flex flex-col justify-center gap-[4px] text-inherit no-underline`}
       >
         <Heading className="text-base md:text-[20px] font-medium text-white truncate leading-[20px] md:leading-[23px]">
           {station.name}
         </Heading>
         {(() => {
+          if (profileCard) {
+            const tags = Array.isArray(station.genres) && station.genres.length ? station.genres : [station.genre || station.tags];
+            const genres = tags.flatMap((tag: unknown) => typeof tag === 'string' ? tag.split(',') : [])
+              .map((genre: string) => genre.trim()).filter(Boolean).slice(0, 2).join(', ');
+            const subtitle = genres || (station.country && getLocalizedCountryDisplayName(station.country, language));
+            return subtitle ? <p className="truncate text-sm leading-4 text-white/75 md:text-[15px]" title={subtitle}>{subtitle}</p> : null;
+          }
           if (inGenre) {
             const city = [station.city, station.state].find(value => typeof value === 'string' && value.trim())?.trim();
             const country = station.country && getLocalizedCountryDisplayName(station.country, language);

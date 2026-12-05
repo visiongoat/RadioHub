@@ -29,9 +29,9 @@ export default function AuthModal({ isOpen, onClose, onSuccess }: AuthModalProps
   const [location] = useLocation();
   const returnTo = safeAuthReturnTo(location);
   const signingUp = mode === 'signup';
-  const loginLabel = t('nav_login', 'Log in');
-  const signupLabel = t('nav_signup', 'Sign up');
   const tr = language === 'tr';
+  const loginLabel = t('nav_login', tr ? 'Giriş yap' : 'Log in');
+  const signupLabel = t('nav_signup', tr ? 'Kayıt ol' : 'Sign up');
   const passwordLabel = authFieldLabel(t, 'auth_password_placeholder', tr ? 'Şifre' : 'Password');
 
   const auth = useMutation({

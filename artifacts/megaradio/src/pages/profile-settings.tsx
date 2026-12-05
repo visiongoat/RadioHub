@@ -15,7 +15,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { PublicProfileAvatar } from '@/components/ui/public-profile-avatar';
 import { useToast } from '@/hooks/use-toast';
-import { apiRequest, oauthBearerHeader, resolveApiUrl } from '@/lib/queryClient';
+import { apiRequest, getQueryFn, oauthBearerHeader, resolveApiUrl } from '@/lib/queryClient';
 import { useTranslation } from '@/hooks/useTranslation';
 import { ACTIVE_SITEMAP_LANGUAGES, SEO_LANGUAGES } from '@workspace/seo-shared/seo-config';
 import { ManageSubscriptionButton } from '@/components/ManageSubscriptionButton';
@@ -24,11 +24,19 @@ import { RouteBreadcrumbs } from '@/components/RouteBreadcrumbs';
 import { getProfileSettingsCopy } from '@/lib/profile-settings-copy';
 import { profileSettingsDefaults, profileSettingsPayload, profileSettingsSchema, type ProfileSettingsData, type SettingsUser } from '@/lib/profile-settings-form';
 import { getLocalizedCountryDisplayName } from '@/utils/localized-country';
-import { invalidateCommunityProfiles } from '@/lib/community-profile';
+import { invalidateCommunityProfiles, profileListeningTime } from '@/lib/community-profile';
+import { countryFlagUrl, knownCountryCode } from '@/utils/country-flag';
+import { profileAccountCopy } from '@/lib/profile-account-copy';
+import type { AuthQueryResponse } from '@/lib/auth-query';
 
 const panelClass = 'min-w-0 rounded-[10px] bg-[#151515] p-5 sm:p-[30px]';
 const inputClass = 'h-12 min-w-0 rounded-lg border-[#656565] bg-transparent px-4 text-base text-white focus-visible:border-[#FF4199] focus-visible:ring-[#FF4199]/30';
 const switchClass = 'data-[state=checked]:bg-[#FF4199] data-[state=unchecked]:bg-[#383838] focus-visible:ring-[#FF4199] [&>span]:bg-white';
+const selectTriggerClass = `${inputClass} [&>svg]:shrink-0 [&>svg]:transition-transform [&[data-state=open]>svg]:rotate-180`;
+const selectContentClass = 'w-[var(--radix-select-trigger-width)] min-w-0 max-h-[min(18rem,var(--radix-select-content-available-height))] border-white/10 bg-[#202020] text-white [&_[data-radix-select-viewport]]:h-auto';
+const selectItemClass = 'min-h-10 cursor-pointer ps-3 pe-9 focus:bg-white/10 focus:text-white hover:bg-white/10 [&>span:first-child]:left-auto [&>span:first-child]:end-3';
+const favoriteCountParams = { sort: 'newest', page: 1, limit: 1, slim: 1 };
+type FavoritePageCount = { pagination?: { total?: number } };
 
 function SettingsContent() {
   const { user } = useAuth();
@@ -40,12 +48,14 @@ function ProfileSettingsForm({ user }: { user: SettingsUser | null }) {
   const queryClient = useQueryClient();
   const { language = 'en', localeTranslations } = useTranslation();
   const copy = getProfileSettingsCopy(language, localeTranslations);
-  const { getLocalizedUrl } = useSeoRouting();
+  const { getLocalizedUrl, changeLanguage } = useSeoRouting();
+  const accountCopy = profileAccountCopy(language);
   const avatarRequirements = `${copy.avatarHint} · ≥100×100 px`;
   const active = useRef(true);
   const avatarObjectUrl = useRef('');
   const savePending = useRef(false);
   const submittedDraft = useRef<ProfileSettingsData | undefined>(undefined);
+  const savedLanguage = useRef(profileSettingsDefaults(user, language).language);
   const avatarPending = useRef(false);
   const lastUploadedAvatar = useRef('');
   const [avatarPreview, setAvatarPreview] = useState('');
@@ -56,33 +66,59 @@ function ProfileSettingsForm({ user }: { user: SettingsUser | null }) {
   }, []);
 
   const { data: countries = [] } = useQuery<string[]>({ queryKey: ['/api/filters/countries'] });
+  const { data: savedFavoriteCount } = useQuery({
+    queryKey: ['/api/user/favorites', { ...favoriteCountParams, owner: user?._id }],
+    queryFn: context => getQueryFn<FavoritePageCount>({ on401: 'throw' })({ ...context, queryKey: ['/api/user/favorites', favoriteCountParams] }),
+    select: page => page?.pagination?.total,
+    enabled: !!user?._id,
+    refetchOnMount: 'always',
+  });
   const languages = SEO_LANGUAGES.filter(item => ACTIVE_SITEMAP_LANGUAGES.some(code => code === item.code));
-  const form = useForm<ProfileSettingsData>({ resolver: zodResolver(profileSettingsSchema(copy)), defaultValues: profileSettingsDefaults(user) });
+  const form = useForm<ProfileSettingsData>({ resolver: zodResolver(profileSettingsSchema(copy)), defaultValues: profileSettingsDefaults(user, language) });
   const { isDirty, errors } = form.formState;
   const autoplay = form.watch('is_autoplay_at_login');
 
 
   useEffect(() => {
-    if (user && !form.formState.isDirty && !savePending.current) form.reset(profileSettingsDefaults(user));
-  }, [user, form]);
+    if (user && !form.formState.isDirty && !savePending.current) {
+      const defaults = profileSettingsDefaults(user, language);
+      savedLanguage.current = defaults.language;
+      form.reset(defaults);
+    }
+  }, [user, language, form]);
 
   const updateProfileMutation = useMutation({
-    mutationFn: async (data: ProfileSettingsData) => (await apiRequest('PUT', '/api/auth/profile', { body: profileSettingsPayload(data) })).json(),
-    onSuccess: (_result, submitted) => {
+    mutationFn: async (data: ProfileSettingsData) => (await apiRequest('PUT', '/api/auth/profile', {
+      body: profileSettingsPayload(data, data.language !== savedLanguage.current),
+    })).json() as Promise<{ user?: SettingsUser }>,
+    onSuccess: (result, submitted) => {
       if (!active.current) return;
       setSaveResult('saved');
       toast({ title: copy.success, description: copy.saved });
+      if (result.user?._id === user?._id && result.user) {
+        const updated = result.user;
+        // Keep the acknowledged values across the localized route transition.
+        queryClient.setQueryData<AuthQueryResponse>(['/api/auth/me'], previous => previous?.user?._id === updated._id ? {
+          ...previous, user: {
+            ...previous.user, fullName: updated.fullName, email: updated.email, emailVerified: updated.emailVerified,
+            location: updated.location, isPublicProfile: updated.isPublicProfile, preferences: updated.preferences,
+          },
+        } : previous);
+      }
       void queryClient.invalidateQueries({ queryKey: ['/api/auth/me'] });
       invalidateCommunityProfiles(queryClient);
       // Schema trimming normalizes the payload; compare against the raw draft.
       // Newer edits made during the request must remain in the form.
-      if (JSON.stringify(form.getValues()) === JSON.stringify(submittedDraft.current)) form.reset({ ...submitted, password: '' });
+      const currentDraft = form.getValues();
+      const sameDraft = JSON.stringify(currentDraft) === JSON.stringify(submittedDraft.current);
+      if (sameDraft) form.reset(submitted);
       else {
         // Discard must return to the last successful save, even if its refetch
         // is delayed. Keep any edits typed while that request was running.
-        form.reset({ ...submitted, password: '' }, { keepValues: true, keepDirty: true });
-        if (form.getValues('password') === submitted.password) form.setValue('password', '', { shouldDirty: true });
+        form.reset(submitted, { keepValues: true, keepDirty: true });
       }
+      savedLanguage.current = submitted.language;
+      if (sameDraft && submitted.language && submitted.language !== language) changeLanguage(submitted.language);
     },
     onError: () => {
       if (!active.current) return;
@@ -145,19 +181,22 @@ function ProfileSettingsForm({ user }: { user: SettingsUser | null }) {
     savePending.current = true; submittedDraft.current = form.getValues(); setSaveResult(null);
     updateProfileMutation.mutate(data);
   };
-  const resetDraft = () => { form.reset(); setSaveResult(null); };
-  const countryOptions = [...new Set([...(user?.location ? [user.location] : []), ...countries])];
+  const resetDraft = () => {
+    form.reset();
+    setSaveResult(null);
+    if (savedLanguage.current && savedLanguage.current !== language) changeLanguage(savedLanguage.current);
+  };
+  const countryOptions = [...new Set([...(user?.location ? [user.location] : []), ...(Array.isArray(countries) ? countries : [])])]
+    .map(value => ({ value, label: getLocalizedCountryDisplayName(value, language), flag: countryFlagUrl(knownCountryCode(value)) }))
+    .sort((left, right) => left.label.localeCompare(right.label, language));
   const avatar = avatarPreview || user?.avatar;
   const avatarName = user?.fullName || user?.username || copy.profile;
   const stats = [{ label: copy.followers, value: user?.followersCount, path: '/profile/followers' }, { label: copy.following, value: user?.followingCount, path: '/profile/following' }];
 
   const numberFormat = new Intl.NumberFormat(language);
-  // The account API stores totalListeningTime in minutes.
-  const listeningMinutes = user?.totalListeningTime;
-  const listeningDuration = typeof listeningMinutes === 'number' && Number.isFinite(listeningMinutes)
-    ? `${new Intl.NumberFormat(language, { style: 'unit', unit: 'hour', unitDisplay: 'short' }).format(Math.floor(Math.max(0, listeningMinutes) / 60))} ${new Intl.NumberFormat(language, { style: 'unit', unit: 'minute', unitDisplay: 'short' }).format(Math.floor(Math.max(0, listeningMinutes) % 60))}`
-    : '—';
-  const favoriteCount = user?.favoriteStationsCount;
+  const listeningDuration = profileListeningTime(user?.totalListeningTime, language) || '—';
+  const favoriteCount = savedFavoriteCount ?? user?.favoriteStationsCount;
+  const direction = language === 'ar' || language === 'he' ? 'rtl' : 'ltr';
 
   return <div className="w-full min-w-0 px-2 pb-10 font-['Ubuntu',sans-serif] text-white sm:px-0" dir={language === 'ar' || language === 'he' ? 'rtl' : undefined}>
     <h1 className="text-2xl font-bold leading-8">{copy.profile}</h1>
@@ -187,7 +226,7 @@ function ProfileSettingsForm({ user }: { user: SettingsUser | null }) {
         </div>
       </div>
     </section>
-    <section aria-label={copy.listening} className="mb-5 hidden min-w-0 items-center gap-10 rounded-[10px] bg-[#151515] px-[30px] py-6 sm:flex xl:mb-6">
+    <section aria-label={copy.listening} className="mb-5 flex min-w-0 items-center gap-10 rounded-[10px] bg-[#151515] p-5 sm:px-[30px] sm:py-6 xl:mb-6">
       <img src="/icons/profile/listening-activity.svg" width={103} height={62} alt="" className="hidden h-[62px] w-[103px] shrink-0 sm:block" />
       <dl className="grid min-w-0 flex-1 grid-cols-2 gap-x-5 gap-y-4 sm:gap-x-10">
         <div className="min-w-0"><dt className="text-sm text-[#969696]">{copy.listening}</dt><dd className="mt-1 text-lg font-bold tabular-nums sm:text-xl">{listeningDuration}</dd></div>
@@ -196,13 +235,13 @@ function ProfileSettingsForm({ user }: { user: SettingsUser | null }) {
     </section>
     <form noValidate onSubmit={form.handleSubmit(onSubmit)} className="space-y-5 xl:space-y-6">
       <div className="grid min-w-0 items-stretch gap-5 md:grid-cols-2 xl:gap-[30px]">
-        <section className={`${panelClass} min-h-[300px] md:min-h-[415px]`} aria-labelledby="profile-playback-title">
+        <section className={`${panelClass} md:min-h-[415px]`} aria-labelledby="profile-playback-title">
           <h2 id="profile-playback-title" className="mb-4 text-base font-bold">{copy.playback}</h2>
           <label htmlFor="is_autoplay_at_login" className="flex min-h-11 cursor-pointer items-center gap-4 text-sm">
             <Checkbox id="is_autoplay_at_login" checked={autoplay} onCheckedChange={checked => form.setValue('is_autoplay_at_login', checked === true, { shouldDirty: true })} aria-describedby="profile-autoplay-description" className="h-6 w-6 rounded-[5px] border-[#FF4199] data-[state=checked]:bg-[#FF4199] data-[state=checked]:text-white focus-visible:ring-[#FF4199]" />
             {copy.autoplay}
           </label>
-          <p id="profile-autoplay-description" className="sr-only">{copy.autoplayHint}</p>
+          <p id="profile-autoplay-description" className="mb-3 text-sm text-[#a3a3a3]">{copy.autoplayHint}</p>
           <fieldset disabled={!autoplay} className="mt-2 space-y-1 border-t border-white/[0.08] pt-3 disabled:opacity-50">
             <legend className="sr-only">{copy.playback}</legend>
             {([{ value: 'LAST_PLAYED', label: copy.lastPlayed }, { value: 'RANDOM', label: copy.random }, { value: 'FAVORITE', label: copy.favorite }] as const).map(({ value, label }) => <label key={value} className={`flex min-h-12 items-center gap-4 text-sm ${autoplay ? 'cursor-pointer' : 'cursor-not-allowed'}`}>
@@ -215,17 +254,23 @@ function ProfileSettingsForm({ user }: { user: SettingsUser | null }) {
           <div className="space-y-6">
             <div className="min-w-0">
               <Label htmlFor="profile-country" className="mb-3 block text-sm font-bold">{copy.country}</Label>
-              <Select value={form.watch('country')} onValueChange={value => form.setValue('country', value, { shouldDirty: true })}>
-                <SelectTrigger id="profile-country" className={inputClass}><SelectValue placeholder={copy.selectCountry} /></SelectTrigger>
-                <SelectContent className="max-h-72 border-white/10 bg-[#202020] text-white">{countryOptions.map(country => <SelectItem key={country} value={country}>{getLocalizedCountryDisplayName(country, language)}</SelectItem>)}</SelectContent>
+              <Select dir={direction} value={form.watch('country')} onValueChange={value => form.setValue('country', value, { shouldDirty: true })}>
+                <SelectTrigger id="profile-country" aria-describedby="profile-country-hint" className={selectTriggerClass}><SelectValue placeholder={copy.selectCountry} /></SelectTrigger>
+                <SelectContent align="start" className={selectContentClass}>
+                  {countryOptions.map(country => <SelectItem key={country.value} value={country.value} textValue={country.label} className={selectItemClass}>
+                    <span className="flex items-center gap-2">{country.flag && <img src={country.flag} alt="" width={20} height={15} className="h-[15px] w-5 shrink-0 rounded-sm object-cover" />}{country.label}</span>
+                  </SelectItem>)}
+                </SelectContent>
               </Select>
+              <p id="profile-country-hint" className="mt-2 text-sm text-[#a3a3a3]">{accountCopy.countryHint}</p>
             </div>
             <div className="min-w-0">
               <Label htmlFor="profile-language" className="mb-3 block text-sm font-bold">{copy.language}</Label>
-              <Select value={form.watch('language')} onValueChange={value => form.setValue('language', value, { shouldDirty: true })}>
-                <SelectTrigger id="profile-language" className={inputClass}><SelectValue /></SelectTrigger>
-                <SelectContent className="max-h-72 border-white/10 bg-[#202020] text-white">{languages.map(item => <SelectItem key={item.code} value={item.code}>{item.name}</SelectItem>)}</SelectContent>
+              <Select dir={direction} value={form.watch('language')} onValueChange={value => form.setValue('language', value, { shouldDirty: true })}>
+                <SelectTrigger id="profile-language" aria-describedby="profile-language-hint" className={selectTriggerClass}><SelectValue /></SelectTrigger>
+                <SelectContent align="start" className={selectContentClass}>{languages.map(item => <SelectItem key={item.code} value={item.code} className={selectItemClass}>{item.name}</SelectItem>)}</SelectContent>
               </Select>
+              <p id="profile-language-hint" className="mt-2 text-sm text-[#a3a3a3]">{accountCopy.languageHint}</p>
             </div>
           </div>
           <div className="mt-8 flex items-start justify-between gap-4 border-t border-white/[0.08] pt-6">
@@ -238,7 +283,7 @@ function ProfileSettingsForm({ user }: { user: SettingsUser | null }) {
         </section>
       </div>
       <section className={panelClass} aria-labelledby="profile-details-title">
-        <h2 id="profile-details-title" className="mb-6 text-base font-bold">{copy.details}</h2>
+        <h2 id="profile-details-title" className="mb-6 text-base font-bold">{accountCopy.account}</h2>
         <div className="grid min-w-0 grid-cols-1 gap-6 md:grid-cols-2">
           <div className="min-w-0">
             <Label htmlFor="profile-name" className="mb-3 block text-sm font-bold">{copy.name}</Label>
@@ -250,12 +295,11 @@ function ProfileSettingsForm({ user }: { user: SettingsUser | null }) {
             <Input id="profile-email" type="email" autoComplete="email" dir="ltr" className={inputClass} aria-invalid={!!errors.email} aria-describedby={errors.email ? 'profile-email-error' : undefined} {...form.register('email')} />
             {errors.email && <p id="profile-email-error" role="alert" className="mt-2 text-sm text-[#ff91aa]">{errors.email.message}</p>}
           </div>
-          <div className="min-w-0 md:col-span-2">
-            <Label htmlFor="profile-password" className="mb-3 block text-sm font-bold">{copy.password}</Label>
-            <Input id="profile-password" type="password" autoComplete="new-password" className={inputClass} aria-invalid={!!errors.password} aria-describedby={`profile-password-hint${errors.password ? ' profile-password-error' : ''}`} {...form.register('password')} />
-            <p id="profile-password-hint" className="mt-2 text-xs leading-relaxed text-[#969696]">{copy.passwordHint}</p>
-            {errors.password && <p id="profile-password-error" role="alert" className="mt-2 text-sm text-[#ff91aa]">{errors.password.message}</p>}
-          </div>
+        </div>
+        <div className="mt-6 border-t border-white/[0.08] pt-5">
+          <Button asChild variant="outline" className="min-h-11 border-white/20 bg-transparent">
+            <Link href={getLocalizedUrl('/change-password')}>{accountCopy.managePassword}</Link>
+          </Button>
         </div>
       </section>
       <div className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -270,8 +314,11 @@ function ProfileSettingsForm({ user }: { user: SettingsUser | null }) {
         </div>
       </div>
     </form>
-    <div className="mt-6"><ProfileSettingsNotifications copy={copy} /></div>
-    {user?.subscription?.plan && user.subscription.plan !== 'none' && <div className={`mt-6 ${panelClass}`}><ManageSubscriptionButton /></div>}
+    <div className="mt-6"><ProfileSettingsNotifications copy={copy} owner={user?._id} initialPushEnabled={user?.notificationSettings?.pushEnabled} /></div>
+    {user?.subscription?.plan && user.subscription.plan !== 'none' && <section className={`mt-6 ${panelClass}`} aria-labelledby="profile-subscription-title">
+      <h2 id="profile-subscription-title" className="mb-4 text-base font-bold">{accountCopy.subscription}</h2>
+      <ManageSubscriptionButton subscription={user.subscription} />
+    </section>}
   </div>;
 }
 

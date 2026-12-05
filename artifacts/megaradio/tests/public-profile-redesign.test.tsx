@@ -15,53 +15,75 @@ vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: fixture.toast })
 vi.mock('@/lib/queryClient', () => ({ apiRequest: fixture.request, getQueryFn: () => fixture.query }));
 vi.mock('@/components/RouteBreadcrumbs', () => ({ useBreadcrumbLastItemName: fixture.breadcrumb }));
 vi.mock('@/components/ui/station-card', () => ({ default: ({ station }: any) => <article data-testid="station">{station.name}</article> }));
-vi.mock('@/components/ui/public-profile-avatar', () => ({ PublicProfileAvatar: ({ name }: any) => <span role="img" aria-label={name} /> }));
 vi.mock('@/components/auth/auth-modal', () => ({ default: ({ isOpen, onSuccess }: any) => { fixture.authSuccess = onSuccess; return isOpen ? <div role="dialog">Sign in</div> : null; } }));
 vi.mock('@/pages/not-found', () => ({ default: () => <p>Missing profile</p> }));
 
 import UserProfile from '@/pages/UserProfile';
 import { publicProfileLabels, profileJoinedDate, profileNumber } from '@/lib/public-profile-labels';
 
-const profile = { _id: 'canonical-owner', slug: 'listener', displayName: 'Giovanni Meyer', bio: 'La musica è vita.', isPublic: true,
-  favoriteStationsCount: 21, followersCount: 8, isFollowing: false, createdAt: '2026-03-12T12:00:00Z' };
-const stations = Array.from({ length: 20 }, (_, i) => ({ _id: `station-${i}`, name: `Radio ${i}` }));
+const profile = { _id: 'ab0000000000000000000001', slug: 'listener', displayName: 'Giovanni Meyer', bio: 'La musica è vita.', isPublic: true,
+  favoriteStationsCount: 13, followersCount: 8, isFollowing: false, createdAt: '2026-03-12T12:00:00Z' };
+const stations = Array.from({ length: 12 }, (_, i) => ({ _id: `station-${i}`, name: `Radio ${i}` }));
 let clients: QueryClient[] = [];
 beforeEach(() => {
   fixture.route = 'listener'; fixture.language = 'de'; fixture.user = { _id: 'viewer', following: [] };
   fixture.query.mockReset(); fixture.request.mockReset(); fixture.toast.mockReset(); fixture.navigate.mockReset(); fixture.breadcrumb.mockReset();
   fixture.request.mockResolvedValue({ json: async () => ({ success: true }) });
   fixture.query.mockImplementation(async ({ queryKey }) => queryKey[0].includes('/favorites?')
-    ? { favorites: [{ _id: 'station-20', name: 'Radio 20' }], page: 2, total: 21 }
+    ? { favorites: [{ _id: 'station-12', name: 'Radio 12' }], page: 2, total: 13 }
     : { profile, favorites: stations });
   Object.defineProperty(navigator, 'share', { configurable: true, value: undefined });
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: vi.fn().mockResolvedValue(undefined) } });
+  vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
 });
-afterEach(() => { cleanup(); clients.forEach(client => client.clear()); clients = []; vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); clients.forEach(client => client.clear()); clients = []; vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 function mount() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   clients.push(client);
   return { client, ...render(<UserProfile />, { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> }) };
 }
 
-it('loads favorites beyond the first twenty and presents the true total once', async () => {
+it('loads favorites beyond the first twelve and presents the true total once', async () => {
   mount(); await screen.findByRole('heading', { name: 'Giovanni Meyer' });
-  expect(screen.getAllByTestId('station')).toHaveLength(20);
-  expect(screen.getAllByText('21')).toHaveLength(1);
+  expect(screen.getAllByTestId('station')).toHaveLength(12);
+  expect(screen.getAllByText('13')).toHaveLength(1);
   expect(screen.getByText('La musica è vita.')).toBeInTheDocument();
   expect(fixture.breadcrumb).toHaveBeenLastCalledWith('Giovanni Meyer');
   fireEvent.click(screen.getByRole('button', { name: 'Weitere Sender laden' }));
-  await screen.findByText('Radio 20');
-  expect(screen.getAllByTestId('station')).toHaveLength(21);
+  await screen.findByText('Radio 12');
+  expect(screen.getAllByTestId('station')).toHaveLength(13);
   expect(screen.queryByRole('button', { name: 'Weitere Sender laden' })).not.toBeInTheDocument();
-  expect(fixture.query.mock.calls[1][0].queryKey[0]).toBe('/api/user-engagement/profile/listener/favorites?page=2&limit=20');
+  expect(fixture.query.mock.calls[1][0].queryKey[0]).toBe('/api/user-engagement/profile/listener/favorites?page=2&limit=12');
+});
+
+it('shows the recorded listening total and opens the full-size profile photo with focus return', async () => {
+  fixture.language = 'tr';
+  fixture.query.mockResolvedValue({ profile: { ...profile, avatar: '/portrait.webp', totalListeningMinutes: 522 }, favorites: stations });
+  mount();
+  expect(await screen.findByText('8 sa. 42 dk.')).toBeVisible();
+  const trigger = screen.getByRole('button', { name: 'Profil fotoğrafını büyüt · Giovanni Meyer' });
+  fireEvent.click(trigger);
+  const dialog = await screen.findByRole('dialog', { name: 'Giovanni Meyer' });
+  expect(dialog.querySelector('img')).toHaveAttribute('src', '/portrait.webp');
+  fireEvent.keyDown(screen.getByRole('button', { name: 'Kapat' }), { key: 'Escape' });
+  await waitFor(() => expect(dialog).not.toBeInTheDocument());
+  await waitFor(() => expect(trigger).toHaveFocus());
+});
+
+it('keeps the photo fallback noninteractive and honors the statistics setting', async () => {
+  fixture.query.mockResolvedValue({ profile: { ...profile, totalListeningMinutes: 522, privacy: { showStatistics: false } }, favorites: stations });
+  mount();
+  await screen.findByRole('heading', { name: 'Giovanni Meyer' });
+  expect(screen.queryByRole('button', { name: /Profilfoto ansehen/ })).not.toBeInTheDocument();
+  expect(screen.queryByText('Gesamte Hörzeit')).not.toBeInTheDocument();
 });
 
 it('retains the first page on pagination failure and retries the failed page', async () => {
-  fixture.query.mockResolvedValueOnce({ profile, favorites: stations }).mockRejectedValueOnce(new Error('503: unavailable')).mockResolvedValueOnce({ favorites: [{ _id: 'last', name: 'Last radio' }], total: 21 });
+  fixture.query.mockResolvedValueOnce({ profile, favorites: stations }).mockRejectedValueOnce(new Error('503: unavailable')).mockResolvedValueOnce({ favorites: [{ _id: 'last', name: 'Last radio' }], total: 13 });
   mount(); await screen.findByRole('heading', { name: 'Giovanni Meyer' });
   fireEvent.click(screen.getByRole('button', { name: 'Weitere Sender laden' }));
-  await screen.findByRole('alert'); expect(screen.getAllByTestId('station')).toHaveLength(20);
+  await screen.findByRole('alert'); expect(screen.getAllByTestId('station')).toHaveLength(12);
   fireEvent.click(screen.getByRole('button', { name: 'Erneut versuchen' }));
   await screen.findByText('Last radio'); expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
@@ -86,14 +108,31 @@ it('honors favorite and statistics visibility even if a response contains statio
   fixture.query.mockResolvedValue({ profile: { ...profile, privacy: { showFavorites: false, showStatistics: false } }, favorites: stations });
   mount(); await screen.findByText('Diese Favoriten sind privat.');
   expect(screen.queryByTestId('station')).not.toBeInTheDocument();
-  expect(screen.queryByText('21')).not.toBeInTheDocument(); expect(screen.queryByText('Mitglied seit')).not.toBeInTheDocument();
+  expect(screen.queryByText('13')).not.toBeInTheDocument();
 });
 
 it('uses server follow state and the canonical account ID', async () => {
   fixture.query.mockResolvedValue({ profile: { ...profile, isFollowing: true }, favorites: [] });
   mount(); const unfollow = await screen.findByRole('button', { name: 'Nicht mehr folgen' });
   expect(unfollow).toHaveAttribute('aria-pressed', 'true'); fireEvent.click(unfollow);
-  await waitFor(() => expect(fixture.request).toHaveBeenCalledWith('POST', '/api/user-engagement/unfollow/canonical-owner'));
+  await waitFor(() => expect(fixture.request).toHaveBeenCalledWith('POST', `/api/user-engagement/unfollow/${profile._id}`));
+});
+
+it('shows a follow hint until following, then opens the existing private chat route', async () => {
+  fixture.request.mockImplementation(async () => {
+    fixture.query.mockResolvedValue({ profile: { ...profile, isFollowing: true }, favorites: stations });
+    return {};
+  });
+  mount();
+  fireEvent.click(await screen.findByRole('button', { name: 'Nachricht schreiben' }));
+  expect(screen.getByRole('status')).toHaveTextContent('Folge dieser Person, um ihr zu schreiben.');
+  expect(fixture.navigate).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Folgen' }));
+  const chat = await screen.findByRole('link', { name: 'Nachricht schreiben' });
+  expect(screen.queryByText('Folge dieser Person, um ihr zu schreiben.')).not.toBeInTheDocument();
+  expect(chat).toHaveAttribute('href', `/de/profile/messages?partner=${profile._id}`);
+  fireEvent.click(chat);
+  expect(fixture.navigate).toHaveBeenCalledWith(`/de/profile/messages?partner=${profile._id}`);
 });
 
 it('does not mutate another account when a follow response arrives after account switching', async () => {
@@ -111,9 +150,9 @@ it('does not mutate another account when a follow response arrives after account
 it('opens authentication for anonymous follows and never allows self-follow', async () => {
   fixture.user = null; const view = mount(); fireEvent.click(await screen.findByRole('button', { name: 'Folgen' }));
   expect(screen.getByRole('dialog')).toBeInTheDocument(); expect(fixture.request).not.toHaveBeenCalled();
-  view.client.setQueryData(['/api/auth/me'], { authenticated: true, user: { _id: 'canonical-owner' } });
+  view.client.setQueryData(['/api/auth/me'], { authenticated: true, user: { _id: profile._id } });
   await act(async () => fixture.authSuccess?.()); expect(fixture.request).not.toHaveBeenCalled();
-  fixture.user = { _id: 'canonical-owner', following: [] }; view.rerender(<UserProfile />);
+  fixture.user = { _id: profile._id, following: [] }; view.rerender(<UserProfile />);
   expect(await screen.findByRole('link', { name: 'Profil bearbeiten' })).toHaveAttribute('href', '/de/profile/settings');
   expect(screen.queryByRole('button', { name: 'Folgen' })).not.toBeInTheDocument();
 });
@@ -124,25 +163,53 @@ it('resumes an explicitly requested follow after successful sign in', async () =
   view.client.setQueryData(['/api/auth/me'], { authenticated: true, user: { _id: 'new-viewer' } });
   await act(async () => fixture.authSuccess?.());
   await waitFor(() => expect(fixture.request).toHaveBeenCalledTimes(1));
-  expect(fixture.request).toHaveBeenCalledWith('POST', '/api/user-engagement/follow/canonical-owner');
+  expect(fixture.request).toHaveBeenCalledWith('POST', `/api/user-engagement/follow/${profile._id}`);
+});
+
+it('opens sign-in for a guest tapping chat without displaying the follow hint or initiating a follow', async () => {
+  fixture.user = null;
+  const view = mount();
+  fireEvent.click(await screen.findByRole('button', { name: 'Nachricht schreiben' }));
+  expect(screen.getByRole('dialog')).toHaveTextContent('Sign in');
+  expect(screen.queryByText('Folge dieser Person, um ihr zu schreiben.')).not.toBeInTheDocument();
+  view.client.setQueryData(['/api/auth/me'], { authenticated: true, user: { _id: 'new-viewer' } });
+  await act(async () => fixture.authSuccess?.());
+  expect(fixture.navigate).not.toHaveBeenCalled();
+  expect(fixture.request).not.toHaveBeenCalled();
+});
+
+it('labels real listening and favorite genres independently and keeps the total next to the title', async () => {
+  fixture.language = 'tr';
+  fixture.query.mockResolvedValue({ profile: { ...profile, listeningStats: { topRecentGenre: 'jazz', favoriteGenres: [{ genre: 'pop' }] } }, favorites: stations });
+  const view = mount();
+  expect(await screen.findByText('Son 30 günde en çok Caz dinledi.')).toBeVisible();
+  expect(screen.getByRole('heading', { name: 'Giovanni Meyer · Favoriler' }).parentElement).toHaveTextContent('13 radyo');
+  fixture.user = null;
+  view.rerender(<UserProfile />);
+  expect(await screen.findByText('Favorilerinde Pop öne çıkıyor.')).toBeVisible();
+  expect(screen.queryByText('Son 30 günde en çok Caz dinledi.')).not.toBeInTheDocument();
 });
 
 it('shares a localized canonical URL without query parameters and provides a manual copy fallback', async () => {
   const writeText = vi.fn().mockRejectedValueOnce(new Error('denied')).mockResolvedValueOnce(undefined);
   Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
   mount(); fireEvent.click(await screen.findByRole('button', { name: 'Profil teilen' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Link kopieren' }));
   const input = await screen.findByRole('textbox', { name: 'Link kopieren' });
   expect(input).toHaveValue(`${window.location.origin}/de/users/listener`);
   expect(fixture.toast).toHaveBeenLastCalledWith(expect.objectContaining({ variant: 'destructive' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Profil teilen' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Link kopieren' }));
   await waitFor(() => expect(fixture.toast).toHaveBeenLastCalledWith({ title: 'Profillink kopiert' }));
   expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
 });
 
-it('treats native share cancellation as cancellation rather than copying or reporting an error', async () => {
-  Object.defineProperty(navigator, 'share', { configurable: true, value: vi.fn().mockRejectedValue(new DOMException('cancelled', 'AbortError')) });
-  mount(); const share = await screen.findByRole('button', { name: 'Profil teilen' });
-  await act(async () => fireEvent.click(share));
+it('opens social destinations for the canonical public URL without copying automatically', async () => {
+  mount(); fireEvent.click(await screen.findByRole('button', { name: 'Profil teilen' }));
+  const url = `${window.location.origin}/de/users/listener`;
+  const facebook = await screen.findByRole('link', { name: 'Facebook' });
+  expect(new URL(facebook.getAttribute('href')!).searchParams.get('u')).toBe(url);
+  expect(new URL(screen.getByRole('link', { name: 'X', exact: true }).getAttribute('href')!).searchParams.get('url')).toBe(url);
+  expect(new URL(screen.getByRole('link', { name: 'WhatsApp' }).getAttribute('href')!).searchParams.get('text')).toBe(url);
   expect(navigator.clipboard.writeText).not.toHaveBeenCalled(); expect(fixture.toast).not.toHaveBeenCalled();
 });
 

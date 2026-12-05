@@ -40,6 +40,65 @@ export function publicProfileLabels(language: string, translations?: Readonly<Re
   })) as Labels;
 }
 
+const profileActions: Record<string, readonly [string, string, string, string, string, string]> = {
+  en: ['Send a message', 'Follow this person to send a message.', '{name}’s favorites', 'Newest first', 'Grid view', 'List view'],
+  tr: ['Mesaj yaz', 'Mesaj yazmak için bu kişiyi takip et.', '{name} · Favoriler', 'En yeni', 'Izgara görünümü', 'Liste görünümü'],
+  de: ['Nachricht schreiben', 'Folge dieser Person, um ihr zu schreiben.', 'Favoriten von {name}', 'Neueste zuerst', 'Rasteransicht', 'Listenansicht'],
+  es: ['Enviar mensaje', 'Sigue a esta persona para enviarle un mensaje.', 'Favoritos de {name}', 'Más recientes', 'Vista de cuadrícula', 'Vista de lista'],
+  fr: ['Envoyer un message', 'Suis cette personne pour lui envoyer un message.', 'Favoris de {name}', 'Les plus récents', 'Vue en grille', 'Vue en liste'],
+  pt: ['Enviar mensagem', 'Segue esta pessoa para lhe enviar uma mensagem.', 'Favoritos de {name}', 'Mais recentes', 'Vista em grelha', 'Vista em lista'],
+  it: ['Invia un messaggio', 'Segui questa persona per inviarle un messaggio.', 'Preferiti di {name}', 'Più recenti', 'Vista a griglia', 'Vista a elenco'],
+  ru: ['Написать сообщение', 'Подпишитесь на этого пользователя, чтобы написать ему.', 'Избранное пользователя {name}', 'Сначала новые', 'Вид сеткой', 'Вид списком'],
+  ar: ['إرسال رسالة', 'تابع هذا الشخص لتتمكن من مراسلته.', 'المفضلة لدى {name}', 'الأحدث أولاً', 'عرض شبكي', 'عرض قائمة'],
+  he: ['שליחת הודעה', 'כדי לשלוח הודעה, יש לעקוב אחרי המשתמש הזה.', 'המועדפים של {name}', 'החדשים ביותר', 'תצוגת רשת', 'תצוגת רשימה'],
+  hi: ['संदेश भेजें', 'संदेश भेजने के लिए इस व्यक्ति को फ़ॉलो करें।', '{name} के पसंदीदा स्टेशन', 'सबसे नए पहले', 'ग्रिड दृश्य', 'सूची दृश्य'],
+  ja: ['メッセージを送る', 'メッセージを送るには、このユーザーをフォローしてください。', '{name}のお気に入り', '新しい順', 'グリッド表示', 'リスト表示'],
+  ko: ['메시지 보내기', '메시지를 보내려면 이 사람을 팔로우하세요.', '{name}님의 즐겨찾기', '최신순', '그리드 보기', '목록 보기'],
+  zh: ['发送消息', '关注此人后即可发送消息。', '{name} 的收藏', '最新优先', '网格视图', '列表视图'],
+};
+
+export function publicProfileActionLabels(language: string, name: string) {
+  const [message, followToMessage, favoritesTitle, newest, grid, list] = profileActions[language.split('-')[0]] ?? profileActions.en;
+  return { message, followToMessage, favoritesTitle: favoritesTitle.replace('{name}', () => name), newest, grid, list };
+}
+
+const profilePreferenceCopy: Record<string, readonly [string, string, string]> = {
+  en: ['Most listened to in the last 30 days: {genre}', 'Most common genre in favorites: {genre}', 'Sort favorites'],
+  tr: ['Son 30 günde en çok {genre} dinledi.', 'Favorilerinde {genre} öne çıkıyor.', 'Favorileri sırala'],
+  de: ['In den letzten 30 Tagen am meisten gehört: {genre}', 'Häufigstes Genre in den Favoriten: {genre}', 'Favoriten sortieren'],
+  es: ['Género más escuchado en los últimos 30 días: {genre}', 'Género más frecuente en sus favoritos: {genre}', 'Ordenar favoritos'],
+  fr: ['Genre le plus écouté ces 30 derniers jours : {genre}', 'Genre le plus fréquent dans les favoris : {genre}', 'Trier les favoris'],
+  pt: ['Género mais ouvido nos últimos 30 dias: {genre}', 'Género mais frequente nos favoritos: {genre}', 'Ordenar favoritos'],
+  it: ['Genere più ascoltato negli ultimi 30 giorni: {genre}', 'Genere più frequente nei preferiti: {genre}', 'Ordina preferiti'],
+  ru: ['Самый прослушиваемый жанр за последние 30 дней: {genre}', 'Самый частый жанр в избранном: {genre}', 'Сортировать избранное'],
+  ar: ['النوع الأكثر استماعًا في آخر 30 يومًا: {genre}', 'النوع الأبرز في المفضلة: {genre}', 'ترتيب المفضلة'],
+  he: ['הז׳אנר שהושמע הכי הרבה ב־30 הימים האחרונים: {genre}', 'הז׳אנר הנפוץ במועדפים: {genre}', 'מיון המועדפים'],
+  hi: ['पिछले 30 दिनों में सबसे ज़्यादा सुनी गई शैली: {genre}', 'पसंदीदा स्टेशनों में सबसे आम शैली: {genre}', 'पसंदीदा स्टेशन क्रम में लगाएँ'],
+  ja: ['直近30日間に最もよく聴いたジャンル：{genre}', 'お気に入りで最も多いジャンル：{genre}', 'お気に入りを並べ替え'],
+  ko: ['지난 30일 동안 가장 많이 들은 장르: {genre}', '즐겨찾기에 가장 많은 장르: {genre}', '즐겨찾기 정렬'],
+  zh: ['过去 30 天收听最多的类型：{genre}', '收藏中最多的类型：{genre}', '为收藏排序'],
+};
+
+export function publicProfilePreferenceLabels(language: string) {
+  const [listening, favorite, sort] = profilePreferenceCopy[language.split('-')[0]] ?? profilePreferenceCopy.en;
+  return { listening, favorite, sort };
+}
+
+const profilePhotoCopy: Record<string, readonly [string, string]> = {
+  en: ['View profile photo', 'Close'], tr: ['Profil fotoğrafını büyüt', 'Kapat'],
+  de: ['Profilfoto ansehen', 'Schließen'], es: ['Ver foto de perfil', 'Cerrar'],
+  fr: ['Voir la photo de profil', 'Fermer'], pt: ['Ver foto de perfil', 'Fechar'],
+  it: ['Mostra foto del profilo', 'Chiudi'], ru: ['Посмотреть фото профиля', 'Закрыть'],
+  ar: ['عرض صورة الملف الشخصي', 'إغلاق'], he: ['הצגת תמונת הפרופיל', 'סגירה'],
+  hi: ['प्रोफ़ाइल फ़ोटो देखें', 'बंद करें'], ja: ['プロフィール写真を表示', '閉じる'],
+  ko: ['프로필 사진 보기', '닫기'], zh: ['查看头像', '关闭'],
+};
+
+export function publicProfilePhotoLabels(language: string) {
+  const [view, close] = profilePhotoCopy[language.split('-')[0]] ?? profilePhotoCopy.en;
+  return { view, close };
+}
+
 export function profileNumber(value: unknown, language: string): string {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0
     ? new Intl.NumberFormat(language).format(Math.floor(value)) : '—';
