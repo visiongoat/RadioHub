@@ -19,7 +19,7 @@ import { StationPlaybackReportButton } from '@/components/stations/station-playb
 import { countryFlagUrl } from '@/utils/country-flag';
 import './global-player.css';
 
-export default function GlobalPlayer() {
+export default function GlobalPlayer({ docked = false }: { docked?: boolean } = {}) {
   const { currentStation, isPlaying, stationMeta, isLoading: playbackLoading, hasError, stopStation } = useGlobalPlayer();
   const { isAuthenticated, isLoading: authLoading, error: authError } = useAuth();
   const [collapsed, setCollapsed] = useState(false);
@@ -31,7 +31,7 @@ export default function GlobalPlayer() {
   // Use englishPath (language-stripped) so /tr/profile/..., /de/profile/...
   // and other localized profile routes are also detected. Without this the
   // player would overlap the sidebar on every non-English profile page.
-  const isProfilePage = englishPath.startsWith('/profile');
+  const isProfilePage = englishPath === '/profile' || englishPath.startsWith('/profile/');
 
   // Hide mini-player on station detail page (it has its own player)
   const isStationDetailPage = englishPath.startsWith('/station/') || englishPath.startsWith('/stations/');
@@ -62,14 +62,15 @@ export default function GlobalPlayer() {
   if (!currentStation || isStationDetailPage) return null;
 
   return (
-    <div>
+    <div className={docked ? 'shrink-0' : undefined}>
       <div
-        className={cn('mini-player fixed bottom-0 right-0 z-20',
-          collapsed && !hasError && 'mini-player--collapsed',
-          isProfilePage ? 'left-0 lg:left-[250px]' : 'left-0')}
+        className={cn('mini-player z-20',
+          docked ? 'relative lg:ml-[250px]' : 'fixed bottom-0 right-0 left-0',
+          !docked && isProfilePage && 'lg:left-[250px]',
+          collapsed && !hasError && 'mini-player--collapsed')}
         data-testid="global-player-wrapper"
       >
-        <div className={cn('container mini-player-inner', hasError && 'mini-player-inner--behind-error')} inert={hasError || undefined} data-testid="global-player">
+        <div className={cn('container mini-player-inner', isProfilePage && 'mini-player-inner--profile', hasError && 'mini-player-inner--behind-error')} inert={hasError || undefined} data-testid="global-player">
           <div className="mini-player-station">
             <div className="mini-player-artwork">
               <StationLogo station={currentStation} className="mini-player-logo" sizes="72px" alt={`${currentStation.name} radio station logo`} />

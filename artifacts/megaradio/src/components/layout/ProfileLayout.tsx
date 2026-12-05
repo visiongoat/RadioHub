@@ -94,7 +94,7 @@ export default function ProfileLayout({ children }: ProfileLayoutProps) {
   };
 
   return (
-    <div data-layout="user" className={`text-white bg-[#0E0E0E] ${isMessagesPage ? 'h-full min-h-0' : 'min-h-screen'}`}>
+    <div data-layout="user" className={`text-white bg-[#0E0E0E] ${isMessagesPage ? 'h-full min-h-0' : 'min-h-full'}`}>
       {/* NO HEADER HERE - RadioHeader is provided by PlayerWrapper in App.tsx for ALL pages */}
 
       <div className={`text-white ${isMessagesPage ? 'h-full min-h-0' : ''}`}>

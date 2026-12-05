@@ -42,7 +42,7 @@ import { ThemeProvider, useTheme } from "@/lib/theme-provider";
 import { TranslationPreloader } from "@/components/translation/TranslationPreloader";
 import { RecommendationsPrefetcher } from "@/components/recommendations/RecommendationsPrefetcher";
 import { PushNotificationBridge } from "@/components/PushNotificationBridge";
-import { useState, useEffect, useDeferredValue } from "react";
+import { useState, useEffect, useDeferredValue, useLayoutEffect, useRef } from "react";
 import { useLocation } from "wouter";
 import { usePaymentSafeLocation } from '@/lib/payment-link-navigation';
 import { PaymentLinkDocument } from '@/components/PaymentLinkDocument';
@@ -71,7 +71,7 @@ const GlobalPlayer = lazy(() => import("@/components/global-player"));
 
 // 🚀 INTERACTION-GATED: GlobalPlayer only renders after user has started playing audio
 // This prevents the chunk from loading until the first play interaction
-function InteractionGatedGlobalPlayer() {
+function InteractionGatedGlobalPlayer({ docked = false }: { docked?: boolean }) {
   const { currentStation } = useGlobalPlayer();
   
   // Only render (and thus load the chunk) when there's a station to play
@@ -81,7 +81,7 @@ function InteractionGatedGlobalPlayer() {
   
   return (
     <Suspense fallback={null}>
-      <GlobalPlayer />
+      <GlobalPlayer docked={docked} />
     </Suspense>
   );
 }
@@ -104,7 +104,7 @@ const RadioHeaderFallback = () => (
 const FooterFallback = () => <div className="h-[200px] bg-[#0E0E0E]" />;
 
 // 🚀 LAZY: ProfileLayout wrapper with Suspense - prevents profile components from loading for anonymous users
-const ProfileLayoutFallback = () => <div className="min-h-screen bg-[#0E0E0E]" />;
+const ProfileLayoutFallback = () => <div className="h-full bg-[#0E0E0E]" />;
 const LazyProfileLayout = ({ children }: { children: React.ReactNode }) => (
   <Suspense fallback={<ProfileLayoutFallback />}>
     <ProfileLayout>{children}</ProfileLayout>
@@ -383,7 +383,8 @@ function PlayerWrapper() {
   const [countryPickerAnchor, setCountryPickerAnchor] = useState<HTMLButtonElement | null>(null);
   const { cleanPath, englishPath, changeLanguage, currentLanguage } = useSeoRouting();
   const { setLanguage: setTranslationLanguage } = useTranslation();
-  const [, setLocation] = useLocation();
+  const [location, setLocation] = useLocation();
+  const profileScrollRef = useRef<HTMLElement>(null);
   
   // Use getLanguageForCountry helper from @shared/seo-config (single source of truth)
   
@@ -494,13 +495,19 @@ function PlayerWrapper() {
   const isStandaloneTvFlow = isTvPairingPage || isTvPurchasePage;
   const isAuthPage = /^(?:\/auth)?\/(?:login|signup|forgot-password|reset-password|change-password)$/.test(englishPath);
   const isMessagesPage = englishPath === '/profile/messages' || englishPath.startsWith('/profile/messages/');
+  const usesProfileDock = isProfilePage && !isMessagesPage;
   const isUsersDirectory = englishPath === '/users';
+  const headerInset = isStandaloneTvFlow ? '' : 'pt-[70px] md:pt-[80px] lg:pt-[90px] xl:pt-[105px]';
+
+  useLayoutEffect(() => {
+    if (profileScrollRef.current) profileScrollRef.current.scrollTop = 0;
+  }, [location, usesProfileDock]);
 
   return (
     <CountryPickerAnchorContext.Provider value={{ anchor: countryPickerAnchor, setAnchor: setCountryPickerAnchor }}>
       <SeoPageWrapper pageType={getPageType()}>
       <BreadcrumbOverrideProvider>
-      <div className={`${isMessagesPage ? 'h-[100dvh] min-h-0 overflow-hidden' : 'min-h-screen overflow-x-hidden'} bg-[#0E0E0E] radio-theme flex flex-col w-full`}>
+      <div className={`${isProfilePage ? 'h-dvh min-h-0 overflow-hidden' : 'min-h-screen overflow-x-hidden'} ${usesProfileDock ? headerInset : ''} bg-[#0E0E0E] radio-theme flex flex-col w-full`}>
         {/* Header with centered content - header itself is full-width for background */}
         {!isStandaloneTvFlow && <Suspense fallback={<RadioHeaderFallback />}>
           <RadioHeader 
@@ -510,7 +517,11 @@ function PlayerWrapper() {
           />
         </Suspense>}
         {/* Main content area - pages handle their own max-width for full-bleed hero support */}
-        <main className={`${isStandaloneTvFlow ? '' : 'pt-[70px] md:pt-[80px] lg:pt-[90px] xl:pt-[105px]'} flex-1 w-full ${isMessagesPage ? 'box-border min-h-0 overflow-hidden' : ''}`}>
+        <main
+          ref={usesProfileDock ? profileScrollRef : undefined}
+          tabIndex={usesProfileDock ? 0 : undefined}
+          className={`w-full flex-1 ${usesProfileDock ? 'min-h-0 overflow-y-auto overscroll-contain' : headerInset} ${isMessagesPage ? 'box-border min-h-0 overflow-hidden' : ''}`}
+        >
           {/* Task #371: visible breadcrumb trail on every non-home page —
               client-side counterpart to the SSR breadcrumb in
               api-server/seo-renderer.ts so the BreadcrumbList JSON-LD always
@@ -528,7 +539,7 @@ function PlayerWrapper() {
           </div>
         )}
         {/* 🚀 INTERACTION-GATED: Player chunk only loads after first play */}
-        <InteractionGatedGlobalPlayer />
+        <InteractionGatedGlobalPlayer docked={usesProfileDock} />
         
         {/* Notification System */}
         <NotificationContainer position="top-right" />

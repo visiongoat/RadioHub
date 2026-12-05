@@ -30,6 +30,13 @@
   margin: 0 auto;
 }
 
+@media (min-width: 1024px) {
+  .mini-player-inner--profile {
+    max-width: none;
+    padding-inline: 30px;
+  }
+}
+
 .mini-player-station { display: flex; align-items: center; gap: 22px; min-width: 0; }
 .mini-player-artwork { position: relative; flex: 0 0 72px; }
 .mini-player .mini-player-logo { width: 72px; height: 72px; border-radius: 7.2px; }
