@@ -1571,7 +1571,8 @@ ${keysText}`;
     // GET CURRENT USER'S FAVORITE STATIONS (Authenticated)
     app.get("/api/user/favorites", requireAuth, async (req, res) => {
         try {
-            const currentUserId = (req.session as any)?.userId;
+            res.set('Cache-Control', 'private, no-store');
+            const currentUserId = await authenticatedUserId(req);
             const sortQuery = (req.query.sort as string) || 'newest';
             const page = parseInt(req.query.page as string) || 0;
             const limit = Math.min(parseInt(req.query.limit as string) || 0, 100);

@@ -30,7 +30,7 @@ import { deleteUserAuthTokens, findActiveAuthToken, revokeAuthToken } from '../d
 import { newPublicUserId, pgCreateUser, pgDeleteUser, pgFindUserByEmail, pgFindUserById, pgFindUserByIdentity, pgFindUserByResetToken, pgResetUserPassword, pgListUsers, pgRecentUserActivity, pgUpdateUser, pgUserManagementDetail, pgUserManagementStats, pgUserSocialByEmail, pgUserFollowState, pgUserSlugExists, userStore, } from '../data/postgres-user-store';
 import * as passwordStore from '../data/postgres-user-store';
 import { UserEngagementService, engagementStore } from '../services/user-engagement-service';
-import { pgFollowPage, pgIsFollowing } from '../data/postgres-engagement-store';
+import { pgFollowPage, pgIsFollowing, pgVisibleUserFavoriteCount } from '../data/postgres-engagement-store';
 import { notificationStore, pgCreateNotification } from '../data/postgres-notification-store';
 // Build the canonical set of enabled language codes for OAuth referer parsing.
 // Used to distinguish a real language prefix (`/en`, `/tr`) from a route name
@@ -1326,7 +1326,9 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
             if (!userId) {
                 return void res.json({ user: null, authenticated: false });
             }
-            const [user, followState] = await Promise.all([pgFindUserById(userId), pgUserFollowState(userId)]);
+            const [user, followState, favoriteCount] = await Promise.all([
+                pgFindUserById(userId), pgUserFollowState(userId), pgVisibleUserFavoriteCount(userId),
+            ]);
             if (!user) {
                 if (req.session) {
                     req.session.user = undefined;
@@ -1364,7 +1366,7 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
                 notificationSettings: notificationSettingsFor(user),
                 followersCount: actualFollowersCount,
                 followingCount: actualFollowingCount,
-                favoriteStationsCount: user.favoriteStationsCount,
+                favoriteStationsCount: favoriteCount,
                 totalListeningTime: await pgListeningTotalMinutes(userId),
                 lastLoginAt: user.lastLoginAt,
                 createdAt: user.createdAt,
@@ -1500,6 +1502,7 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
         logger.error('Password mail request failed', { code: typeof code === 'number' ? code : undefined });
     };
     app.get('/api/auth/password', requireAuth, (req, res) => {
+        res.set('Cache-Control', 'private, no-store');
         const user = (req as any).user;
         const hasPassword = Boolean(user.passwordHash);
         res.json({ hasPassword, canSetPassword: !hasPassword && !!user.email && !!user.emailVerified, email: user.email });

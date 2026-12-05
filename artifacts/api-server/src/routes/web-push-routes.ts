@@ -1,7 +1,8 @@
 import type { Express, Request, Response } from 'express';
+import { createHash } from 'node:crypto';
 import { PushNotificationService } from '../services/pushNotificationService';
 import { logger } from '../utils/logger';
-import { pgSetUserPushSubscription, userStore } from '../data/postgres-user-store';
+import { pgGetUserPushSubscription, pgSetUserPushSubscription } from '../data/postgres-user-store';
 /**
  * Web-push subscription routes (2026-07-04).
  *
@@ -30,6 +31,14 @@ export function registerWebPushRoutes(app: Express, deps: {
         }
         res.json({ publicKey });
     });
+    app.get('/api/user/push-subscription', requireAuth, async (req: any, res) => {
+        res.set('Cache-Control', 'private, no-store');
+        try {
+            const subscription = await pgGetUserPushSubscription(String(req.user._id));
+            const endpoint = subscription?.endpoint;
+            res.json({ fingerprint: typeof endpoint === 'string' ? createHash('sha256').update(endpoint).digest('hex') : null });
+        } catch { res.status(503).json({ error: 'Could not check browser subscription' }); }
+    });
     // Store the browser's PushSubscription on the logged-in user. The client
     // sends the raw subscription JSON ({ endpoint, keys: { p256dh, auth } }).
     app.post('/api/user/push-subscription', requireAuth, async (req: any, res) => {
@@ -40,7 +49,9 @@ export function registerWebPushRoutes(app: Express, deps: {
                 return;
             }
             const subscription = { endpoint: sub.endpoint, keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth } };
-            await pgSetUserPushSubscription(String(req.user._id), subscription);
+            if (!await pgSetUserPushSubscription(String(req.user._id), subscription)) {
+                return void res.status(404).json({ error: 'Account not found' });
+            }
             res.json({ success: true });
         }
         catch (error: any) {
@@ -50,7 +61,8 @@ export function registerWebPushRoutes(app: Express, deps: {
     });
     app.delete('/api/user/push-subscription', requireAuth, async (req: any, res) => {
         try {
-            await pgSetUserPushSubscription(String(req.user._id), null);
+            const endpoint = typeof req.body?.endpoint === 'string' ? req.body.endpoint : undefined;
+            await pgSetUserPushSubscription(String(req.user._id), null, endpoint);
             res.json({ success: true });
         }
         catch (error: any) {

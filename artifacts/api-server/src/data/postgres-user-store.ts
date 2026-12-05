@@ -587,23 +587,41 @@ export async function pgUserSocialByEmail(email: string): Promise<any | null> {
     followers: followers.rows, following: following.rows };
 }
 
-export async function pgSetUserPushSubscription(userId: string, subscription: Record<string, unknown> | null): Promise<boolean> {
-  const result = subscription
-    ? await getPostgresPool().query(
-        "UPDATE users SET source=jsonb_set(source,'{pushSubscription}',$2::jsonb,true),updated_at=now() WHERE id=$1",
-        [userId, JSON.stringify(subscription)],
-      )
-    : await getPostgresPool().query(
-        "UPDATE users SET source=source-'pushSubscription',updated_at=now() WHERE id=$1",
-        [userId],
-      );
-  return (result.rowCount || 0) > 0;
+export async function pgSetUserPushSubscription(userId: string, subscription: Record<string, unknown> | null, expectedEndpoint?: string): Promise<boolean> {
+  if (!subscription) {
+    const result = await getPostgresPool().query(
+      "UPDATE users SET source=source-'pushSubscription',updated_at=now() WHERE id=$1 AND ($2::text IS NULL OR source->'pushSubscription'->>'endpoint'=$2)",
+      [userId, expectedEndpoint ?? null],
+    );
+    return (result.rowCount || 0) > 0;
+  }
+  const endpoint = subscription.endpoint;
+  if (typeof endpoint !== 'string' || !endpoint) return false;
+  const client = await getPostgresPool().connect();
+  try {
+    await client.query('BEGIN');
+    // A browser endpoint can move between accounts, but can have only one owner.
+    await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`web-push:${endpoint}`]);
+    const result = await client.query(
+      "UPDATE users SET source=jsonb_set(COALESCE(source,'{}'::jsonb),'{pushSubscription}',$2::jsonb,true),updated_at=now() WHERE id=$1",
+      [userId, JSON.stringify(subscription)],
+    );
+    if (result.rowCount) await client.query(
+      "UPDATE users SET source=source-'pushSubscription' WHERE id<>$1 AND source->'pushSubscription'->>'endpoint'=$2",
+      [userId, endpoint],
+    );
+    await client.query('COMMIT');
+    return Boolean(result.rowCount);
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally { client.release(); }
 }
 
-export async function pgGetUserPushSubscription(userId: string): Promise<Record<string, any> | null> {
+export async function pgGetUserPushSubscription(userId: string, enabledOnly = false): Promise<Record<string, any> | null> {
   const result = await getPostgresPool().query<{ subscription: Record<string, any> | null }>(
-    "SELECT source->'pushSubscription' subscription FROM users WHERE id=$1",
-    [userId],
+    "SELECT source->'pushSubscription' subscription FROM users WHERE id=$1 AND (NOT $2::boolean OR source->'notificationSettings'->'pushEnabled' IS DISTINCT FROM 'false'::jsonb)",
+    [userId, enabledOnly],
   );
   return result.rows[0]?.subscription || null;
 }
@@ -613,7 +631,8 @@ export async function pgListUserPushSubscriptions(offset: number, limit: number)
   const safeLimit = Math.max(1, Math.min(Number(limit) || 100, 1000));
   const result = await getPostgresPool().query<{ id: string; subscription: Record<string, any> }>(
     `SELECT id,source->'pushSubscription' subscription FROM users
-     WHERE source->'pushSubscription' IS NOT NULL ORDER BY id LIMIT $1 OFFSET $2`,
+     WHERE source->'pushSubscription' IS NOT NULL AND source->'notificationSettings'->'pushEnabled' IS DISTINCT FROM 'false'::jsonb
+     ORDER BY id LIMIT $1 OFFSET $2`,
     [safeLimit, safeOffset],
   );
   return result.rows;
