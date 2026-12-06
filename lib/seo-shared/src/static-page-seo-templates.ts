@@ -929,6 +929,48 @@ export function buildStaticPageSeo(
   return { title, description };
 }
 
+const applicationsDesktopDescriptions: Record<string, string> = {
+  en: 'Listen to your favorite stations on your computer and access your favorites with the same MegaRadio account.',
+  tr: 'Sevdiğin radyoları bilgisayarında dinle. Favorilerine aynı MegaRadio hesabıyla eriş.',
+  de: 'Höre deine Lieblingssender am Computer und greife mit demselben MegaRadio-Konto auf deine Favoriten zu.',
+  es: 'Escucha tus emisoras favoritas en tu ordenador y accede a tus favoritos con la misma cuenta de MegaRadio.',
+  fr: 'Écoutez vos stations préférées sur votre ordinateur et retrouvez vos favoris avec le même compte MegaRadio.',
+  pt: 'Ouça as suas estações preferidas no computador e aceda aos seus favoritos com a mesma conta MegaRadio.',
+  it: 'Ascolta le tue stazioni preferite sul computer e accedi ai preferiti con lo stesso account MegaRadio.',
+  ru: 'Слушайте любимые станции на компьютере и открывайте избранное с тем же аккаунтом MegaRadio.',
+  ar: 'استمع إلى محطاتك المفضلة على الكمبيوتر وادخل إلى قائمة المفضلة باستخدام حساب MegaRadio نفسه.',
+  zh: '在电脑上收听喜爱的电台，并使用同一个 MegaRadio 帐号访问收藏。',
+  ja: 'お気に入りのラジオ局をパソコンで聴き、同じMegaRadioアカウントでお気に入りにアクセスできます。',
+  ko: '컴퓨터에서 즐겨 듣는 방송을 청취하고 같은 MegaRadio 계정으로 즐겨찾기에 접속하세요.',
+  hi: 'अपने कंप्यूटर पर पसंदीदा स्टेशन सुनें और उसी MegaRadio खाते से अपनी पसंदीदा सूची खोलें।',
+  he: 'האזינו לתחנות האהובות עליכם במחשב וגִשו למועדפים שלכם באמצעות אותו חשבון MegaRadio.',
+};
+
+export function getApplicationsDesktopDescription(language: string, t: (key: string, fallback: string) => string) {
+  return t('applications_showcase_desktop', applicationsDesktopDescriptions[language] ?? applicationsDesktopDescriptions.en);
+}
+
+const applicationsTvDescriptions: Record<string, string> = {
+  en: 'Search for MegaRadio in Smart Hub on Samsung TV or in the Content Store on LG TV.',
+  tr: 'MegaRadio’yu Samsung TV’de Smart Hub, LG TV’de Content Store üzerinden arayın.',
+  de: 'Suche auf dem Samsung TV im Smart Hub oder auf dem LG TV im Content Store nach MegaRadio.',
+  es: 'Busca MegaRadio en Smart Hub en tu televisor Samsung o en Content Store en tu televisor LG.',
+  fr: 'Recherchez MegaRadio dans Smart Hub sur votre TV Samsung ou dans Content Store sur votre TV LG.',
+  pt: 'Procure MegaRadio no Smart Hub da sua TV Samsung ou na Content Store da sua TV LG.',
+  it: 'Cerca MegaRadio nello Smart Hub del tuo TV Samsung o nel Content Store del tuo TV LG.',
+  ru: 'Найдите MegaRadio в Smart Hub на телевизоре Samsung или в Content Store на телевизоре LG.',
+  ar: 'ابحث عن MegaRadio في Smart Hub على تلفزيون Samsung أو في Content Store على تلفزيون LG.',
+  zh: '在三星电视的 Smart Hub 或 LG 电视的 Content Store 中搜索 MegaRadio。',
+  ja: 'Samsung TVのSmart Hub、またはLG TVのContent StoreでMegaRadioを検索してください。',
+  ko: '삼성 TV의 Smart Hub 또는 LG TV의 Content Store에서 MegaRadio를 검색하세요.',
+  hi: 'Samsung TV के Smart Hub या LG TV के Content Store में MegaRadio खोजें।',
+  he: 'חפשו את MegaRadio ב־Smart Hub בטלוויזיית Samsung או ב־Content Store בטלוויזיית LG.',
+};
+
+export function getApplicationsTvDescription(language: string, t: (key: string, fallback: string) => string) {
+  return t('applications_tv_store_description', applicationsTvDescriptions[language] ?? applicationsTvDescriptions.en);
+}
+
 export function getApplicationShowcaseCopy(language: string, t: (key: string, fallback: string) => string) {
   const tr = language === 'tr';
   return {

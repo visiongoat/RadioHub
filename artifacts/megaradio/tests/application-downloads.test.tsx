@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { applicationDownloadCopy, applicationStoreUrl, desktopInstallerUrl } from '../src/lib/application-downloads';
+import { ANDROID_APP_LISTING, APPLE_APP_LISTING, applicationDownloadCopy, applicationStoreUrl, desktopInstallerUrl } from '../src/lib/application-downloads';
 import { AppDownloadLink } from '../src/components/links/AppDownloadLink';
 import { ApplicationShowcase } from '../src/components/ApplicationShowcase';
 import { Applications } from '../src/pages/applications';
@@ -12,7 +12,7 @@ vi.mock('@/lib/queryClient', () => ({ resolveApiUrl: (path: string) => path }));
 vi.mock('@tanstack/react-query', () => ({ useQuery: () => ({ data: state.manifest }) }));
 
 describe('configured app downloads', () => {
-  it('keeps TV and mobile destinations distinct and never substitutes an absent Apple listing', () => {
+  it('keeps TV, mobile and desktop destinations distinct', () => {
     const config = { storeUrl: { android: 'https://play.google.com/store/apps/details?id=mobile',
       androidtv: 'https://play.google.com/store/apps/details?id=tv', ios: '', tvos: '',
       desktop: 'https://github.com/owner/desktop/releases/latest' } };
@@ -23,11 +23,31 @@ describe('configured app downloads', () => {
     expect(applicationStoreUrl(config, 'macos')).toBeUndefined();
     state.manifest = config;
     const { container } = render(<Applications />);
-    const anchors = [...container.querySelectorAll('a')];
-    expect(anchors.map(a => a.href)).toEqual([config.storeUrl.androidtv, config.storeUrl.android]);
-    expect(container.querySelectorAll('[aria-disabled="true"]')).toHaveLength(4);
+    expect(screen.getByRole('link', { name: /Smart Hub Samsung TV/ })).toHaveAttribute('href', expect.stringContaining('samsung.com/'));
+    expect(screen.getByRole('link', { name: /Content Store LG TV/ })).toHaveAttribute('href', 'https://www.lgappstv.com/');
+    const storeLinks = [...container.querySelectorAll<HTMLAnchorElement>('a[href*="apple.com"], a[href*="play.google.com"]')];
+    expect(storeLinks.map(a => a.href)).toEqual([
+      config.storeUrl.androidtv, `${APPLE_APP_LISTING}?platform=iphone`, config.storeUrl.android, `${APPLE_APP_LISTING}?platform=mac`,
+    ]);
+    expect(container.querySelectorAll('[aria-disabled="true"]')).toHaveLength(1);
     expect(container.querySelector('[href="#"]')).toBeNull();
-    expect(screen.getAllByText('Download-Link nicht verfügbar', { exact: false })).toHaveLength(4);
+    expect(screen.getByText('Download-Link nicht verfügbar', { exact: false })).toBeInTheDocument();
+  });
+  it('avoids the retired Google Play listings and uses the configured Windows destination', () => {
+    const windows = 'https://apps.microsoft.com/detail/9abcdefghijk';
+    state.manifest = { storeUrl: {
+      android: 'https://play.google.com/store/apps/details?id=com.themegaradio',
+      androidtv: 'https://play.google.com/store/apps/details?id=com.themegaradio.tv',
+      windows,
+    } };
+    const { container } = render(<Applications />);
+    const sections = container.querySelectorAll('.applications-downloads');
+    expect(sections[0].querySelectorAll('a')).toHaveLength(2);
+    expect(sections[0].querySelector('a[href*="play.google.com"], a[href*="apple.com"]')).toBeNull();
+    expect(screen.getByRole('link', { name: /Google Play Android TV/ })).toHaveAttribute('aria-disabled', 'true');
+    expect(sections[1].querySelector('a[href*="play.google.com"]')).toHaveAttribute('href', ANDROID_APP_LISTING);
+    expect(sections[2].querySelector('a[href*="play.google.com"]')).toBeNull();
+    expect(screen.getByRole('link', { name: /Windows Microsoft Store/ })).toHaveAttribute('href', windows);
   });
   it('renders missing destinations without a focusable or clickable placeholder', () => {
     const { container } = render(<AppDownloadLink unavailableLabel="Nicht verfügbar">App Store</AppDownloadLink>);

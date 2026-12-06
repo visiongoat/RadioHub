@@ -18,28 +18,31 @@ const keys = (page: string) => [...new Set([...source(page).matchAll(/\bt\(['"](
 for (const language of locales) {
   test(`${language} Applications SSR retains every existing localized content section`, () => {
     const applicationKeys = ['applications_page_title', 'applications_description',
-      'applications_tv_title', 'applications_tv_description', 'applications_mobile_title',
-      'applications_mobile_description', 'applications_desktop_title', 'applications_desktop_description'];
-    const translations = Object.fromEntries(applicationKeys.map(key => [key, `${language}:${key}`]));
+      'applications_tv_title', 'applications_tv_store_description', 'applications_mobile_title',
+      'applications_mobile_description', 'applications_desktop_title', 'applications_showcase_desktop'];
+    const translations = { ...Object.fromEntries(applicationKeys.map(key => [key, `${language}:${key}`])),
+      applications_desktop_description: 'Old offline support claims', applications_tv_description: 'Old Apple TV claims' };
     const body = renderer.generateHtmlBody({ pageType: 'applications', language, translations });
     for (const key of applicationKeys) assert.ok(body.includes(`${language}:${key}`), key);
     assert.equal((body.match(/<h1\b/g) || []).length, 1);
     assert.equal((body.match(/<h2\b/g) || []).length, 3);
     assert.equal((body.match(/<p\b/g) || []).length, 4);
-    assert.doesNotMatch(body, /href="#"|SoftwareApplication|aggregateRating/);
+    assert.doesNotMatch(body, /href="#"|SoftwareApplication|aggregateRating|Old offline support claims|Old Apple TV claims/);
     const empty = renderStaticInformationBody('applications', language, {});
     assert.ok(empty.includes(buildStaticPageSeo('applications', language).description));
     assert.doesNotMatch(empty, /applications_|<h2/);
   });
   test(`${language} home missing intro key uses localized copy and canonical navigation segments`, () => {
-    const translations = { nav_for_you: 'LOCAL_FOR_YOU', nav_users: 'LOCAL_USERS' };
+    const translations = { nav_for_you: 'LOCAL_FOR_YOU', nav_users: 'LOCAL_USERS', footer_about_us: 'LOCAL_ABOUT' };
     const body = renderer.generateHtmlBody({ pageType: 'home', language, translations,
-      urlTranslations: new Map([[`${language}:recommendations`, 'localized-recommendations'], [`${language}:users`, 'localized-users']]) });
+      urlTranslations: new Map([[`${language}:recommendations`, 'localized-recommendations'], [`${language}:users`, 'localized-users'], [`${language}:applications`, 'localized-applications']]) });
     const intro = body.match(/<section class="intro-section">([\s\S]*?)<\/section>/)?.[1];
     assert.ok(intro?.includes(buildHomeSeo(language, translations).description));
     assert.doesNotMatch(intro || '', /your gateway to unlimited/);
     assert.ok(body.includes(`href="/${language}/localized-recommendations"`));
     assert.ok(body.includes(`href="/${language}/localized-users"`));
+    assert.ok(body.includes(`<a href="/${language}/localized-applications">LOCAL_ABOUT</a>`));
+    assert.match(body, /<a href="\/[a-z]+\/blog">Blog<\/a>/);
   });
   test(`${language} About SSR mirrors the applications showcase without the former hero or landing copy`, () => {
     const copyKeys = ['applications_page_title', 'applications_showcase_intro', 'applications_phone_watch',

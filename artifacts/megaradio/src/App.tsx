@@ -43,7 +43,7 @@ import { ThemeProvider, useTheme } from "@/lib/theme-provider";
 import { TranslationPreloader } from "@/components/translation/TranslationPreloader";
 import { RecommendationsPrefetcher } from "@/components/recommendations/RecommendationsPrefetcher";
 import { PushNotificationBridge } from "@/components/PushNotificationBridge";
-import { useState, useEffect, useDeferredValue, useLayoutEffect, useRef } from "react";
+import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { useLocation } from "wouter";
 import { usePaymentSafeLocation } from '@/lib/payment-link-navigation';
 import { PaymentLinkDocument } from '@/components/PaymentLinkDocument';
@@ -230,18 +230,14 @@ export function PublicRouter({ selectedCountry, onCountryChange }: { selectedCou
   const { cleanPath, englishPath, currentLanguage, getLocalizedUrl } = useSeoRouting();
   const [location, setLocation] = useLocation();
 
-  // React 18 useDeferredValue: keeps the previous route visible while the next
-  // lazy chunk is loading — prevents "suspended during synchronous input" warning.
-  // On navigation: englishPath changes immediately, deferredPath stays at the old
-  // value until the new component is ready (Suspense-safe transition).
-  const deferredPath = useDeferredValue(englishPath);
-
   // CRITICAL FIX: Route based on englishPath, not cleanPath
   // cleanPath can be in translated language (e.g., "/zhanret"), but router needs English (e.g., "/genres")
   const renderByCleanPath = () => {
     // CRITICAL FIX: Strip query params and hash for route matching
     // GenresPage adds ?page=1 which would break the equality check
-    const pathToUse = deferredPath.split('?')[0].split('#')[0];
+    // Route components also read the current URL. Keeping the old route
+    // selection during a transition can render it with the new route's params.
+    const pathToUse = englishPath.split('?')[0].split('#')[0];
     if (getLegacyStationGuideRoute(location)) return <LazyRoutes.LegacyStationGuidePage />;
     
     
@@ -370,8 +366,12 @@ export function PublicRouter({ selectedCountry, onCountryChange }: { selectedCou
   // CRITICAL FIX: Wrap all lazy-loaded components in Suspense to prevent React error #426 (white screen bug)
   return (
     <Suspense fallback={
-      <div className="flex items-center justify-center min-h-screen bg-[#0E0E0E] text-white">
-        <div className="text-lg">Loading...</div>
+      <div role="status" aria-busy="true" className="min-h-screen bg-[#0E0E0E]">
+        <span className="sr-only">Loading…</span>
+        <div aria-hidden="true" className="container space-y-4 py-6 max-sm:!px-5">
+          <div className="h-6 max-w-48 rounded bg-[#252525] motion-safe:animate-pulse" />
+          <div className="h-20 rounded-[10px] bg-[#252525] motion-safe:animate-pulse" />
+        </div>
       </div>
     }>
       {renderByCleanPath()}

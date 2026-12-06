@@ -144,8 +144,7 @@ export default function GenreLanding({ selectedCountry }: GenreLandingProps) {
                       key={station._id}
                       station={station}
                       onPlay={selected => playStation(selected, visibleStations)}
-                      variant="genre"
-                      countryScoped={stationCountry !== 'all'}
+                      showVotes
                       headingLevel={2}
                     />
                   ))}

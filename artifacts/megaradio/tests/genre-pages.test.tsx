@@ -20,7 +20,8 @@ vi.mock('@/hooks/useSeoRouting', async () => {
   return { useSeoRouting: () => ({ getLocalizedUrl: (path: string) => `/${fixture.language}${translateUrl(path, fixture.language)}` }) };
 });
 vi.mock('@/components/SeoHead', () => ({ SeoHead: () => null }));
-vi.mock('@/components/ui/station-card', () => ({ default: ({ station }: any) => <div data-testid="station-card">{station.name}</div> }));
+vi.mock('@/components/ui/station-card', () => ({ default: ({ station, showVotes, variant }: any) =>
+  <div data-testid="station-card" data-votes={showVotes} data-variant={variant}>{station.name}</div> }));
 vi.mock('swiper/react', () => ({ Swiper: ({ children }: any) => <div>{children}</div>, SwiperSlide: ({ children }: any) => <div>{children}</div> }));
 vi.mock('swiper/modules', () => ({ FreeMode: {} }));
 
@@ -106,6 +107,27 @@ describe('genre URL pagination', () => {
     await screen.findByRole('heading', { name: 'Genre Austria 3' });
   });
 
+  it('uses numbered Global pages on desktop and compact mobile, replacing the list and preserving browser history', async () => {
+    visit('/de/genres?source=test');
+    render(listing('all'));
+    await screen.findByRole('heading', { name: 'Genre global 1' });
+    expect(screen.queryByRole('link', { name: 'see_more' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '1', current: 'page' })).toBeVisible();
+    expect(screen.getByRole('link', { name: '5' })).toBeVisible();
+    expect(screen.getByRole('link', { name: '10' })).toHaveAttribute('href', '/de/genres?source=test&page=10');
+    fireEvent.click(screen.getByRole('link', { name: '2' }));
+    await screen.findByRole('heading', { name: 'Genre global 2' });
+    expect(screen.queryByRole('heading', { name: 'Genre global 1' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '2', current: 'page' })).toBeVisible();
+    backTo('/de/genres?source=test');
+    await screen.findByRole('heading', { name: 'Genre global 1' });
+
+    act(() => { Object.defineProperty(window, 'innerWidth', { value: 320 }); window.dispatchEvent(new Event('resize')); });
+    await waitFor(() => expect(listCalls().at(-1)?.searchParams.get('limit')).toBe('9'));
+    expect(await screen.findByRole('link', { name: '10' })).toBeVisible();
+    expect(screen.queryByRole('link', { name: '5' })).not.toBeInTheDocument();
+  });
+
   it('resets country/search filters immediately, without a stale high-page request', async () => {
     visit('/de/genres?page=4');
     const view = render(listing());
@@ -170,6 +192,8 @@ describe('genre detail and localized states', () => {
     const view = render(detail());
     await screen.findByText('Station global 2');
     expect(screen.getAllByTestId('station-card')).toHaveLength(GENRE_STATIONS_PAGE_SIZE);
+    expect(screen.getAllByTestId('station-card')[0]).toHaveAttribute('data-votes', 'true');
+    expect(screen.getAllByTestId('station-card')[0]).not.toHaveAttribute('data-variant');
     expect(detailCalls()[0].searchParams.get('page')).toBe('2');
     const more = screen.getByRole('link', { name: 'see_more' });
     expect(more).toHaveAttribute('href', '/de/genres/jazz?page=3&source=test#grid');

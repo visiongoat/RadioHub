@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Footer from '../src/components/layout/footer';
 import { ACTIVE_SITEMAP_LANGUAGES } from '@workspace/seo-shared/seo-config';
+import { blogPath, isBlogLocale } from '@workspace/seo-shared/blog-manifest';
 
 const state = vi.hoisted(() => ({
   language: 'de', station: null as null | { id: string }, pageType: 'home', englishPath: '/', changeLanguage: vi.fn(),
@@ -45,9 +46,10 @@ describe('mobile footer', () => {
     state.language = language;
     render(<Footer />);
     expect(screen.getByRole('contentinfo')).toHaveAttribute('lang', language);
-    for (const path of ['/about', '/contact', '/terms-and-conditions', '/privacy-policy', '/feedback', '/applications']) {
+    for (const path of ['/contact', '/terms-and-conditions', '/privacy-policy', '/feedback', '/applications']) {
       expect(document.querySelector(`footer a[href="/${language}${path}"]`)).not.toBeNull();
     }
+    expect(screen.getByRole('link', { name: 'Blog', exact: true })).toHaveAttribute('href', blogPath(isBlogLocale(language) ? language : 'en'));
     fireEvent.click(screen.getByTestId('footer-language-selector'));
     expect(screen.getAllByTestId(/^language-option-/)).toHaveLength(14);
     expect(screen.getByTestId(`language-option-${language}`)).toHaveAttribute('aria-pressed', 'true');

@@ -1,0 +1,254 @@
+.applications-page {
+  background: #131313;
+  color: #fff;
+  font-family: Ubuntu, system-ui, sans-serif;
+  text-align: center;
+}
+
+.applications-intro,
+.applications-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding-inline: 23px;
+  overflow-wrap: anywhere;
+}
+
+.applications-intro {
+  min-block-size: 175px;
+  gap: 10px;
+  padding: 28px;
+  background: linear-gradient(217.77deg, #ff55a4 8.29%, #bd52ff 97.54%);
+}
+
+.applications-intro__devices {
+  inline-size: 45px;
+  block-size: 24px;
+  background: url('/images/applications/handset.svg') right bottom / auto 50% no-repeat,
+    url('/images/applications/tablet.svg') 72% bottom / auto 81.4% no-repeat,
+    url('/images/applications/monitor.svg') left bottom / auto 100% no-repeat;
+}
+
+.applications-intro h1,
+.applications-copy h2,
+.applications-page p {
+  margin: 0;
+}
+
+.applications-intro h1,
+.applications-copy h2 {
+  font-weight: 700;
+}
+
+.applications-intro h1 {
+  font-size: 16px;
+  line-height: 18px;
+}
+
+.applications-page p {
+  max-inline-size: 329px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+}
+
+.applications-intro p { line-height: 19px; }
+
+.applications-copy {
+  gap: 20px;
+  padding-block: 26px;
+  background: #1b1b1b;
+}
+
+.applications-copy h2 {
+  font-size: 26px;
+  line-height: 30px;
+}
+
+.applications-art {
+  position: relative;
+  overflow: hidden;
+  inline-size: 100%;
+  aspect-ratio: 375 / 244;
+  background-color: #131313;
+  background-repeat: no-repeat;
+  background-position: center;
+}
+
+.applications-art img { display: block; }
+
+.applications-art--tv {
+  aspect-ratio: 375 / 281;
+  background-color: #030509;
+}
+
+.applications-art--tv img {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+
+.applications-art--mobile {
+  background-image: url('/images/applications/mobile-glow.svg');
+  background-size: 103% auto;
+}
+
+.applications-art__phone,
+.applications-art__watch {
+  position: absolute;
+  height: auto;
+}
+
+.applications-art__phone {
+  inline-size: 39.8%;
+  top: 13.3%;
+  left: 30.2%;
+  transform: rotate(7.23deg);
+}
+
+.applications-art__watch {
+  inline-size: 28%;
+  top: 37.44%;
+  left: 43.3%;
+}
+
+.applications-art--desktop {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 375 / 299.4;
+  background-image: url('/images/applications/desktop-glow.svg');
+  background-size: 145% auto;
+  background-position: 35% 50%;
+}
+
+.applications-art--desktop img { inline-size: 88.25%; height: auto; }
+
+.applications-downloads {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-block-size: 44px;
+  max-inline-size: 100%;
+}
+
+.applications-downloads .applications-badge {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 95px;
+  min-block-size: 44px;
+  gap: 7px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #fff;
+  text-decoration: none;
+}
+
+.applications-badge::before {
+  content: '';
+  position: absolute;
+  inset: 5px 0;
+  border: 1px solid #a6a6a6;
+  border-radius: inherit;
+  background: #000;
+}
+
+.applications-badge > :not(.sr-only) { position: relative; }
+.applications-downloads .applications-badge > :not([hidden]) ~ :not([hidden]) { margin-inline: 0; }
+.applications-badge[aria-disabled='true'] { opacity: .55; }
+a.applications-badge:hover::before { border-color: #fff; background: #202020; }
+a.applications-badge:focus-visible { outline: 2px solid #ff4199; outline-offset: 3px; }
+
+.applications-badge__art {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 16px;
+  direction: ltr;
+  transform: scale(.619);
+}
+
+.applications-badge__art--play { gap: 16.5px; }
+
+.applications-badge__wordmark {
+  display: flex;
+  flex-direction: column;
+  gap: 2.7px;
+  align-items: flex-start;
+}
+
+.applications-badge__wordmark img { max-inline-size: none; }
+
+.applications-art--tv + .applications-copy .applications-downloads {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  inline-size: min(100%, 309px);
+  gap: clamp(8px, 3vw, 12px);
+}
+
+.applications-downloads .applications-badge--tv {
+  inline-size: 100%;
+  min-inline-size: 0;
+  gap: 3px;
+  padding-inline: 3px;
+}
+
+.applications-badge--tv img {
+  flex: 0 0 16px;
+  inline-size: 16px;
+  block-size: 16px;
+  object-fit: contain;
+}
+
+.applications-badge__tv-label { min-inline-size: 0; text-align: start; }
+.applications-badge__tv-label small { display: block; font-size: 8px; line-height: 10px; }
+.applications-badge__tv-label strong { display: block; font-size: clamp(10px, 2.7vw, 11px); line-height: 13px; }
+
+.applications-downloads .applications-badge--windows { gap: 6px; padding-inline: 7px; }
+.applications-badge--windows > span { min-inline-size: 0; }
+.applications-badge--windows strong, .applications-badge--windows small { display: block; }
+.applications-badge--windows strong { font-size: 13px; }
+.applications-badge--windows small { font-size: 9px; }
+.applications-badge--windows img { flex: 0 0 16px; inline-size: 16px; block-size: 16px; object-fit: contain; filter: invert(1); }
+
+@media (min-width: 768px) {
+  .applications-intro {
+    min-block-size: 245px;
+    gap: 18px;
+    background: linear-gradient(195.05deg, #ff55a4 8.29%, #bd52ff 97.54%);
+  }
+
+  .applications-intro__devices { inline-size: 61px; block-size: 31.67px; }
+
+  .applications-intro h1, .applications-copy h2 {
+    font-size: 36px;
+    line-height: 41px;
+  }
+
+  .applications-page p { max-inline-size: 535px; font-size: 16px; line-height: 32px; }
+  .applications-intro p, .applications-art--mobile + .applications-copy p { max-inline-size: 612px; }
+
+  .applications-copy { min-block-size: 314px; padding-block: 41px; }
+
+  .applications-art--tv { aspect-ratio: 1512 / 977; }
+  .applications-art--mobile, .applications-art--desktop { aspect-ratio: 1512 / 982; background-size: 103% auto; background-position: center; }
+  .applications-art--desktop img { inline-size: 71.8%; }
+
+  .applications-downloads { gap: 20px; min-block-size: 55px; }
+  .applications-downloads .applications-badge { inline-size: 154px; min-block-size: 55px; border-radius: 10px; }
+  .applications-badge::before { inset: 0; }
+  .applications-badge__art { transform: none; }
+
+  .applications-art--tv + .applications-copy .applications-downloads { inline-size: min(100%, 502px); gap: 20px; }
+  .applications-downloads .applications-badge--tv { gap: 9px; padding-inline: 8px; }
+  .applications-badge--tv img { flex-basis: 24px; inline-size: 24px; block-size: 24px; }
+  .applications-badge__tv-label small, .applications-badge--windows small { font-size: 10px; line-height: 13px; }
+  .applications-badge__tv-label strong, .applications-badge--windows strong { font-size: 14px; line-height: 17px; }
+  .applications-badge--windows img { flex-basis: 19px; inline-size: 19px; block-size: 19px; }
+}
