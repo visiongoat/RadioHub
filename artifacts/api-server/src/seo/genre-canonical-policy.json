@@ -1,0 +1,204 @@
+{
+  "version": "2026-11-15",
+  "groups": [
+    {
+      "canonical": "r-b",
+      "name": "R&B",
+      "aliases": [
+        "r-and-b",
+        "rnb",
+        "r&b",
+        "r-n-b",
+        "rb",
+        "randb"
+      ]
+    },
+    {
+      "canonical": "j-pop",
+      "name": "J-pop",
+      "aliases": [
+        "jpop"
+      ]
+    },
+    {
+      "canonical": "k-pop",
+      "name": "K-pop",
+      "aliases": [
+        "kpop"
+      ]
+    },
+    {
+      "canonical": "synth-pop",
+      "name": "Synth-pop",
+      "aliases": [
+        "synthpop"
+      ]
+    },
+    {
+      "canonical": "lo-fi",
+      "name": "Lo-fi",
+      "aliases": [
+        "lofi"
+      ]
+    },
+    {
+      "canonical": "drum-and-bass",
+      "name": "Drum and Bass",
+      "aliases": [
+        "dnb"
+      ]
+    },
+    {
+      "canonical": "audiobooks",
+      "name": "Audiobooks",
+      "aliases": [
+        "audiobook"
+      ]
+    },
+    {
+      "canonical": "chamber-music",
+      "name": "Chamber Music",
+      "aliases": [
+        "chamber"
+      ]
+    },
+    {
+      "canonical": "college-radio",
+      "name": "College Radio",
+      "aliases": [
+        "college"
+      ]
+    },
+    {
+      "canonical": "kids",
+      "name": "Kids",
+      "aliases": [
+        "children"
+      ]
+    },
+    {
+      "canonical": "gospel",
+      "name": "Gospel",
+      "aliases": [
+        "gospel-music"
+      ]
+    },
+    {
+      "canonical": "christmas",
+      "name": "Christmas",
+      "aliases": [
+        "christmas-music"
+      ]
+    },
+    {
+      "canonical": "relax",
+      "name": "Relax",
+      "aliases": [
+        "relaxation"
+      ]
+    },
+    {
+      "canonical": "folk",
+      "name": "Folk",
+      "aliases": [
+        "folk-music"
+      ]
+    },
+    {
+      "canonical": "talk",
+      "name": "Talk",
+      "aliases": [
+        "talk-radio"
+      ]
+    },
+    {
+      "canonical": "50s",
+      "name": "50s",
+      "aliases": [
+        "fifties"
+      ]
+    },
+    {
+      "canonical": "60s",
+      "name": "60s",
+      "aliases": [
+        "sixties"
+      ]
+    },
+    {
+      "canonical": "70s",
+      "name": "70s",
+      "aliases": [
+        "seventies"
+      ]
+    },
+    {
+      "canonical": "80s",
+      "name": "80s",
+      "aliases": [
+        "eighties"
+      ]
+    },
+    {
+      "canonical": "90s",
+      "name": "90s",
+      "aliases": [
+        "nineties"
+      ]
+    },
+    {
+      "canonical": "religious",
+      "name": "Religions",
+      "aliases": [
+        "religion",
+        "islamic",
+        "quran",
+        "christian",
+        "jewish",
+        "buddhist",
+        "hindu",
+        "worship",
+        "praise",
+        "devotional"
+      ]
+    },
+    {
+      "canonical": "turkish-folk",
+      "name": "Turkish Folk",
+      "aliases": [
+        "halk"
+      ]
+    }
+  ],
+  "removeUnsafeAliases": [
+    "turkish",
+    "progressive"
+  ],
+  "keepDistinct": [
+    [
+      "world",
+      "world-music"
+    ],
+    [
+      "rock",
+      "classic-rock",
+      "hard-rock"
+    ],
+    [
+      "hip-hop",
+      "rap"
+    ],
+    [
+      "electronic",
+      "house"
+    ],
+    [
+      "classical",
+      "classics"
+    ],
+    [
+      "lo-fi",
+      "lo-fi-hip-hop"
+    ]
+  ]
+}
