@@ -54,6 +54,7 @@ const imageUploadLimiter = rateLimit({
 // ─── In-memory WS ticket store (userId, expires in 60s) ───────────────────────
 const wsTickets = new Map<string, {
     userId: string;
+    scope: 'chat' | 'unread';
     expiresAt: number;
 }>();
 // Per-user live ticket tracking — revoke previous ticket when a user requests a new one
@@ -67,13 +68,15 @@ function deleteWsTicket(ticket: string): void {
     if (!data)
         return;
     wsTickets.delete(ticket);
-    if (userActiveTicket.get(data.userId) === ticket) {
-        userActiveTicket.delete(data.userId);
+    const key = `${data.userId}:${data.scope}`;
+    if (userActiveTicket.get(key) === ticket) {
+        userActiveTicket.delete(key);
     }
 }
-function issueWsTicket(userId: string): string {
-    // Revoke any previous ticket for this user (only one pending ticket at a time)
-    const prior = userActiveTicket.get(userId);
+function issueWsTicket(userId: string, scope: 'chat' | 'unread'): string {
+    // A badge subscription must not invalidate a pending mobile or web chat ticket.
+    const key = `${userId}:${scope}`;
+    const prior = userActiveTicket.get(key);
     if (prior)
         deleteWsTicket(prior);
     // Evict oldest if over hard cap (Map iteration order = insertion order).
@@ -84,8 +87,8 @@ function issueWsTicket(userId: string): string {
             deleteWsTicket(oldest);
     }
     const ticket = crypto.randomBytes(32).toString("hex");
-    wsTickets.set(ticket, { userId, expiresAt: Date.now() + 60000 });
-    userActiveTicket.set(userId, ticket);
+    wsTickets.set(ticket, { userId, scope, expiresAt: Date.now() + 60000 });
+    userActiveTicket.set(key, ticket);
     return ticket;
 }
 // Cleanup expired tickets every 2 minutes — also sweeps orphaned userActiveTicket entries
@@ -162,7 +165,7 @@ export function registerMessagesRoutes(app: Express, chatWss: WebSocketServer, d
         const userId = getSessionUserId(req);
         if (!userId)
             return void res.status(401).json({ error: "Not authenticated" });
-        const ticket = issueWsTicket(userId);
+        const ticket = issueWsTicket(userId, req.query.scope === 'unread' ? 'unread' : 'chat');
         res.json({ ticket });
     });
     // ── GET /api/messages/contacts ──────────────────────────────────────────────
@@ -244,9 +247,12 @@ export function registerMessagesRoutes(app: Express, chatWss: WebSocketServer, d
                 const pageMessages=Array.isArray(page)?page:[];
                 const messages = context?context.messages:pageMessages.slice(-limit);
                 const blocked=await directPairBlocked(rawId,partnerId);
-                if(!blocked&&(!context||context.targetFound)){const visibleIds=messages.map(message=>message._id);await pgMarkMessagesRead(rawId, partnerId, visibleIds);
-                await markConversationNotificationsRead(rawId, partnerId, context?visibleIds:undefined);
-                chatService.sendToUser(partnerId, { type: "chat:read", byUserId: rawId, ...(context?{messageIds:visibleIds}:{}) });}
+                if (!blocked && (!context || context.targetFound)) {
+                    const visibleIds = messages.map(message => message._id);
+                    if (await pgMarkMessagesRead(rawId, partnerId, visibleIds)) chatService.notifyUnreadMessagesChanged(rawId);
+                    await markConversationNotificationsRead(rawId, partnerId, context ? visibleIds : undefined);
+                    chatService.sendToUser(partnerId, { type: "chat:read", byUserId: rawId, ...(context ? { messageIds: visibleIds } : {}) });
+                }
                 return void res.json({
                     messages,
                     partner: partner ? { ...publicChatUser(partner), online: !blocked && chatService.isOnline(partnerId) } : null,
@@ -373,6 +379,7 @@ export function registerMessagesRoutes(app: Express, chatWss: WebSocketServer, d
         if(scope==='everyone'&&message.fromUserId!==userId)return void res.status(403).json({error:'Only the sender can delete for everyone'});
         if(scope==='everyone'&&!message.deletedAt&&(!Number.isFinite(new Date(message.createdAt).getTime())||Date.now()-new Date(message.createdAt).getTime()>=48*60*60*1000))return void res.status(409).json({error:'Delete for everyone is available for 48 hours',code:'DELETE_WINDOW_EXPIRED'});
         const deleted=await pgDeleteChatMessage(userId,id,scope);if(!deleted)return void res.status(scope==='everyone'?409:404).json({error:scope==='everyone'?'Deletion window expired':'Message not found',...(scope==='everyone'?{code:'DELETE_WINDOW_EXPIRED'}:{})});
+        chatService.notifyUnreadMessagesChanged(scope === 'everyone' ? message.toUserId : userId);
         chatListening.removeMessage(id,scope==='everyone'?[message.fromUserId,message.toUserId]:[userId]);
         await markConversationNotificationsRead(scope==='everyone'?message.toUserId:userId,scope==='everyone'?message.fromUserId:message.fromUserId===userId?message.toUserId:message.fromUserId);
         const payload={type:'chat:deleted',messageId:id,scope,fromUserId:message.fromUserId,toUserId:message.toUserId,deletedAt:deleted.deletedAt};
@@ -447,6 +454,7 @@ export function registerMessagesRoutes(app: Express, chatWss: WebSocketServer, d
                 }
             }
             if(replyTo)message.replyTo=replyTo;
+            chatService.notifyUnreadMessagesChanged(targetId.toString());
             const sender: any = await pgFindUserById(fromUserId);
             if(await directPairBlocked(fromUserId,targetId))return void res.status(403).json({error:"Conversation unavailable"});
             const wsPayload = {
@@ -597,6 +605,10 @@ export function registerMessagesRoutes(app: Express, chatWss: WebSocketServer, d
             }
             const userId = ticketData.userId;
             deleteWsTicket(ticket);
+            if (ticketData.scope === 'unread') {
+                chatService.subscribeToUnreadMessages(userId, socket);
+                return;
+            }
             const blockedPeers=await directBlockedPeers(userId);
             const onlineContacts = (await pgMessageContacts(userId)).filter(contact => !blockedPeers.has(String(contact._id)) && chatService.isOnline(String(contact._id))).map(contact => String(contact._id));
             const client = chatService.addClient(userId, socket);
@@ -635,7 +647,7 @@ export function registerMessagesRoutes(app: Express, chatWss: WebSocketServer, d
                                 break;
                             if(await directPairBlocked(userId,msg.fromUserId))break;
                             {
-                                await pgMarkMessagesRead(userId, msg.fromUserId, msg.messageIds);
+                                if (await pgMarkMessagesRead(userId, msg.fromUserId, msg.messageIds)) chatService.notifyUnreadMessagesChanged(userId);
                                 await markConversationNotificationsRead(userId, msg.fromUserId);
                             }
                             chatService.sendToUser(msg.fromUserId, {
