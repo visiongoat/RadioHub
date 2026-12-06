@@ -8,6 +8,7 @@ vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => browser.isMobile }));
 vi.mock('@/hooks/useTranslation', () => ({ useTranslation: () => ({ language: 'tr' }) }));
 
 const relatedApps = vi.fn();
+const manifest = document.createElement('link');
 const android = 'Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/142 Mobile Safari/537.36';
 
 function AppRecommendation() {
@@ -16,6 +17,9 @@ function AppRecommendation() {
 }
 
 beforeEach(() => {
+  manifest.rel = 'manifest';
+  manifest.href = '/manifest.json';
+  document.head.append(manifest);
   browser.isMobile = true;
   localStorage.clear();
   relatedApps.mockReset().mockResolvedValue([]);
@@ -25,10 +29,18 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  manifest.remove();
   cleanup();
   Reflect.deleteProperty(navigator, 'getInstalledRelatedApps');
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+it('waits for a page with the Android app manifest', () => {
+  manifest.remove();
+  render(<AppRecommendation />);
+  expect(relatedApps).not.toHaveBeenCalled();
+  expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
 });
 
 it('offers the verified Android listing and remembers dismissal across visits', async () => {

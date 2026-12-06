@@ -45,7 +45,8 @@ export function useMobileAppRecommendation(enabled: boolean) {
   useEffect(() => {
     const browser = navigator as RelatedAppsNavigator;
     if (!canRecommend || !isMobile || dismissed || !/Android.+Mobile/i.test(browser.userAgent) ||
-      typeof browser.getInstalledRelatedApps !== 'function' || window.matchMedia('(display-mode: standalone)').matches) {
+      typeof browser.getInstalledRelatedApps !== 'function' || !document.querySelector('link[rel="manifest"]') ||
+      window.matchMedia('(display-mode: standalone)').matches) {
       setVisible(false);
       return;
     }
