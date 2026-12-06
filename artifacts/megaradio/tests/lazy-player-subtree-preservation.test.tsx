@@ -27,7 +27,7 @@ it('preserves the page DOM, typed state and single mount when the deferred playe
     const [query, setQuery] = useState('');
     const player = useGlobalPlayer();
     useEffect(() => { pageMount(); return () => { pageUnmount(); }; }, []);
-    return <><img src="/images/hero-bg-430w.webp" alt="Hero" /><input aria-label="Station search" value={query} onChange={event => setQuery(event.target.value)} />
+    return <><img src="/images/hero-bg-mobile.webp" alt="Hero" /><input aria-label="Station search" value={query} onChange={event => setQuery(event.target.value)} />
       <span>{player.isHydrated ? 'Player ready' : 'Player waiting'}</span>
       <button onClick={() => void player.playStation({ _id: 'one', name: 'Radio One' } as any)}>Play</button>
       <span>{player.currentStation?.name}</span></>;

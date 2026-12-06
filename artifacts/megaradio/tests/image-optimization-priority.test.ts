@@ -68,7 +68,7 @@ describe('critical image fallback preloads', () => {
     window.history.replaceState({}, '', '/tr');
     vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false })));
     await preloadCriticalImages();
-    expect(requested).toEqual(['/logo-icon.webp', '/images/hero-bg-430w.webp']);
+    expect(requested).toEqual(['/logo-icon.webp', '/images/hero-bg-mobile.webp']);
   });
 
   it.each(['/station/example', '/tr/istasyon/example', '/admin/dashboard', '/genres'])('does not preload a hero on %s', async pathname => {
@@ -81,7 +81,7 @@ describe('critical image fallback preloads', () => {
     document.head.innerHTML = `
       <link rel="preload" as="image" href="/logo-icon.webp">
       <link rel="preload" as="image" href="/images/hero-bg.webp" media="(min-width: 768px)">
-      <link rel="preload" as="image" href="/images/hero-bg-430w.webp" media="(max-width: 767px)">
+      <link rel="preload" as="image" href="/images/hero-bg-mobile.webp" media="(max-width: 767px)">
     `;
     await preloadCriticalImages();
     expect(requested).toEqual([]);

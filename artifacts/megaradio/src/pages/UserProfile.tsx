@@ -289,17 +289,17 @@ export default function UserProfile() {
   const profileUrl = `${typeof window === 'undefined' ? 'https://themegaradio.com' : window.location.origin}${getLocalizedUrl(`/users/${encodeURIComponent(userProfile.slug || userIdOrSlug)}`)}`;
   return <div className="min-h-[65vh] bg-[#0E0E0E] text-white" dir={direction}>
     <div className={`${summaryContainer} pb-[60px] pt-5 lg:pb-[70px] lg:pt-[30px]`}>
-      <section aria-labelledby="public-profile-name" className={`${profileCard} max-sm:gap-x-0 max-[375px]:flex-wrap max-[375px]:gap-y-0 ${isPremium ? 'max-lg:mt-1 max-lg:rounded-ss-none' : ''} ${listeningTime ? 'max-lg:mb-6 max-lg:rounded-ee-none' : ''}`}>
+      <section aria-labelledby="public-profile-name" className={`${profileCard} max-sm:gap-x-0 max-[375px]:flex-wrap max-[375px]:gap-y-0 ${isPremium ? 'max-lg:mt-1 max-lg:rounded-ss-none' : ''} ${listeningTime ? 'max-lg:mb-7 max-lg:rounded-ee-none' : ''}`}>
         <PublicProfileAvatar key={targetUserId} profile={userProfile} name={profileName} size={97} figmaFallback preview={publicProfilePhotoLabels(language)} className={profileAvatar} />
         <div className="flex min-h-11 min-w-0 flex-1 flex-col justify-center max-sm:ms-2.5 lg:min-h-[58px]">
-          {isPremium && <span className="pointer-events-none self-start max-lg:absolute max-lg:bottom-[calc(100%-1px)] max-lg:start-0 max-lg:rounded-t-[5px] max-lg:bg-[linear-gradient(140deg,#FFB989,#FE8B22_55%,#FE6422)] max-lg:px-2.5 lg:mb-1">
+          {isPremium && <span className="public-profile-premium-tab pointer-events-none self-start lg:mb-1">
             <span className="block text-[10px] font-bold uppercase leading-5 tracking-wide text-[#24130C] lg:hidden">Premium</span>
             <img src="/images/premium/profile-badge.svg" alt="Premium" width={53} height={16} className="hidden h-[26px] w-auto lg:block" />
           </span>}
           <h1 id="public-profile-name" dir="auto" title={profileName} className={`${profileTitle} truncate`}>{profileName}</h1>
           {showStatistics && <div className="mt-0.5 flex flex-col items-start text-xs leading-4 text-[#A3A3A3] lg:flex-row lg:flex-wrap lg:items-center lg:gap-x-4 lg:gap-y-1 lg:text-base lg:leading-5">
             <p className="truncate">{profileNumber(userProfile.followersCount, language)} {language === 'tr' ? 'takipçi' : labels.followers}</p>
-            {listeningTime && <p className="inline-flex max-w-full items-center gap-1 max-lg:absolute max-lg:end-0 max-lg:top-full max-lg:h-6 max-lg:rounded-b-[5px] max-lg:bg-[#151515] max-lg:px-2.5 lg:gap-1.5" title={`${listeningLabel} · ${listeningTime}`}>
+            {listeningTime && <p className="public-profile-listening-tab inline-flex max-w-full items-center gap-1 lg:gap-1.5" title={`${listeningLabel} · ${listeningTime}`}>
               <Headphones aria-hidden="true" className="size-3 shrink-0 text-[#FF4199] lg:size-4" />
               <span className="sr-only lg:not-sr-only">{listeningLabel}</span>
               <bdi className="font-medium text-white max-lg:truncate max-lg:tabular-nums">{listeningTime}</bdi>
@@ -351,7 +351,7 @@ export default function UserProfile() {
             {genreSummary && <p className="mt-0.5 break-words text-xs leading-5 text-[#A3A3A3] lg:text-base">{genreSummary}</p>}
             {bio && <p dir="auto" className="mt-0.5 whitespace-pre-line break-words text-xs leading-5 text-[#A3A3A3] [overflow-wrap:anywhere] lg:text-base">{bio}</p>}
           </div>
-          {showFavorites && (favoriteStations.length > 0 || sort !== 'newest') && <div className="flex shrink-0 items-center gap-1 max-[375px]:self-end">
+          {showFavorites && (favoriteStations.length > 0 || sort !== 'newest') && <div className="flex shrink-0 items-center gap-1 max-[375px]:self-end min-[376px]:max-lg:mt-2">
             <DropdownMenu dir={direction}>
               <DropdownMenuTrigger type="button" aria-label={`${preference.sort}, ${sortLabels[sort]}`}
                 className="group inline-flex h-11 items-center gap-1 rounded ps-2 text-xs font-medium text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#FF4199] lg:gap-2.5 lg:px-3 lg:text-base">

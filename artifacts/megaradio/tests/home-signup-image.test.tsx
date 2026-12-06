@@ -22,7 +22,7 @@ it('keeps banner geometry, decorative PNG fallback and lazy loading with respons
   expect(image).toHaveClass('home-signup-banner__image');
   const source = view.container.querySelector('picture source')!;
   expect(source).toHaveAttribute('type', 'image/webp');
-  expect(source.getAttribute('sizes')).toContain('(max-width: 639px) 210px');
+  expect(source.getAttribute('sizes')).toContain('(max-width: 639px) min(46vw, 190px)');
   expect(source.getAttribute('sizes')).toMatch(/372px$/);
   for (const width of [420, 840, 1312]) {
     expect(source.getAttribute('srcset')).toContain(`/images/signup-listener-${width}w.webp ${width}w`);

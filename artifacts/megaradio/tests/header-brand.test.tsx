@@ -9,12 +9,12 @@ describe('public header brand', () => {
     expect(screen.getByRole('link', { name: 'MegaRadio' })).toHaveAttribute('href', href);
   });
 
-  it('uses the scalable Figma mark with stable dimensions and immediate loading', () => {
+  it('uses the high-resolution mark with square intrinsic dimensions and immediate loading', () => {
     const { container } = render(<HeaderBrand href="/de" />);
     const image = container.querySelector('img');
-    expect(image).toHaveAttribute('src', '/icons/megaradio-brand.svg');
-    expect(image).toHaveAttribute('width', '50');
-    expect(image).toHaveAttribute('height', '50');
+    expect(image).toHaveAttribute('src', '/images/megaradio-brand-hd.webp');
+    expect(image).toHaveAttribute('width', '384');
+    expect(image).toHaveAttribute('height', '384');
     expect(image).toHaveAttribute('loading', 'eager');
     expect(image).toHaveAttribute('decoding', 'async');
     expect(image).toHaveClass('header-brand__image');

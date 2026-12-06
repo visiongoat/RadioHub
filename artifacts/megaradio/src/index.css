@@ -870,10 +870,18 @@ img[loading="lazy"] {
     z-index: 5;
   }
 
-  @media (max-width: 479px) {
+  @media (width < 768px) {
+    .hero-container {
+      background: #0e0e0e;
+    }
+
+    .hero-container picture {
+      mix-blend-mode: difference;
+      opacity: .8;
+    }
+
     .hero-container picture img {
-      transform: scale(1.16);
-      transform-origin: right bottom;
+      object-position: right top;
     }
   }
 

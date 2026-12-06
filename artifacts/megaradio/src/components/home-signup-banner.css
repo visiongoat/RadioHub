@@ -55,12 +55,18 @@
 }
 
 @media (max-width: 639px) {
-  .home-signup-banner { align-items: flex-start; min-height: 320px; margin: 28px 0; padding: 26px 24px; }
-  .home-signup-banner__copy { width: 100%; }
-  .home-signup-banner__title { font-size: 25px; line-height: 30px; }
-  .home-signup-banner p { max-width: 220px; font-size: 14px; line-height: 19px; }
-  .home-signup-banner__button { margin-top: 24px; }
-  .home-signup-banner__image { top: auto; bottom: -67px; right: -34px; width: 210px; }
+  .home-signup-banner {
+    min-height: 172px;
+    margin: 0;
+    padding: 18px 16px;
+    border-radius: 12px;
+    box-shadow: 0 12px 34px rgb(101 219 202 / 22%);
+  }
+  .home-signup-banner__copy { width: 64%; }
+  .home-signup-banner__title { font-size: 19px; line-height: 22px; overflow-wrap: anywhere; }
+  .home-signup-banner p { margin-top: 6px; font-size: 12px; line-height: 16px; }
+  .home-signup-banner__button { min-height: 44px; margin-top: 12px; padding: 8px 16px; font-size: 13px; }
+  .home-signup-banner__image { top: auto; bottom: -36px; right: -16px; width: min(46vw, 190px); }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -859,7 +859,7 @@ app.use('/api/stream', forwardApiRequest(streamServiceProxy));
     <link rel="preload" as="font" href="/fonts/ubuntu-400-latin.woff2" type="font/woff2" crossorigin>
     <link rel="preload" as="font" href="/fonts/ubuntu-500-latin.woff2" type="font/woff2" crossorigin>
     <link rel="preload" as="font" href="/fonts/ubuntu-700-latin.woff2" type="font/woff2" crossorigin>
-    ${pageType === 'home' ? '<link rel="preload" as="image" href="/images/hero-bg-430w.webp" type="image/webp" media="(max-width: 767px)" fetchpriority="high"><link rel="preload" as="image" href="/images/hero-bg.webp" type="image/webp" media="(min-width: 768px)" fetchpriority="high">' : ''}
+    ${pageType === 'home' ? '<link rel="preload" as="image" href="/images/hero-bg-mobile.webp" type="image/webp" media="(max-width: 767px)" fetchpriority="high"><link rel="preload" as="image" href="/images/hero-bg.webp" type="image/webp" media="(min-width: 768px)" fetchpriority="high">' : ''}
     ${prodTags.styles}
     ${prodTags.preloads}
     ${prodTags.routePreloads?.[pageType] || ''}

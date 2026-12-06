@@ -151,9 +151,9 @@
   line-height: 24px;
 }
 
-@media (max-width: 639px) {
+@media (width < 768px) {
   .hero-container .home-search-anchor {
-    width: calc(100% - 64px);
+    width: calc(100% - 63px);
     height: 38px;
   }
 
@@ -166,10 +166,11 @@
   .hero-container .home-search-panel:not(.home-search-panel--open) .home-search-input { padding-inline: 33px; }
   .hero-container .home-search-panel:not(.home-search-panel--open) .home-search-input::placeholder { font-size: 12px; }
   .hero-container .home-search-panel:not(.home-search-panel--open) .home-search-icon {
-    left: 9px;
+    inset-inline: 8px auto;
     top: 11px;
     width: 14px;
     height: 14px;
+    content: url('/icons/home-search/search-mobile.svg');
   }
 }
 

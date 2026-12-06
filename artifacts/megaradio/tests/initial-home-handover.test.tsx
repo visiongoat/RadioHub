@@ -26,7 +26,7 @@ function deferred<T>() {
 function ssrRoot() {
   const root = document.createElement('div');
   root.id = 'root';
-  root.innerHTML = '<div id="ssr-content"><main><div class="hero-container"><picture><img src="/images/hero-bg-430w.webp" alt=""></picture><h1>Radio hören</h1></div><a href="/de/radios">Sender</a></main></div>';
+  root.innerHTML = '<div id="ssr-content"><main><div class="hero-container"><picture><img src="/images/hero-bg-mobile.webp" alt=""></picture><h1>Radio hören</h1></div><a href="/de/radios">Sender</a></main></div>';
   document.body.append(root);
   return root;
 }
@@ -48,7 +48,7 @@ it('keeps the original SSR hero until both modules are ready, then mounts once w
   const headerMount = vi.fn();
   function Home() {
     useEffect(() => { pageMount(); }, []);
-    return <main><img src="/images/hero-bg-430w.webp" alt="" /><h1>Radio hören</h1></main>;
+    return <main><img src="/images/hero-bg-mobile.webp" alt="" /><h1>Radio hören</h1></main>;
   }
   function Header() {
     useEffect(() => { headerMount(); }, []);
