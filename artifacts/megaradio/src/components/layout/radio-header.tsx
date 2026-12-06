@@ -10,7 +10,6 @@ import { useAccountNotifications } from '@/hooks/useAccountNotifications';
 import { tvPairingLoginReturnTo, withAuthReturnTo } from '@/lib/safe-auth-return';
 import { Link, useLocation } from "wouter";
 import { User } from "lucide-react";
-import notificationIcon from "@assets/notification1.png";
 import { useGlobalPlayer } from "@/hooks/useGlobalPlayer";
 import { useAuth } from "@/hooks/useAuth";
 import { UserMenuDropdown } from "@/components/ui/UserMenuDropdown";
@@ -933,7 +932,7 @@ export default function RadioHeader({
                     aria-expanded={isNotificationDropdownOpen}
                     data-testid="button-notifications-mobile"
                   >
-                    <img src={notificationIcon} alt="" style={{ width: '24px', height: '24px' }} />
+                    <img src="/icons/header/notification.svg" width={24} height={24} alt="" />
                     {unreadCount > 0 && (
                       <span aria-hidden="true" data-testid="notification-unread-indicator" className="absolute bg-[#FF4199]" style={{ width: '8px', height: '8px', borderRadius: '30px', top: '1px', right: '0px' }} />
                     )}
@@ -1125,7 +1124,7 @@ export default function RadioHeader({
                     aria-expanded={isNotificationDropdownOpen}
                     data-testid="button-notifications-desktop"
                   >
-                    <img src={notificationIcon} alt="" style={{ width: '24px', height: '24px' }} />
+                    <img src="/icons/header/notification.svg" width={24} height={24} alt="" />
                     {unreadCount > 0 && (
                       <span aria-hidden="true" data-testid="notification-unread-indicator" className="absolute bg-[#FF4199]" style={{ width: '8px', height: '8px', borderRadius: '30px', top: '1px', right: '0px' }} />
                     )}

@@ -16,7 +16,6 @@ const fixture = vi.hoisted(() => ({
   pageUnmount: vi.fn(),
 }));
 
-vi.mock('@assets/notification1.png', () => ({ default: 'notification1.png' }));
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({
   user: fixture.authenticated ? { _id: 'listener', fullName: 'Listener' } : null,
   isAuthenticated: fixture.authenticated, isLoading: false,

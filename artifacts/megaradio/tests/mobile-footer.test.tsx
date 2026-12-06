@@ -37,7 +37,7 @@ describe('mobile footer', () => {
   it('shares the scalable brand mark with the header and loads it lazily', () => {
     render(<Footer />);
     const image = within(screen.getByRole('link', { name: 'MegaRadio' })).getByTitle('MegaRadio');
-    expect(image).toHaveAttribute('src', '/icons/megaradio-brand.svg');
+    expect(image).toHaveAttribute('src', '/images/megaradio-brand-hd.webp');
     expect(image).toHaveAttribute('loading', 'lazy');
     expect(image.closest('.footer-brand')).not.toBeNull();
   });

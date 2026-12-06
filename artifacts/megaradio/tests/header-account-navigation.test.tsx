@@ -7,7 +7,6 @@ import { Router, useLocation, useSearch } from 'wouter';
 import { memoryLocation } from 'wouter/memory-location';
 import { translateUrl } from '@workspace/seo-shared/url-translations';
 
-vi.mock('@assets/notification1.png', () => ({ default: 'notification1.png' }));
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: { _id: 'listener', fullName: 'Listener' }, isAuthenticated: true, isLoading: false }) }));
 vi.mock('@/hooks/useGlobalPlayer', () => ({ useGlobalPlayer: () => ({ playStation: vi.fn() }) }));
 vi.mock('@/hooks/usePremiumStatus', () => ({ usePremiumStatus: () => ({ isPremium: false }) }));

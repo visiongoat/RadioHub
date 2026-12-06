@@ -6,15 +6,15 @@ interface HeaderBrandProps {
   variant?: 'public' | 'profile' | 'footer';
 }
 
-/** Shared Figma brand mark for the header and footer. */
+/** Shared high-resolution brand mark for the header and footer. */
 export function HeaderBrand({ href, variant = 'public' }: HeaderBrandProps) {
   return (
     <Link href={href} aria-label="MegaRadio" className={`not-active header-brand${variant === 'profile' ? ' header-brand--profile' : variant === 'footer' ? ' footer-brand' : ''}`}>
       <span className="header-brand__mark" aria-hidden="true">
         <img
-          src="/icons/megaradio-brand.svg"
-          width={50}
-          height={50}
+          src="/images/megaradio-brand-hd.webp"
+          width={384}
+          height={384}
           loading={variant === "footer" ? "lazy" : "eager"}
           decoding="async"
           alt=""

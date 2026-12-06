@@ -6,7 +6,6 @@ import React from "react";
 
 // ----- Mock heavy / app-specific dependencies BEFORE importing the SUT -----
 
-vi.mock("@assets/notification1.png", () => ({ default: "notification1.png" }));
 
 type AuthState = {
   user: { id?: string; username?: string; fullName?: string; avatar?: string } | null;

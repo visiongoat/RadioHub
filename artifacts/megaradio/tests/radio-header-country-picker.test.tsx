@@ -6,7 +6,6 @@ import React from "react";
 
 // ----- Mock heavy / app-specific dependencies BEFORE importing the SUT -----
 
-vi.mock("@assets/notification1.png", () => ({ default: "notification1.png" }));
 
 // Mutable auth state so we can flip between unauthenticated and authenticated
 // renders within the same test file (vi.mock is hoisted, so a closure here is
