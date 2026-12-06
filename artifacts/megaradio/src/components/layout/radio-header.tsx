@@ -7,6 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { apiRequest } from '@/lib/queryClient';
 import { AccountNotifications } from './account-notifications';
 import { useAccountNotifications } from '@/hooks/useAccountNotifications';
+import { useUnreadMessageCount } from '@/hooks/useUnreadMessageCount';
 import { tvPairingLoginReturnTo, withAuthReturnTo } from '@/lib/safe-auth-return';
 import { Link, useLocation } from "wouter";
 import { User } from "lucide-react";
@@ -17,7 +18,6 @@ import { PublicProfileAvatar } from "@/components/ui/public-profile-avatar";
 const MobileNavigation = lazy(() => import('./mobile-navigation'));
 const QuickSearchDialog = lazy(() => import('./quick-search-dialog'));
 const AddYourStationModal = lazy(() => import('@/components/modals/AddYourStationModal'));
-const AuthModal = lazy(() => import('@/components/auth/auth-modal'));
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { formatSearchVoteCount } from '@/lib/search-presentation';
 import { getQuickSearchCopy } from '@/lib/quick-search-copy';
@@ -65,7 +65,6 @@ export default function RadioHeader({
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const searchReturnFocusRef = useRef<HTMLElement | null>(null);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-  const [favoritesAuthOpen, setFavoritesAuthOpen] = useState(false);
   const [addStationTrigger, setAddStationTrigger] = useState<HTMLButtonElement | null>(null);
   const mobileMenuTriggerRef = useRef<HTMLButtonElement>(null);
   const [isMobileDevice, setIsMobileDevice] = useState(false);
@@ -110,9 +109,9 @@ export default function RadioHeader({
     setSearchQuery('');
     setDebouncedSearchQuery('');
   }, []);
-  const openSearch = useCallback((event?: React.MouseEvent<HTMLButtonElement>) => {
+  const openSearch = useCallback((event?: React.MouseEvent<HTMLButtonElement>, returnFocusTo?: HTMLElement | null) => {
     if (!showSearch) return;
-    searchReturnFocusRef.current = event?.currentTarget ||
+    searchReturnFocusRef.current = returnFocusTo || event?.currentTarget ||
       (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     setIsMobileMenuOpen(false);
     setCountryAnchor(null);
@@ -194,7 +193,7 @@ export default function RadioHeader({
     setIsNotificationDropdownOpen(false);
     if (typeof window !== 'undefined') {
       window.requestAnimationFrame(() => {
-        lastNotificationTriggerRef.current?.focus();
+        lastNotificationTriggerRef.current?.focus({ preventScroll: true });
       });
     }
   }, []);
@@ -227,8 +226,18 @@ export default function RadioHeader({
       if (row) row.focus();
       else focusFirstInside(root);
     });
-    return () => window.cancelAnimationFrame(id);
-  }, [isNotificationDropdownOpen, focusFirstInside]);
+    const dismissOnEscape = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.key !== 'Escape' || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+      const anotherDialog = document.activeElement?.closest('[role="dialog"]');
+      if (anotherDialog && anotherDialog !== notificationDropdownRef.current) return;
+      closeNotificationDropdownAndRestoreFocus();
+    };
+    window.addEventListener('keydown', dismissOnEscape);
+    return () => {
+      window.cancelAnimationFrame(id);
+      window.removeEventListener('keydown', dismissOnEscape);
+    };
+  }, [isNotificationDropdownOpen, focusFirstInside, closeNotificationDropdownAndRestoreFocus]);
 
   useEffect(() => {
     if (!isMobileProfileMenuOpen) return;
@@ -252,6 +261,16 @@ export default function RadioHeader({
   const notificationUserId = isAuthenticated ? (user?._id || (user as { id?: string } | null)?.id || '') : '';
   const { data: notificationsData } = useAccountNotifications(notificationUserId, 'desktop', 1, true);
   const unreadCount = notificationsData?.unreadCount ?? 0;
+  const unreadMessages = useUnreadMessageCount(notificationUserId, true);
+  useEffect(() => {
+    // Marking the last notification as read disables the focused action.
+    // Keep keyboard focus in the panel so Escape can still close it.
+    const root = notificationDropdownRef.current;
+    if (root && unreadCount === 0
+      && (!root.contains(document.activeElement) || document.activeElement?.matches(':disabled'))) {
+      root.focus({ preventScroll: true });
+    }
+  }, [unreadCount]);
   const currentPath = (englishPath || cleanPath).replace(/\/$/, '');
   const genresActive = currentPath === '/genres' || currentPath.startsWith('/genres/');
 
@@ -861,14 +880,14 @@ export default function RadioHeader({
         <div className="flex w-full items-center justify-center bg-black">
           {/* Profile chrome spans the viewport; public pages retain the centered container. */}
           {/* CRITICAL: Desktop nav shows at xl(1280px) to prevent overflow on tablet */}
-          <div className={`container ${profileLayout ? 'lg:max-w-none lg:px-[30px]' : ''} relative grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center max-sm:!px-5 xl:flex xl:gap-4 min-[1400px]:gap-5 h-[70px] md:h-[80px] lg:h-[90px] xl:h-[105px]`}>
+          <div className={`container ${profileLayout ? 'lg:max-w-none lg:px-[30px]' : 'min-[1512px]:!px-[103px]'} relative flex items-center justify-between max-sm:!px-5 xl:justify-start xl:gap-4 min-[1400px]:gap-5 h-[70px] md:h-[80px] lg:h-[90px] xl:h-[105px]`}>
             
-            <div className="contents xl:flex xl:items-center">
+            <div className="flex shrink-0 items-center gap-[9px] xl:gap-0">
               {/* Mobile Menu Toggle - hidden on desktop (xl+) */}
               <button
                 ref={mobileMenuTriggerRef}
                 onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-                className="-ml-3 flex size-12 items-center justify-center text-white xl:hidden"
+                className="-ms-3 flex size-12 items-center justify-center rounded-md text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#FF4199] xl:hidden"
                 aria-label={t('nav_menu', 'Menu')}
                 aria-expanded={isMobileMenuOpen}
                 aria-controls="mobile-navigation"
@@ -887,44 +906,30 @@ export default function RadioHeader({
               <HeaderBrand href={getLocalizedUrl("/")} variant={profileLayout ? 'profile' : 'public'} />
             </div>
 
-            <div className="ml-auto hidden min-w-0 items-center gap-3 xl:flex min-[1400px]:gap-4 2xl:gap-5 [&>.nav-item]:min-w-0 [&>.nav-item]:truncate [&>.nav-item]:px-0 [&>.nav-item]:text-sm min-[1400px]:[&>.nav-item]:text-[15px]">
+            <div className="ms-auto hidden min-w-0 items-center gap-4 xl:flex min-[1400px]:gap-[30px] [&>.nav-item]:min-w-0 [&>.nav-item]:truncate [&>.nav-item]:px-0 [&>.nav-item]:text-sm min-[1400px]:[&>.nav-item]:text-[15px]">
               <Link href={getLocalizedUrl("/genres")} title={t('nav_genres', 'Genres')} className="nav-item" aria-current={genresActive ? 'page' : undefined}>{t('nav_genres', 'Genres')}</Link>
+              <Link href={getLocalizedUrl('/request-station')} className="nav-item" aria-current={currentPath === '/request-station' ? 'page' : undefined}>
+                {t('modal_request_station_title', currentLanguage === 'tr' ? 'Radyo iste' : 'Request a Station')}
+              </Link>
               <button type="button" className="nav-item" aria-haspopup="dialog" aria-expanded={Boolean(addStationTrigger)} onClick={event => setAddStationTrigger(event.currentTarget)}>
                 {t('nav_add_your_station', currentLanguage === 'tr' ? 'Radyonu Ekle' : 'Add Your Radio')}
               </button>
-              {isAuthenticated ? (
+              {isAuthenticated && (
                 <Link href={getLocalizedUrl('/profile/favorites')} className="nav-item" aria-current={currentPath === '/profile/favorites' ? 'page' : undefined}>
                   {profileNavLabel('nav_your_favorites', 'favorites')}
                 </Link>
-              ) : (
-                <button type="button" className="nav-item" disabled={authLoading} onClick={() => setFavoritesAuthOpen(true)}>
-                  {profileNavLabel('nav_your_favorites', 'favorites')}
-                </button>
               )}
             </div>
 
-            <div className="flex shrink-0 items-center justify-self-end gap-[17px] sm:gap-3 min-[1400px]:gap-[15px]">
-              {/* Mobile/Tablet: Authenticated users - Search + Bell + Country + Avatar (sıra: 1-2-3-4) */}
+            <div className="flex shrink-0 items-center gap-3 min-[1400px]:gap-[15px]">
+              {/* Mobile and tablet account controls */}
               {!authLoading && isAuthenticated && (
-                <div className="flex h-[45px] items-center gap-3 max-sm:gap-[17px] xl:hidden">
-                  {/* 1. Search Icon - Mobile only */}
-                  <button
-                    onClick={openSearch}
-                    className="flex items-center justify-center flex-shrink-0 max-sm:absolute max-sm:left-[60px] max-sm:top-[23px]"
-                    style={{ width: '24px', height: '24px' }}
-                    aria-label={t('general_search', 'Search')}
-                    data-testid="button-search-mobile"
-                  >
-                    <svg className="w-6 h-6 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                    </svg>
-                  </button>
-                  
+                <div className="flex h-[45px] items-center gap-[17px] xl:hidden">
                   {/* 2. Notification Icon - Layout: 24x24, Icon: 24x24, Dot: 8x8 */}
                   <button
                     ref={notificationButtonRef}
                     onClick={toggleNotificationDropdown}
-                    className="relative flex items-center justify-center flex-shrink-0 max-sm:absolute max-sm:left-[96px] max-sm:top-[23px]"
+                    className="relative flex items-center justify-center flex-shrink-0 before:absolute before:-inset-2"
                     style={{ width: '24px', height: '24px' }}
                     aria-label={t('notifications_title', currentLanguage === 'tr' ? 'Bildirimler' : 'Notifications')}
                     data-notification-trigger
@@ -988,22 +993,9 @@ export default function RadioHeader({
                 </div>
               )}
               
-              {/* Mobile/Tablet: NOT authenticated - Search + Country + Login */}
+              {/* Mobile and tablet guest country control */}
               {!authLoading && !isAuthenticated && (
                 <>
-                  {/* Search Icon - Mobile only */}
-                  <button
-                    onClick={openSearch}
-                    className="xl:hidden flex items-center justify-center flex-shrink-0 max-sm:absolute max-sm:left-[60px] max-sm:top-[23px]"
-                    style={{ width: '24px', height: '24px' }}
-                    aria-label={t('general_search', 'Search')}
-                    data-testid="button-search-mobile-guest"
-                  >
-                    <svg className="w-6 h-6 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-                    </svg>
-                  </button>
-                  
                   {/* Country Selector - Layout: 34x34, border-radius: 4px, bg: #2F2F2F, border: 1px #2F2F2F */}
                   <button 
                     ref={countryButtonMobileRef}
@@ -1036,16 +1028,7 @@ export default function RadioHeader({
                     )}
                   </button>
                   
-                  {/* Login Icon */}
-                  <Link
-                    href={withAuthReturnTo(getLocalizedUrl('/login'), loginReturnTo)}
-                    className="flex size-[45px] shrink-0 items-center justify-center overflow-hidden rounded-full transition-colors hover:ring-1 hover:ring-white/40 focus-visible:ring-2 focus-visible:ring-[#FF4199] xl:hidden"
-                    aria-label={t('nav_login', 'Log in')}
-                    data-testid="button-mobile-login"
-                  >
-                    <img src="/icons/tv-connect/empty-avatar.svg" width="45" height="45" alt="" />
-                  </Link>
-                </>
+                  </>
               )}
               
               {/* Desktop only (xl+) */}
@@ -1056,6 +1039,24 @@ export default function RadioHeader({
                 </div>
               ) : isAuthenticated ? (
                 <>
+                  {/* Account notifications precede the country selector. */}
+                  <button
+                    ref={notificationButtonDesktopRef}
+                    onClick={toggleNotificationDropdown}
+                    className="hidden xl:flex relative items-center justify-center"
+                    style={{ width: '24px', height: '24px' }}
+                    aria-label={t('notifications_title', currentLanguage === 'tr' ? 'Bildirimler' : 'Notifications')}
+                    data-notification-trigger
+                    aria-haspopup="dialog"
+                    aria-expanded={isNotificationDropdownOpen}
+                    data-testid="button-notifications-desktop"
+                  >
+                    <img src="/icons/header/notification.svg" width={24} height={24} alt="" />
+                    {unreadCount > 0 && (
+                      <span aria-hidden="true" data-testid="notification-unread-indicator" className="absolute bg-[#FF4199]" style={{ width: '8px', height: '8px', borderRadius: '30px', top: '1px', right: '0px' }} />
+                    )}
+                  </button>
+
                   {/* 3. Country Selector - desktop only (xl+) - Figma: 147x38px, border-radius 5px */}
                   <div className="hidden xl:block relative dropdown-container" ref={countryDropdownRef}>
                     <button 
@@ -1112,23 +1113,18 @@ export default function RadioHeader({
                   {/* 4. Vertical Divider */}
                   <div className="hidden xl:block w-[2px] h-[33px] bg-[#222222] rounded-sm" />
 
-                  {/* Account notifications — grouped with the profile, after search */}
-                  <button
-                    ref={notificationButtonDesktopRef}
-                    onClick={toggleNotificationDropdown}
-                    className="hidden xl:flex relative items-center justify-center"
-                    style={{ width: '24px', height: '24px' }}
-                    aria-label={t('notifications_title', currentLanguage === 'tr' ? 'Bildirimler' : 'Notifications')}
-                    data-notification-trigger
-                    aria-haspopup="dialog"
-                    aria-expanded={isNotificationDropdownOpen}
-                    data-testid="button-notifications-desktop"
-                  >
-                    <img src="/icons/header/notification.svg" width={24} height={24} alt="" />
-                    {unreadCount > 0 && (
-                      <span aria-hidden="true" data-testid="notification-unread-indicator" className="absolute bg-[#FF4199]" style={{ width: '8px', height: '8px', borderRadius: '30px', top: '1px', right: '0px' }} />
-                    )}
-                  </button>
+                  <Link href={getLocalizedUrl('/profile/messages')} data-testid="link-desktop-messages"
+                    className="relative hidden size-[38px] shrink-0 items-center justify-center rounded-[5px] bg-[#1D1D1D] transition-colors hover:bg-[#2A2A2A] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#FF4199] xl:flex"
+                    aria-label={profileNavLabel('messages', 'messages')}
+                    aria-current={currentPath.startsWith('/profile/messages') ? 'page' : undefined}
+                    aria-describedby={unreadMessages > 0 ? 'header-unread-messages' : undefined}
+                    title={profileNavLabel('messages', 'messages')}>
+                    <img src="/icons/header/messages.svg" width={24} height={24} alt="" />
+                    {unreadMessages > 0 && <>
+                      <span className="absolute bottom-2 right-1.5 size-2 rounded-full bg-[#F45F5F]" aria-hidden="true" data-testid="messages-unread-indicator" />
+                      <span id="header-unread-messages" className="sr-only">{t('unread_messages', currentLanguage === 'tr' ? 'Okunmamış mesajlar' : 'Unread messages')} ({unreadMessages})</span>
+                    </>}
+                  </Link>
 
                   {/* 5. User Section - Username + Avatar - Desktop only (xl+) */}
                   <Link 
@@ -1228,13 +1224,16 @@ export default function RadioHeader({
           </div>
         </div>
       </nav>
-      {favoritesAuthOpen && <Suspense fallback={null}><AuthModal isOpen onClose={() => setFavoritesAuthOpen(false)} /></Suspense>}
       {addStationTrigger && <Suspense fallback={null}><AddYourStationModal isOpen returnFocusTo={addStationTrigger} onClose={() => setAddStationTrigger(null)} /></Suspense>}
 
       {isMobileMenuOpen && (
         <Suspense fallback={null}>
           <MobileNavigation open={isMobileMenuOpen} onOpenChange={setIsMobileMenuOpen}
             triggerRef={mobileMenuTriggerRef} isAuthenticated={isAuthenticated} authLoading={authLoading}
+            onSearch={showSearch ? () => {
+              setIsMobileMenuOpen(false);
+              requestAnimationFrame(() => openSearch(undefined, mobileMenuTriggerRef.current));
+            } : undefined}
             onAddStation={() => { setIsMobileMenuOpen(false); setAddStationTrigger(mobileMenuTriggerRef.current); }} />
         </Suspense>
       )}

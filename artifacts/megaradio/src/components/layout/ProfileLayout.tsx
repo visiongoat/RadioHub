@@ -4,8 +4,8 @@ import { toast } from '@/hooks/use-toast';
 import { useLocation } from "wouter";
 import { useEffect, startTransition } from "react";
 import { useSeoRouting } from "@/hooks/useSeoRouting";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { apiRequest } from '@/lib/queryClient';
+import { useQueryClient } from "@tanstack/react-query";
+import { useUnreadMessageCount } from '@/hooks/useUnreadMessageCount';
 import { useTranslation } from '@/hooks/useTranslation';
 import { getProfileNavCopy } from '@/lib/profile-nav-copy';
 import { PROFILE_CONTENT_INSET, hasProfileContentBreadcrumbs } from '@/lib/profile-layout';
@@ -81,14 +81,8 @@ export default function ProfileLayout({ children }: ProfileLayoutProps) {
     });
   }, [queryClient]);
 
-  const { data: unreadData } = useQuery<{ count: number }>({
-    queryKey: ["/api/messages/unread-count", user?._id || (user as any)?.id || ''],
-    queryFn: async ({ signal }) => (await apiRequest('GET', '/api/messages/unread-count', { signal })).json(),
-    enabled: !!user,
-    refetchInterval: 15000,
-  });
-  const unreadCount = unreadData?.count ?? 0;
-  
+  const unreadCount = useUnreadMessageCount(user?._id || (user as { id?: string } | null)?.id || '');
+
   // Get clean path for comparison
   const isActive = (path: string) => {
     const currentPath = location.split(/[?#]/)[0].replace(/\/$/, '');

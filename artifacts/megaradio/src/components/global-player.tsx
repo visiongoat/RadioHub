@@ -1,5 +1,5 @@
 import {PlaybackSubtitle} from './playback-subtitle';
-import { useState, useMemo } from "react";
+import { useState, useMemo, useRef } from "react";
 import { useGlobalPlayer } from "@/hooks/useGlobalPlayer";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
@@ -17,6 +17,7 @@ import { useSignupPrompt, SIGNUP_MODAL_DELAY_MS } from '@/hooks/useSignupPrompt'
 import { PlaybackVolumeControl } from '@/components/ui/playback-volume-control';
 import { StationPlaybackReportButton } from '@/components/stations/station-playback-report';
 import { countryFlagUrl } from '@/utils/country-flag';
+import { usePlayerViewportClearance } from '@/hooks/use-player-viewport-clearance';
 import './global-player.css';
 
 export default function GlobalPlayer({ docked = false }: { docked?: boolean } = {}) {
@@ -35,6 +36,8 @@ export default function GlobalPlayer({ docked = false }: { docked?: boolean } = 
 
   // Hide mini-player on station detail page (it has its own player)
   const isStationDetailPage = englishPath.startsWith('/station/') || englishPath.startsWith('/stations/');
+  const playerRef = useRef<HTMLDivElement>(null);
+  usePlayerViewportClearance(playerRef, !docked && !!currentStation && !isStationDetailPage);
   const isBrowsingCatalog = englishPath === '/' || /^\/(?:radios|genres)(?:\/|$)/.test(englishPath);
   const { isOpen: showSignupPrompt, dismiss: dismissSignupPrompt } = useSignupPrompt({
     eligible: isBrowsingCatalog && !isAuthenticated && !authLoading && !authError
@@ -64,8 +67,9 @@ export default function GlobalPlayer({ docked = false }: { docked?: boolean } = 
   return (
     <div className={docked ? 'shrink-0' : undefined}>
       <div
+        ref={playerRef}
         className={cn('mini-player z-20',
-          docked ? 'relative lg:ml-[250px]' : 'fixed bottom-0 right-0 left-0',
+          docked ? 'relative lg:ml-[250px]' : 'mini-player--fixed fixed right-0 left-0',
           !docked && isProfilePage && 'lg:left-[250px]',
           collapsed && !hasError && 'mini-player--collapsed')}
         data-testid="global-player-wrapper"

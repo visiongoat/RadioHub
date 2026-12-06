@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState, type CSSProperties, type RefObject } from 'react';
+import { useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { Link, useLocation } from 'wouter';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -13,14 +13,16 @@ interface MobileNavigationProps {
   isAuthenticated: boolean;
   authLoading: boolean;
   onAddStation: () => void;
+  onSearch?: () => void;
 }
 
 /** Loaded on demand. Dialog owns focus, background scroll and Escape dismissal. */
-export default function MobileNavigation({ open, onOpenChange, triggerRef, isAuthenticated, authLoading, onAddStation }: MobileNavigationProps) {
+export default function MobileNavigation({ open, onOpenChange, triggerRef, isAuthenticated, authLoading, onAddStation, onSearch }: MobileNavigationProps) {
   const { t, language } = useTranslation();
   const { getLocalizedUrl } = useSeoRouting();
   const [location] = useLocation();
   const [layout, setLayout] = useState<{ top: number; inlineStart: number; closeButton: CSSProperties }>();
+  const handingOffFocus = useRef(false);
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -78,7 +80,10 @@ export default function MobileNavigation({ open, onOpenChange, triggerRef, isAut
       <Dialog.Portal>
         <Dialog.Overlay className="mobile-navigation-backdrop" style={menuStyle} data-testid="mobile-navigation-backdrop" />
         <Dialog.Content id="mobile-navigation" aria-describedby={undefined}
-          onCloseAutoFocus={event => { event.preventDefault(); triggerRef.current?.focus({ preventScroll: true }); }}
+          onCloseAutoFocus={event => {
+            event.preventDefault();
+            if (!handingOffFocus.current) triggerRef.current?.focus({ preventScroll: true });
+          }}
           className="mobile-navigation-dialog"
           style={menuStyle}>
           <Dialog.Title className="sr-only">{label}</Dialog.Title>
@@ -86,6 +91,15 @@ export default function MobileNavigation({ open, onOpenChange, triggerRef, isAut
           <Dialog.Close className="fixed rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-white" style={layout?.closeButton} aria-label={t('nav_close', 'Close')} />
           <div data-testid="mobile-navigation-panel" className="mobile-navigation-panel overflow-y-auto overscroll-contain motion-safe:animate-in motion-safe:fade-in motion-safe:duration-150">
             <nav aria-label={label} className="space-y-1">
+              {onSearch && (
+                <button type="button" className="mobile-navigation-item" data-testid="button-search-mobile-menu" onClick={() => {
+                  handingOffFocus.current = true;
+                  onSearch();
+                }}>
+                  <span className="mobile-navigation-icon" aria-hidden="true"><NavigationGlyph asset="search-normal" /></span>
+                  <span className={labelClass}>{t('general_search', 'Search')}</span>
+                </button>
+              )}
               {links.map(renderLink)}
               <button type="button" aria-haspopup="dialog" onClick={onAddStation} className="mobile-navigation-item">
                 <span className="mobile-navigation-icon" aria-hidden="true">

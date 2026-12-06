@@ -139,3 +139,20 @@
   .mini-player-failure__icon img { width: 23px; height: 32px; }
   .mini-player-failure__body { font-size: 13px; }
 }
+
+.mini-player--fixed { bottom: var(--mini-player-bottom-offset, 0px); }
+.mini-player--fixed::after {
+  content: '';
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: 100%;
+  block-size: var(--mini-player-bottom-offset, 0px);
+  background: #101010;
+  pointer-events: none;
+}
+html { scroll-padding-block-end: var(--mini-player-scroll-clearance, 0px); }
+body::after {
+  content: '';
+  display: block;
+  block-size: var(--mini-player-page-end-space, 0px);
+}
