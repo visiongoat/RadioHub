@@ -82,7 +82,12 @@ function mount() {
   return { ...render(tree()), tree, location };
 }
 const heroInput = () => screen.getByTestId('input-hero-search');
-const trigger = () => screen.getByTestId(state.authenticated ? 'button-search-mobile' : 'button-search-mobile-guest');
+const trigger = () => screen.getByTestId('button-mobile-menu');
+const openMobileSearch = async (user: ReturnType<typeof userEvent.setup>) => {
+  await user.click(trigger());
+  await user.click(await screen.findByTestId('button-search-mobile-menu'));
+  await waitFor(() => expect(heroInput()).toHaveAttribute('aria-expanded', 'true'));
+};
 const results = () => screen.getByRole('listbox', { name: 'Search' });
 
 it('keeps a direct hero click collapsed until typing two characters', async () => {
@@ -154,7 +159,7 @@ it('opens mobile search without scrolling the hero and releases viewport trackin
   const user = userEvent.setup();
   const view = mount();
   const scrollInput = vi.spyOn(heroInput(), 'scrollIntoView');
-  await user.click(trigger());
+  await openMobileSearch(user);
   expect(scrollInput).not.toHaveBeenCalled();
   const anchor = heroInput().closest('.home-search-anchor') as HTMLElement;
   expect(anchor.style.getPropertyValue('--home-search-viewport-top')).toBe('40px');
@@ -165,7 +170,7 @@ it('opens mobile search without scrolling the hero and releases viewport trackin
   expect(removeListener).toHaveBeenCalledWith('scroll', expect.any(Function));
   expect(trigger()).toHaveFocus();
   removeListener.mockClear();
-  await user.click(trigger());
+  await openMobileSearch(user);
   view.unmount();
   expect(removeListener).toHaveBeenCalledWith('resize', expect.any(Function));
   expect(removeListener).toHaveBeenCalledWith('scroll', expect.any(Function));
@@ -175,7 +180,7 @@ it.each(['mobile', 'desktop', 'Ctrl+K', 'Cmd+K', '/'])('opens the existing hero 
   const user = userEvent.setup();
   mount();
   const input = heroInput();
-  if (method === 'mobile') await user.click(trigger());
+  if (method === 'mobile') await openMobileSearch(user);
   else if (method === 'desktop') await user.click(screen.getAllByRole('button', { name: /^Search:/ }).find(button => button !== trigger())!);
   else fireEvent.keyDown(document.body, { key: method === '/' ? '/' : 'k', ctrlKey: method === 'Ctrl+K', metaKey: method === 'Cmd+K' });
   await waitFor(() => expect(input).toHaveAttribute('aria-expanded', 'true'));
@@ -195,7 +200,7 @@ it('supports the authenticated header, search typing, clearing back to suggestio
   const user = userEvent.setup();
   mount();
   const opener = trigger();
-  await user.click(opener);
+  await openMobileSearch(user);
   await user.type(heroInput(), 'jazz');
   await waitFor(() => expect(within(results()).getByRole('option', { name: /Jazz One/ })).toBeInTheDocument());
   expect(state.search.mock.calls[0][0].get('search')).toBe('jazz');
@@ -212,7 +217,7 @@ it('closes an empty suggestions panel with Escape, close button and backdrop', a
   const user = userEvent.setup();
   mount();
   for (const close of ['escape', 'button', 'backdrop']) {
-    await user.click(trigger());
+    await openMobileSearch(user);
     expect(results()).toBeInTheDocument();
     expect(within(results()).queryByRole('option')).not.toBeInTheDocument();
     if (close === 'escape') await user.keyboard('{Escape}');
@@ -226,7 +231,7 @@ it('closes an empty suggestions panel with Escape, close button and backdrop', a
 it('plays a suggested station only after keyboard selection', async () => {
   const user = userEvent.setup();
   mount();
-  await user.click(trigger());
+  await openMobileSearch(user);
   await user.keyboard('{Enter}');
   expect(state.play).not.toHaveBeenCalled();
   await user.keyboard('{ArrowDown}');
@@ -240,7 +245,7 @@ it('plays a suggested station only after keyboard selection', async () => {
 it('opens the first ranked result when Enter is pressed after typing a station name', async () => {
   const user = userEvent.setup();
   mount();
-  await user.click(trigger());
+  await openMobileSearch(user);
   await user.type(heroInput(), 'jazz');
   await within(results()).findByRole('option', { name: /Jazz One/ });
 
@@ -255,7 +260,7 @@ it('cancels pending text search when cleared and ignores its late response', asy
   state.search.mockImplementationOnce(() => new Promise(done => { resolve = done; }));
   const user = userEvent.setup();
   mount();
-  await user.click(trigger());
+  await openMobileSearch(user);
   await user.type(heroInput(), 'jazz');
   await waitFor(() => expect(state.search).toHaveBeenCalledTimes(1));
   const signal = state.search.mock.calls[0][1].signal;
@@ -271,6 +276,7 @@ it('releases the home handler on unmount so header search still has its fallback
   const view = mount();
   view.rerender(view.tree(false));
   await user.click(trigger());
+  await user.click(await screen.findByTestId('button-search-mobile-menu'));
   const dialog = await screen.findByRole('dialog', { name: 'Search' }, { timeout: 3000 });
   expect(within(dialog).getByRole('combobox')).toHaveFocus();
 });

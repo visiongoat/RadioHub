@@ -365,7 +365,8 @@ describe.each(VARIANTS)(
       vi.stubGlobal('fetch', vi.fn(async () => Response.json({ stations: [], genres: [] })));
       const user = userEvent.setup();
       renderHeader('Austria');
-      await user.click(screen.getByTestId(variantAuth.isAuthenticated ? 'button-search-mobile' : 'button-search-mobile-guest'));
+      await user.click(screen.getByTestId('button-mobile-menu'));
+      await user.click(await screen.findByTestId('button-search-mobile-menu'));
       await user.type(await screen.findByRole('combobox', {}, { timeout: 3000 }), 'Österreich');
       const country = await screen.findByTestId('header-search-country-austria');
       expect(country).toHaveTextContent('Österreich');

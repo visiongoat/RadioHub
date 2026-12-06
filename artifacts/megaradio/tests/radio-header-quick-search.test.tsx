@@ -131,15 +131,21 @@ it.each([
   expectPlaybackUntouched();
 });
 
-it.each([false, true])('uses the same modal for mobile and desktop search buttons (authenticated: %s)', async authenticated => {
+const openMobileSearch = async (user: ReturnType<typeof userEvent.setup>) => {
+  await user.click(screen.getByTestId('button-mobile-menu'));
+  await user.click(await screen.findByTestId('button-search-mobile-menu'));
+};
+
+it.each([false, true])('uses the same modal for the mobile menu and desktop search button (authenticated: %s)', async authenticated => {
   fixture.authenticated = authenticated;
   const user = userEvent.setup();
   mount();
-  const mobile = screen.getByTestId(authenticated ? 'button-search-mobile' : 'button-search-mobile-guest');
+  const mobile = screen.getByTestId('button-mobile-menu');
   const desktop = screen.getAllByRole('button', { name: /^Search:/ }).find(button => button !== mobile)!;
   expect(desktop).toBeDefined();
   for (const trigger of [mobile, desktop]) {
-    await user.click(trigger);
+    if (trigger === mobile) await openMobileSearch(user);
+    else await user.click(trigger);
     const dialog = await findSearchDialog();
     expect(within(dialog).getByRole('combobox')).toHaveFocus();
     await user.keyboard('{Escape}');
@@ -166,8 +172,8 @@ it('dismisses a nonempty search with one Escape and releases scroll lock', async
 it('keeps keyboard focus in the modal and closes when its backdrop is clicked', async () => {
   const user = userEvent.setup();
   mount();
-  const opener = screen.getByTestId('button-search-mobile-guest');
-  await user.click(opener);
+  const opener = screen.getByTestId('button-mobile-menu');
+  await openMobileSearch(user);
   const dialog = await findSearchDialog();
   for (let count = 0; count < 4; count++) {
     await user.tab();

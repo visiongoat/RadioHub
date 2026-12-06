@@ -34,6 +34,8 @@
   pointer-events: none;
 }
 
+.header-brand:not(.footer-brand) .header-brand__mark { border-radius: 8.62px; }
+
 .header-brand__wordmark {
   display: none;
   align-items: baseline;
