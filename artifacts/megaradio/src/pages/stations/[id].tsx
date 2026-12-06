@@ -22,6 +22,7 @@ import { PlaybackVolumeControl } from '@/components/ui/playback-volume-control';
 import StationControlButtonGroup from "@/components/ui/station-control-button-group";
 import { StationTrackLinks } from "@/components/stations/station-track-links";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useGenresWithCounts } from '@/hooks/useGenresWithCounts';
 import { StationStreamAvailability } from '@/components/StationStreamAvailability';
 import { StationArticle } from '@/components/stations/station-article';
 import { StationAppDownloads } from '@/components/stations/station-app-downloads';
@@ -80,6 +81,8 @@ function filterSimilarNames(stations: any[], excludeBaseNames: Set<string> = new
   
   return { filtered: result, usedBaseNames };
 }
+
+const genreTagKey = (name: string) => name.normalize('NFKC').trim().toLowerCase().replace(/[\s_]+/g, '-');
 
 // Format vote count to K/M format (9.3K, 1.2M, etc.)
 const formatVoteCount = (count: number): string => {
@@ -415,20 +418,30 @@ export default function StationDetails() {
     ? Array.from(new Set(rawTags.split(/[,;]/).map(tag => tag.trim().toLowerCase()).filter(Boolean))).slice(0, 3)
     : [];
 
+  const { genres } = useGenresWithCounts(stationTags.length > 0);
+  const genreByTag = useMemo(() => new Map(genres.flatMap(genre => [
+    [genreTagKey(genre.name), genre],
+    [genreTagKey(genre.slug), genre],
+  ])), [genres]);
 
-  const handleShare = () => {
+  const handleShare = async () => {
+    const url = window.location.href;
     if (navigator.share && station) {
-      navigator.share({
-        title: station.name,
-        text: `Listen to ${station.name}`,
-        url: window.location.href,
-      });
-    } else {
-      navigator.clipboard.writeText(window.location.href);
+      try {
+        await navigator.share({ title: station.name, url });
+        return;
+      } catch (error) {
+        if (error instanceof DOMException && error.name === 'AbortError') return;
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(url);
       toast({
         title: t('success_link_copied', 'Link Copied'),
         description: t('success_station_link_copied', 'Station link copied to clipboard'),
       });
+    } catch {
+      toast({ variant: 'destructive', title: t('profile_copy_failed', 'Could not copy the link.') });
     }
   };
 
@@ -577,17 +590,17 @@ export default function StationDetails() {
                 ...(chatOpen && { maskImage: 'linear-gradient(to bottom, #000 68%, transparent)' }),
               }}
             />
-            <div className="container m-auto relative z-10">
+            <div className="container station-playing-container m-auto relative z-10">
               <div className={chatOpen
                 ? 'grid items-start gap-5 rounded bg-[#151515] p-2 md:bg-transparent md:px-0 md:py-[27px] lg:grid-cols-[minmax(0,1fr)_minmax(0,43%)]'
-                : 'items-start justify-between gap-4 py-2 md:pb-[14px] md:pt-[63px] md:min-h-[351px] md:flex bg-[#151515] md:bg-transparent rounded'}>
+                : 'items-start justify-between gap-4 md:pb-[14px] md:pt-[63px] md:min-h-[351px] md:flex bg-[#151515] md:bg-transparent rounded'}>
                 <div className={`min-w-0 flex-1 ${chatOpen ? 'lg:pt-9' : ''}`}>
                 {/* Mobile: Full width, Desktop: flex to use available width */}
-                <div className={`station-playing-main p-4 md:p-0 ${chatOpen ? 'station-playing-main--with-chat' : ''}`}>
+                <div className={`station-playing-main ${chatOpen ? 'station-playing-main--with-chat' : ''}`}>
                   {/* Station Image - Figma: Mobile 79x79, Desktop 224x224, border-radius 11.14px, border 2.24px */}
                   <div 
                     data-testid="station-playing-cover"
-                    className={`station-playing-cover relative size-[79px] shrink-0 overflow-hidden rounded-[7.9px] border-[1.6px] border-[#424242] ${chatOpen
+                    className={`station-playing-cover relative size-[79px] shrink-0 overflow-hidden rounded-[7.9px] md:border-[1.6px] md:border-[#424242] ${chatOpen
                       ? 'md:size-[146px]'
                       : 'md:size-[224px] md:rounded-[11.144px] md:border-[2.24px] md:shadow-[0_6.686px_53.491px_#04282c]'}`}
                   >
@@ -608,18 +621,13 @@ export default function StationDetails() {
                       <div className="station-playing-equalizer" aria-hidden="true">
                         <AnimatedEqualizer isPlaying={isCurrentStationPlaying} color="#FF4199" />
                       </div>
-                      <div className="station-playing-actions" data-testid="station-playing-actions">
-                        <VoteButton stationId={station._id} label={controlLabels.vote} appearance="plain"
-                          className="size-9" size={isMobile ? 'mobile' : 'default'} />
-                        {chatAvailable && <button type="button" ref={chatTrigger}
-                          className="station-chat-trigger"
-                          data-invite={!chatOpen || undefined}
-                          aria-label={chatLabel} aria-expanded={chatOpen}
-                          aria-controls={chatOpen ? 'station-live-chat' : undefined}
-                          onClick={() => setChatStationId(chatOpen ? null : station._id)}>
-                          <span className="station-chat-trigger__glyph" aria-hidden="true" />
-                        </button>}
-                      </div>
+                      <button type="button" onClick={handleShare} className="station-playing-share-mobile md:hidden"
+                        title={controlLabels.share} aria-label={controlLabels.share} data-testid="station-share-mobile">
+                        <span className="station-playing-share-icon" aria-hidden="true">
+                          <img src="/icons/playing-section/share-circle-mobile.svg" alt="" width={26} height={26} />
+                          <img src="/icons/playing-section/share-arrow-mobile.svg" alt="" width={14} height={14} />
+                        </span>
+                      </button>
 
                       {/* Station Name + Vote Count Row - bottom aligned */}
                       <div className="mt-2 flex items-end gap-2 md:mt-[9px] md:gap-3">
@@ -669,35 +677,27 @@ export default function StationDetails() {
                     <div className="station-playing-transport">
                       <StationControlButtonGroup currentPageStation={station} labels={controlLabels} appearance="playing-section" hideVote
                         onStationChange={next => setLocation(getLocalizedUrl(`/station/${next.slug || next._id}`))}
-                        size={isMobile ? 'mobile' : chatOpen ? 'compact' : 'default'} />
+                        size={isMobile || chatOpen ? 'compact' : 'default'} />
                       <PlaybackVolumeControl className="station-playing-volume hidden md:flex" />
                     </div>
                     <StationStreamAvailability station={station} language={language} />
                   </div>
-                </div>
-
-                {/* Mobile Separator - Figma: #313131, 1px border */}
-                <div className="pt-4 md:hidden">
-                  <div className="w-full border-t" style={{ borderColor: '#313131' }}></div>
-                </div>
-
-                {/* Mobile Meta Actions - Left: YouTube, Spotify, Deezer | Right: Chromecast, Share */}
-                <div className="flex justify-between items-center px-4 pt-4 pb-2 md:hidden">
-                  <div className="flex items-center gap-4">
-                    <StationTrackLinks track={pageTrack} />
-                  </div>
-
-                  {/* Right side - Share */}
-                  <div className="flex items-center gap-4">
-                    {/* Mobile Share Button - 26x26 */}
-                    <button 
-                      onClick={handleShare}
-                      className="hover:opacity-80 transition-opacity flex-shrink-0"
-                      aria-label={controlLabels.share}
-                      title={controlLabels.share}
-                    >
-                      <img src={shareIcon} alt="" style={{ width: 26, height: 26 }} />
-                    </button>
+                  <div className="station-playing-action-bar">
+                    <div className="station-playing-mobile-links md:hidden">
+                      <StationTrackLinks track={pageTrack} />
+                    </div>
+                    <div className="station-playing-actions" data-testid="station-playing-actions">
+                      <VoteButton stationId={station._id} label={controlLabels.vote} appearance="plain"
+                        className="size-9 station-playing-vote" size={isMobile ? 'mobile' : 'default'} />
+                      {chatAvailable && <button type="button" ref={chatTrigger}
+                        className="station-chat-trigger"
+                        data-invite={!chatOpen || undefined}
+                        aria-label={chatLabel} aria-expanded={chatOpen}
+                        aria-controls={chatOpen ? 'station-live-chat' : undefined}
+                        onClick={() => setChatStationId(chatOpen ? null : station._id)}>
+                        <span className="station-chat-trigger__glyph" aria-hidden="true" />
+                      </button>}
+                    </div>
                   </div>
                 </div>
 
@@ -761,7 +761,15 @@ export default function StationDetails() {
                   {Number(station.bitrate) > 0 && <li className="station-about__tag">{station.bitrate} kbps</li>}
                   {station.codec?.trim() && <li className="station-about__tag">{station.codec.trim().toUpperCase()}</li>}
                   {stationFlag && <li className="station-about__tag">{station.countryCode?.trim().toUpperCase()}</li>}
-                  {stationTags.map(tag => <li key={tag} className="station-about__tag">{genreDisplayName({ name: tag, slug: tag }, language)}</li>)}
+                  {stationTags.map(tag => {
+                    const genre = genreByTag.get(genreTagKey(tag));
+                    const href = genre
+                      ? getLocalizedUrl(`/genres/${encodeURIComponent(genre.slug)}`)
+                      : `${getLocalizedUrl('/search')}?${new URLSearchParams({ q: tag })}`;
+                    return <li key={tag}><Link className="station-about__tag" href={href}>
+                      {genreDisplayName(genre ?? { name: tag, slug: tag }, language)}
+                    </Link></li>;
+                  })}
                 </ul>
               </div>
               <StationAppDownloads />

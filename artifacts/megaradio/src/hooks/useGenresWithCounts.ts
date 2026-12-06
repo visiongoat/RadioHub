@@ -11,9 +11,10 @@ interface GenresResponse {
   data: Genre[];
 }
 
-export function useGenresWithCounts() {
+export function useGenresWithCounts(enabled = true) {
   const { data, isLoading, error } = useQuery({
     queryKey: ['/api/genres/precomputed'],
+    enabled,
     queryFn: async () => {
       // Use 7-day precomputed cache for genre counts
       const response = await fetch('/api/genres/precomputed');

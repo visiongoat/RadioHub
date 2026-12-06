@@ -113,6 +113,11 @@ const accountBreadcrumbLabels: Record<string, readonly [string, string, string]>
   hi: ['श्रोता', 'प्रोफ़ाइल', 'सेटिंग'], he: ['מאזינים', 'פרופיל', 'הגדרות'],
 };
 
+function breadcrumbHomeName(language: string, t: (key: string, fallback?: string) => string) {
+  const name = t('nav_home', 'Home').trim();
+  return language === 'tr' && (!name || /^home$/i.test(name)) ? 'Ana Sayfa' : name || 'Home';
+}
+
 function computeItems(params: {
   language: string;
   cleanPath: string;
@@ -138,7 +143,7 @@ function computeItems(params: {
   if (regionItems) return regionItems;
 
   const items: BreadcrumbItem[] = [
-    { name: t('nav_home', 'Home'), path: `/${lang}` },
+    { name: breadcrumbHomeName(lang, t), path: `/${lang}` },
   ];
 
   const pathSegments = cleanPath.split('/').filter(Boolean);
@@ -210,7 +215,7 @@ export function getStationBreadcrumbParents(state: unknown, destination: string,
   if (!source) return;
   const { language, cleanPath } = getLanguageFromPath(source.split('?')[0]);
   const parents = computeItems({ language: language || 'en', cleanPath, t, localeTranslations });
-  if (!parents.length) return [{ name: t('nav_home', 'Home'), path: source }];
+  if (!parents.length) return [{ name: breadcrumbHomeName(language || 'en', t), path: source }];
   parents[parents.length - 1].path = source;
   return parents;
 }

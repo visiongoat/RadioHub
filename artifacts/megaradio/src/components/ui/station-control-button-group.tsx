@@ -72,10 +72,13 @@ export default function StationControlButtonGroup({ className, currentPageStatio
   const playingSection = appearance === 'playing-section';
   const useFigmaIcons = miniPlayer || playingSection;
   const compact = size === 'compact';
+  const compactStationControls = playingSection && compact;
   const controlSize = size === 'mobile' ? 'mobile' : 'default';
   const iconSuffix = controlSize === 'mobile' ? '-mobile' : '';
-  const miniIcon = (name: string) => <img src={`/icons/mini-player/${name}${iconSuffix}.svg`}
-    width={compact ? 23 : undefined} height={compact ? 23 : undefined} alt="" aria-hidden="true" />;
+  const transportIcon = (name: string) => <img
+    src={compactStationControls ? `/icons/playing-section/${name}-mobile.svg` : `/icons/mini-player/${name}${iconSuffix}.svg`}
+    width={compact && !compactStationControls ? 23 : undefined}
+    height={compact && !compactStationControls ? 23 : undefined} alt="" aria-hidden="true" />;
   const buttonSize = { mobile: '33.46px', compact: '38px', default: '50px' }[size];
   const surfaceSize = { mobile: 'size-[33.46px]', compact: 'size-[38px]', default: 'size-[50px]' }[size];
   const iconScale = { mobile: 0.67, compact: 0.78, default: 1 }[size];
@@ -144,7 +147,7 @@ export default function StationControlButtonGroup({ className, currentPageStatio
         title={labels.previous}
         data-testid="button-previous-station"
       >
-        {useFigmaIcons ? miniIcon('previous') : <div style={{ transform: `scale(${iconScale})` }}><PreviousIcon /></div>}
+        {useFigmaIcons ? transportIcon('previous') : <div style={{ transform: `scale(${iconScale})` }}><PreviousIcon /></div>}
       </button>
 
       {/* Play/Stop Button */}
@@ -158,7 +161,7 @@ export default function StationControlButtonGroup({ className, currentPageStatio
         title={isDisplayStationPlaying ? labels.stop : labels.play}
         data-testid="button-play-stop"
       >
-        {useFigmaIcons && isDisplayStationPlaying ? miniIcon('pause') : <div style={{ transform: `scale(${iconScale})` }}>{isDisplayStationPlaying ? <PauseIcon /> : playingSection ? <img src="/icons/playing-section/play.svg" alt="" aria-hidden="true" /> : <PlayIcon />}</div>}
+        {useFigmaIcons && isDisplayStationPlaying ? transportIcon('pause') : <div style={{ transform: `scale(${iconScale})` }}>{isDisplayStationPlaying ? <PauseIcon /> : playingSection ? <img src="/icons/playing-section/play.svg" alt="" aria-hidden="true" /> : <PlayIcon />}</div>}
       </button>
 
       {/* Next Station Button */}
@@ -170,7 +173,7 @@ export default function StationControlButtonGroup({ className, currentPageStatio
         title={labels.next}
         data-testid="button-next-station"
       >
-        {useFigmaIcons ? miniIcon('next') : <div style={{ transform: `scale(${iconScale})` }}><NextIcon /></div>}
+        {useFigmaIcons ? transportIcon('next') : <div style={{ transform: `scale(${iconScale})` }}><NextIcon /></div>}
       </button>
 
       {/* Vote Button */}
@@ -185,11 +188,11 @@ export default function StationControlButtonGroup({ className, currentPageStatio
       <FavoriteButton 
         stationId={displayStation._id} 
         className={surfaceSize}
-        customIcon={useFigmaIcons ? `/icons/mini-player/heart${iconSuffix}.svg` : favIcon}
+        customIcon={compactStationControls ? '/icons/playing-section/heart-mobile.svg' : useFigmaIcons ? `/icons/mini-player/heart${iconSuffix}.svg` : favIcon}
         appearance={useFigmaIcons ? 'mini-player' : 'default'}
         size={controlSize}
         iconSizeOverride={useFigmaIcons ? undefined : size === 'mobile' ? '28px' : '40px'}
-        borderWidth={size === 'mobile' ? (useFigmaIcons ? '1.338px' : '1.5px') : '2px'}
+        borderWidth={compactStationControls ? '1.52px' : size === 'mobile' ? (useFigmaIcons ? '1.338px' : '1.5px') : '2px'}
       />
     </div>
   );
