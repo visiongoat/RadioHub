@@ -38,6 +38,7 @@ import { createPublicProfileShareHandler } from './seo/public-profile-share';
 import { pgPublicProfileForSharing } from './data/postgres-engagement-store';
 import { renderStationBootstrap } from './seo/station-bootstrap';
 import { renderTranslationBootstrap } from './seo/translation-bootstrap';
+import { getStaticRoutePreview } from './seo/static-route-preview';
 import { registerSeoSitemapRoutes } from './routes/seo-sitemap-routes';
 import { registerLlmsTxtRoutes } from './seo/llms-txt-routes';
 import { startOperation, endOperation, getActiveOperations, getGcStats } from './utils/operation-tracker';
@@ -806,6 +807,7 @@ app.use('/api/stream', forwardApiRequest(streamServiceProxy));
       // request-specific value doesn't poison cached SEO data for others.
       const seoTags = { ...seoData.seoTags, domain: productionDomain };
       const pageType = seoData.pageData?.pageType || 'unknown';
+      const routePreview = getStaticRoutePreview(pageType, seoData.language);
 
       // RTL FIX (2026-05-08): emit dir="rtl" for right-to-left languages
       // so the SSR HTML renders correctly for Googlebot / Bingbot. Without
@@ -879,6 +881,7 @@ app.use('/api/stream', forwardApiRequest(streamServiceProxy));
       .skeleton-placeholder { background: #404040; border-radius: 0.5rem; animation: pulse 2s infinite; }
       @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
     </style>
+    ${routePreview.styles}
     <!-- BroadcastService JSON-LD intentionally removed to avoid dual-primary
          entity conflict with the RadioStation block emitted from
          seo-renderer.ts. Search engines were seeing two competing primary
@@ -887,7 +890,8 @@ app.use('/api/stream', forwardApiRequest(streamServiceProxy));
   </head>
   <body class="google-anno-skip">
     <div id="root">
-      <div id="ssr-content">
+      <div id="ssr-content"${routePreview.className ? ` class="${routePreview.className}"` : ''}>
+        ${routePreview.header}
         ${seoRenderer.generateHtmlBody({
           pageType: seoData.pageData?.pageType || 'home',
           language: seoData.language,

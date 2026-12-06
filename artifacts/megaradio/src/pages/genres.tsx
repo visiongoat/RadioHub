@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from "r
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { GenrePageTitle } from "@/components/layout/genre-page-title";
+import { Pagination, PaginationContent, PaginationItem } from "@/components/ui/pagination";
 import { useSeoRouting } from "@/hooks/useSeoRouting";
 import { useTranslation } from "@/hooks/useTranslation";
 import { useGenreMobileViewport, useGenrePagination } from '@/hooks/useGenrePageState';
@@ -50,8 +51,10 @@ export default function GenresPage({
   const isMobile = useGenreMobileViewport();
   const limit = isMobile ? 9 : 27;
   const countryParam = getPreferredCountryCode(selectedCountry) || 'global';
+  const isGlobal = countryParam === 'global';
   const filterScope = JSON.stringify([countryParam, canonicalSearch, limit]);
   const { currentPage, pageHref } = useGenrePagination(filterScope);
+  const searchInput = useRef<HTMLInputElement>(null);
 
   const genreQuery = useInfiniteQuery({
     queryKey: ['/api/genres/precomputed', currentPage, canonicalSearch, countryParam, limit],
@@ -70,7 +73,11 @@ export default function GenresPage({
       return await response.json() as GenresResponse;
     },
     getNextPageParam: (lastPage, _pages, lastPageNumber) =>
-      lastPage.data.length > 0 && lastPageNumber < lastPage.totalPages ? lastPageNumber + 1 : undefined,
+      !isGlobal && lastPage.data.length > 0 && lastPageNumber < lastPage.totalPages ? lastPageNumber + 1 : undefined,
+    placeholderData: (previous, previousQuery) => isGlobal
+      && previousQuery?.queryKey[2] === canonicalSearch
+      && previousQuery.queryKey[3] === countryParam
+      && previousQuery.queryKey[4] === limit ? previous : undefined,
     staleTime: 7 * 24 * 60 * 60 * 1000, // 7 days
   });
 
@@ -97,6 +104,8 @@ export default function GenresPage({
     genreQuery.data?.pages.flatMap(page => page.data.map(genre => [genre.slug, genre] as const)),
   ).values()];
   const nextPage = currentPage + (genreQuery.data?.pages.length ?? 1);
+  const totalPages = genreQuery.data?.pages[0]?.totalPages ?? 0;
+  const loadingPage = genreQuery.isLoading || genreQuery.isPlaceholderData;
   const railRef = useRef<HTMLDivElement>(null);
   const genreGrid = useRef<HTMLDivElement>(null);
   const nextFocus = useRef<{ scope: string; index: number } | null>(null);
@@ -158,6 +167,7 @@ export default function GenresPage({
               <img src="/icons/home-search/search-normal-16.svg" alt="" />
             </picture>
             <input
+              ref={searchInput}
               type="search"
               value={searchQuery}
               onChange={event => setSearchQuery(event.target.value)}
@@ -203,13 +213,13 @@ export default function GenresPage({
           {/* Genres Grid - exact layout from original */}
           {genreQuery.isLoadingError ? (
             <p role="alert" className="py-5 text-white/70">{labels.error} <button disabled={genreQuery.isFetching} onClick={() => void genreQuery.refetch()} className="underline">{labels.retry}</button></p>
-          ) : genreQuery.isLoading ? (
+          ) : loadingPage ? (
             <p role="status" className="py-5 text-white/70">{labels.loading}</p>
           ) : genres.length === 0 && (canonicalSearch || popularGenres.length === 0) ? (
             <p role="status" className="py-5 text-white/70">{labels.emptyGenres}</p>
           ) : null}
-          <div ref={genreGrid} className="grid grid-cols-1 gap-x-[21px] gap-y-2.5 md:grid-cols-2 lg:grid-cols-3 lg:gap-y-5">
-            {genres.map((genre: Genre, i: number) => (
+          <div ref={genreGrid} aria-busy={loadingPage || genreQuery.isFetchingNextPage} className="grid grid-cols-1 gap-x-[21px] gap-y-2.5 md:grid-cols-2 lg:grid-cols-3 lg:gap-y-5">
+            {!loadingPage && genres.map((genre: Genre, i: number) => (
               <Link
                 key={genre._id || i}
                 href={getLocalizedUrl(`/genres/${genre.slug}`)}
@@ -225,7 +235,22 @@ export default function GenresPage({
             ))}
           </div>
 
-          {(genreQuery.hasNextPage || genreQuery.isFetchNextPageError) && (
+          {isGlobal && totalPages > 1 && (
+            <GenresPagination
+              currentPage={currentPage}
+              totalPages={totalPages}
+              compact={isMobile}
+              language={language}
+              labels={labels}
+              pageHref={pageHref}
+              onPageClick={event => {
+                if (event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+                window.scrollTo({ top: 0, behavior: 'instant' });
+                if (event.detail === 0) searchInput.current?.focus({ preventScroll: true });
+              }}
+            />
+          )}
+          {!isGlobal && (genreQuery.hasNextPage || genreQuery.isFetchNextPageError) && (
             <div className="pb-[60px] pt-4 text-center [overflow-anchor:none] md:pb-20 md:pt-[30px]">
               {genreQuery.isFetchNextPageError && <p role="alert" className="mb-3 text-sm text-white/70">{labels.error}</p>}
               <a href={pageHref(nextPage)} rel="next" onClick={loadMore}
@@ -239,5 +264,54 @@ export default function GenresPage({
           )}
       </div>
     </div>
+  );
+}
+
+function GenresPagination({ currentPage, totalPages, compact, language, labels, pageHref, onPageClick }: {
+  currentPage: number;
+  totalPages: number;
+  compact: boolean;
+  language: string;
+  labels: ReturnType<typeof getGenrePageLabels>;
+  pageHref: (page: number) => string;
+  onPageClick: (event: MouseEvent<HTMLAnchorElement>) => void;
+}) {
+  const page = Math.min(currentPage, totalPages);
+  const windowSize = compact && page > 2 && page < totalPages - 1 ? 1 : compact ? 3 : 5;
+  const start = Math.max(1, Math.min(page - Math.floor(windowSize / 2), totalPages - windowSize + 1));
+  const end = Math.min(totalPages, start + windowSize - 1);
+  const numbers = [1, ...Array.from({ length: end - start + 1 }, (_, index) => start + index), totalPages];
+  const pages = [...new Set(numbers)];
+  const formatter = new Intl.NumberFormat(language, { useGrouping: false });
+
+  const arrow = (direction: 'prev' | 'next', target: number, label: string) => {
+    const icon = <img className="rtl:-scale-x-100" src={`/icons/genre-page-${direction}.svg`} width={26} height={26} alt="" />;
+    return (
+      <PaginationItem>
+        {target < 1 || target > totalPages ? (
+          <span className="genre-page-control" aria-disabled="true" aria-label={label}>{icon}</span>
+        ) : (
+          <Link className="genre-page-control" href={pageHref(target)} rel={direction} aria-label={label} onClick={onPageClick}>{icon}</Link>
+        )}
+      </PaginationItem>
+    );
+  };
+
+  return (
+    <Pagination aria-label={labels.genres} className="pb-2 pt-5 md:pt-[46px]">
+      <PaginationContent className="gap-1 md:gap-2.5">
+        {arrow('prev', page - 1, labels.previous)}
+        {pages.map((number, index) => (
+          <PaginationItem key={number} className="flex items-center gap-1 md:gap-2.5">
+            {number - (pages[index - 1] ?? number) > 1 && <span className="genre-page-control" aria-hidden="true">…</span>}
+            <Link className="genre-page-control" href={pageHref(number)}
+              aria-current={number === currentPage ? 'page' : undefined} onClick={onPageClick}>
+              {formatter.format(number)}
+            </Link>
+          </PaginationItem>
+        ))}
+        {arrow('next', page + 1, labels.next)}
+      </PaginationContent>
+    </Pagination>
   );
 }

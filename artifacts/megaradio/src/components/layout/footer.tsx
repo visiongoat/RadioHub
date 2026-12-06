@@ -6,7 +6,7 @@ import { useTranslation } from "@/hooks/useTranslation";
 import { useSeoRouting } from "@/hooks/useSeoRouting";
 import { useQuery } from "@tanstack/react-query";
 import { SEO_LANGUAGES, ACTIVE_SITEMAP_LANGUAGES } from "@workspace/seo-shared/seo-config";
-import { BLOG_LABELS, isBlogLocale, blogPath } from '@workspace/seo-shared/blog-manifest';
+import { isBlogLocale, blogPath } from '@workspace/seo-shared/blog-manifest';
 // 🚀 LAZY: modals only load on first open — keeps Radix Select/Input
 // out of the footer chunk until the user clicks the action.
 const AddYourStationModal = lazy(() => import("@/components/modals/AddYourStationModal"));
@@ -238,14 +238,14 @@ export default function Footer() {
           <HeaderBrand href={getLocalizedUrl('/')} variant="footer" />
           <nav className="footer-main__links" aria-label={ft('footer_company', 'Company')}>
             <div>
-              <Link href={getLocalizedUrl('/about')} className={footerLinkClass}>{ft('footer_about_us', 'About Us')}</Link>
+              <Link href={getLocalizedUrl('/applications')} className={footerLinkClass}>{ft('footer_about_us', currentLanguage === 'tr' ? 'Hakkımızda' : 'About Us')}</Link>
               <Link href={getLocalizedUrl('/privacy-policy')} className={footerLinkClass}>{ft('footer_privacy', 'Privacy Policy')}</Link>
               <Link href={getLocalizedUrl('/terms-and-conditions')} className={footerLinkClass}>{ft('footer_terms', 'Terms and Conditions')}</Link>
               <Link href={getLocalizedUrl('/feedback')} className={footerLinkClass}>{ft('footer_feedback', 'Feedback')}</Link>
             </div>
             <div>
               <Link href={getLocalizedUrl('/contact')} className={footerLinkClass}>{ft('footer_contact', 'Contact')}</Link>
-              <Link href={getLocalizedUrl('/applications')} className={footerLinkClass}>{t('footer_applications', currentLanguage === 'tr' ? 'Uygulamalar' : t('applications_page_title', 'Applications'))}</Link>
+              <Link href={blogPath(isBlogLocale(currentLanguage) ? currentLanguage : 'en')} className={footerLinkClass}>Blog</Link>
               <Link href={getLocalizedUrl('/')} className={footerLinkClass}>{ft('footer_play_radio', 'Play Radio')}</Link>
               <button type="button" className={footerLinkClass} aria-haspopup="dialog" onClick={event => setAddStationTrigger(event.currentTarget)}>
                 {t('nav_add_your_station', currentLanguage === 'tr' ? 'Radyonu Ekle' : 'Add Your Radio')}
@@ -254,22 +254,19 @@ export default function Footer() {
           </nav>
           <div className="footer-social">
             <h2 className="text-base font-medium">{ft('footer_social_media', currentLanguage === 'tr' ? 'Sosyal Medya' : 'Social Media')}</h2>
-            <div className="flex flex-wrap justify-center gap-6 md:justify-start">
+            <div className="footer-social__primary">
               {socialPlatforms.map(platform => {
                 const link = visibleSocialLinks.find(link => link.platform === platform);
                 return link ? renderSocialLink(link) : <span key={platform} aria-hidden="true" className="inline-flex size-12 shrink-0 items-center justify-center">{getSocialIcon(platform)}</span>;
               })}
-              {extraSocialLinks.map(renderSocialLink)}
             </div>
+            {extraSocialLinks.length > 0 && <div className="footer-social__extra">{extraSocialLinks.map(renderSocialLink)}</div>}
           </div>
         </div>
       </div>
 
       <div className="container footer-secondary">
         <div className="footer-secondary__links">
-          <Link href={blogPath(isBlogLocale(currentLanguage) ? currentLanguage : 'en')} className={footerLinkClass}>
-            {BLOG_LABELS[isBlogLocale(currentLanguage) ? currentLanguage : 'en']}
-          </Link>
           <PrivacySettingsButton language={currentLanguage} />
         </div>
         <div className="footer-bottom">

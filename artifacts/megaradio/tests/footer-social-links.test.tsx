@@ -109,7 +109,7 @@ describe('footer social rendering', () => {
       expect(screen.queryByRole('link', { name: platform })).not.toBeInTheDocument();
     }
     expect(screen.getByText('Social Media')).toBeVisible();
-    expect(screen.getByRole('link', { name: 'About Us' })).toHaveAttribute('href', '/en/about');
+    expect(screen.getByRole('link', { name: 'About Us' })).toHaveAttribute('href', '/en/applications');
     expect(screen.getByTestId('footer-language-selector')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Privacy settings' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Add Your Radio' })).toBeInTheDocument();

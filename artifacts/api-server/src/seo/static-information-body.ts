@@ -1,4 +1,4 @@
-import { buildStaticPageSeo, getApplicationShowcaseCopy } from '@workspace/seo-shared/static-page-seo-templates';
+import { buildStaticPageSeo, getApplicationShowcaseCopy, getApplicationsDesktopDescription, getApplicationsTvDescription } from '@workspace/seo-shared/static-page-seo-templates';
 
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
 
@@ -13,17 +13,34 @@ export function renderStaticInformationBody(pageType: 'about' | 'contact' | 'app
     // Same public copy as applications.tsx. Download actions stay with React,
     // which resolves the operator's current store URLs; never emit placeholder
     // href="#" links or invent availability for a platform without a URL.
-    const sections = ['tv', 'mobile', 'desktop'].filter(platform =>
-      translations[`applications_${platform}_description`]?.trim(),
-    ).map(platform => `<section class="flex flex-col justify-between items-center px-5 md:px-0 py-10 gap-5 md:gap-8 bg-[#1B1B1B]">
-      ${translations[`applications_${platform}_title`]?.trim() ? `<h2 class="text-2xl font-bold text-center">${text(`applications_${platform}_title`)}</h2>` : ''}
-      ${p(`applications_${platform}_description`, 'max-w-xl text-center md:leading-loose')}
-    </section>`).join('');
-    return `<main class="text-white flex flex-col">
-      <div class="py-7 md:py-12 bg-gradient-to-bl from-[#FF55A4] from-0% to-[#BD52FF] to-100%"><div class="container flex justify-center items-center flex-col gap-3">
-        <h1 class="md:text-2xl font-bold">${text('applications_page_title', seo.title)}</h1>
-        <p class="max-w-xl text-sm md:text-base text-center md:leading-loose">${text('applications_description', seo.description)}</p>
-      </div></div>${sections}
+    const artwork = {
+      tv: '<img src="/images/tv-app.webp" alt="" width="1307" height="841" decoding="async">',
+      mobile: '<img class="applications-art__phone" src="/images/applications/phone.webp" alt="" width="1423" height="1848" loading="lazy" decoding="async"><img class="applications-art__watch" src="/images/applications/watch.webp" alt="" width="1283" height="1491" loading="lazy" decoding="async">',
+      desktop: '<img src="/images/app-on-mac.webp" alt="" width="1506" height="888" loading="lazy" decoding="async">',
+    };
+    const localizedDescriptions = {
+      tv: getApplicationsTvDescription(language, text),
+      mobile: text('applications_mobile_description'),
+      desktop: getApplicationsDesktopDescription(language, text),
+    };
+    const sections = (['tv', 'mobile', 'desktop'] as const).map(platform => {
+      const descriptionKey = `applications_${platform}_description`;
+      const titleKey = `applications_${platform}_title`;
+      const description = localizedDescriptions[platform];
+      const hasCopy = description && (translations[titleKey]?.trim() || translations[descriptionKey]?.trim());
+      const details = hasCopy ? `<section class="applications-copy">
+      ${translations[titleKey]?.trim() ? `<h2>${text(titleKey)}</h2>` : ''}
+      <p>${description}</p>
+      <div class="applications-downloads" aria-hidden="true"></div>
+    </section>` : '';
+      return `<div class="applications-art applications-art--${platform}">${artwork[platform]}</div>${details}`;
+    }).join('');
+    return `<main class="applications-page">
+      <div class="applications-intro">
+        <div class="applications-intro__devices" aria-hidden="true"></div>
+        <h1>${text('applications_page_title', seo.title)}</h1>
+        <p>${text('applications_description', seo.description)}</p>
+      </div>${sections}
     </main>`;
   }
   if (pageType === 'about') {

@@ -1,11 +1,64 @@
-import { DesktopAndPhoneIcon } from "@/components/icons/DesktopAndPhone";
-import { AppStoreDownloadLink } from "@/components/links/AppStoreDownloadLink";
-import { PlaystoreDownloadLink } from "@/components/links/PlaystoreDownloadLink";
-import { useTranslation } from "@/hooks/useTranslation";
-import { SeoHead } from "@/components/SeoHead";
 import { useQuery } from '@tanstack/react-query';
+import { getApplicationsDesktopDescription, getApplicationsTvDescription } from '@workspace/seo-shared/static-page-seo-templates';
+import type { ReactNode } from 'react';
+import { AppDownloadLink } from '@/components/links/AppDownloadLink';
+import { SeoHead } from '@/components/SeoHead';
+import { useTranslation } from '@/hooks/useTranslation';
+import {
+  ANDROID_APP_LISTING, APPLE_APP_LISTING, applicationDownloadCopy, applicationStoreUrl, desktopInstallerUrl,
+} from '@/lib/application-downloads';
 import { resolveApiUrl } from '@/lib/queryClient';
-import { applicationDownloadCopy, applicationStoreUrl } from '@/lib/application-downloads';
+
+const artwork = '/images/applications/';
+
+function StoreBadge({ store, href, label, unavailableLabel }: {
+  store: 'apple' | 'play';
+  href?: string;
+  label: string;
+  unavailableLabel: string;
+}) {
+  return (
+    <AppDownloadLink className="applications-badge" link={href} unavailableLabel={unavailableLabel}>
+      <span className={`applications-badge__art applications-badge__art--${store}`} aria-hidden="true">
+        <img className="applications-badge__mark" src={`${artwork}${store}-mark.svg`} alt="" />
+        <span className="applications-badge__wordmark">
+          <img src={`${artwork}${store}-download.svg`} alt="" />
+          <img src={`${artwork}${store}-store.svg`} alt="" />
+        </span>
+      </span>
+      <span className="sr-only">{label}</span>
+    </AppDownloadLink>
+  );
+}
+
+function TvStoreBadge({ name, store, icon, href, unavailableLabel }: {
+  name: string;
+  store: string;
+  icon: string;
+  href?: string;
+  unavailableLabel: string;
+}) {
+  return (
+    <AppDownloadLink className="applications-badge applications-badge--tv" link={href} unavailableLabel={unavailableLabel}>
+      <img src={icon} width="24" height="24" alt="" />
+      <span className="applications-badge__tv-label"><small>{store}</small><strong>{name}</strong></span>
+    </AppDownloadLink>
+  );
+}
+
+function ApplicationDetails({ title, description, children }: {
+  title: string;
+  description: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className="applications-copy">
+      <h2>{title}</h2>
+      <p>{description}</p>
+      <div className="applications-downloads">{children}</div>
+    </section>
+  );
+}
 
 export function Applications() {
   const { t, language } = useTranslation();
@@ -21,96 +74,55 @@ export function Applications() {
   });
   const copy = applicationDownloadCopy(language);
   const unavailableLabel = t('application_download_unavailable', copy.unavailable);
-  const appleProps = { unavailableLabel, downloadLabel: t('application_download_on', copy.appStore) };
-  const playProps = { unavailableLabel, downloadLabel: t('application_get_it_on', copy.playStore) };
+  const appleLabel = t('application_download_on', copy.appStore);
+  const playLabel = t('application_get_it_on', copy.playStore);
+  const android = applicationStoreUrl(manifest, 'android');
+  const androidTv = applicationStoreUrl(manifest, 'androidtv');
+  const samsungGuide = language === 'tr'
+    ? 'https://www.samsung.com/tr/support/tv-audio-video/how-can-i-download-apps-to-samsung-tv/'
+    : 'https://www.samsung.com/uk/support/tv-audio-video/how-do-i-manage-apps-on-my-smart-tv/';
+  const ios = applicationStoreUrl(manifest, 'ios') ?? `${APPLE_APP_LISTING}?platform=iphone`;
+  const mac = applicationStoreUrl(manifest, 'macos') ?? `${APPLE_APP_LISTING}?platform=mac`;
+  const windowsStore = applicationStoreUrl(manifest, 'windows');
+  const windows = windowsStore ?? desktopInstallerUrl(manifest, 'windows');
+
   return (
-    <div className="text-white flex flex-col">
+    <div className="applications-page">
       <SeoHead pageType="applications" />
-      <div className="py-7 md:py-12 bg-gradient-to-bl from-[#FF55A4] from-0% to-[#BD52FF] to-100%">
-        <div className="container flex justify-center items-center flex-col gap-3">
-          <DesktopAndPhoneIcon />
-          <h1 className="md:text-2xl font-bold">{t('applications_page_title') || 'Applications'}</h1>
-          <p className="max-w-xl text-sm md:text-base text-center md:leading-loose">
-{t('applications_description') || 'Listen to your favorite music and radio stations wherever you are with our apps for all devices'}
-          </p>
-        </div>
+      <div className="applications-intro">
+        <div className="applications-intro__devices" aria-hidden="true" />
+        <h1>{t('applications_page_title') || 'Applications'}</h1>
+        <p>{t('applications_description') || 'Listen to your favorite stations on your phone, watch, TV and computer.'}</p>
       </div>
-      
-      <img 
-        src="/images/tv-app.webp" 
-        alt="Mega Radio TV app interface - Stream 60,000+ radio stations on your smart TV" 
-        className="m-auto w-full max-w-5xl h-auto" 
-        width={1200}
-        height={750}
-        loading="lazy"
-        decoding="async"
-      />
-      
-      <div className="flex flex-col justify-between items-center px-5 md:px-0 py-10 gap-5 md:gap-8 bg-[#1B1B1B]">
-        <h2 className="text-2xl font-bold text-center">{t('applications_tv_title') || 'TV App'}</h2>
-        <p className="max-w-xl text-center md:leading-loose">
-          {t('applications_tv_description') || 'Experience Mega Radio on your smart TV with our dedicated app. Enjoy your favorite stations on the big screen.'}
-        </p>
-        <div className="flex gap-x-5">
-          <AppStoreDownloadLink className="bg-black rounded-[10px]" link={applicationStoreUrl(manifest, 'tvos')} {...appleProps} />
-          <PlaystoreDownloadLink className="bg-black rounded-[10px]" link={applicationStoreUrl(manifest, 'androidtv')} {...playProps} />
-        </div>
+
+      <div className="applications-art applications-art--tv">
+        <img src="/images/tv-app.webp" alt="" width={1307} height={841} decoding="async" />
       </div>
-      
-      <div className="relative bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-[#2A5F6838] to-transparent w-full py-6 md:py-12">
-        <img 
-          src="/images/app-on-phone.webp" 
-          alt="Mega Radio mobile app on smartphone - Listen to live radio stations on iOS and Android" 
-          className="m-auto w-3/5 md:w-[600px] max-w-2xl h-auto" 
-          width={900}
-          height={900}
-          loading="lazy"
-          decoding="async"
-        />
-        <img 
-          src="/images/app-on-watch.webp" 
-          alt="Mega Radio app on Apple Watch - Control your favorite radio stations from your wrist" 
-          className="absolute bottom-12 md:bottom-[120px] left-1/2 -translate-x-1/4 m-auto w-2/5 md:w-[380px] max-w-md h-auto" 
-          width={500}
-          height={500}
-          loading="lazy"
-          decoding="async"
-        />
+      <ApplicationDetails title={t('applications_tv_title', 'Smart TV Apps')} description={getApplicationsTvDescription(language, t)}>
+        <TvStoreBadge name="Samsung TV" store="Smart Hub" icon="/images/about-applications/samsung.svg" href={samsungGuide} unavailableLabel={unavailableLabel} />
+        <TvStoreBadge name="LG TV" store="Content Store" icon="/images/about-applications/lg.svg" href="https://www.lgappstv.com/" unavailableLabel={unavailableLabel} />
+        <TvStoreBadge name="Android TV" store="Google Play" icon={`${artwork}play-mark.svg`} href={androidTv && new URL(androidTv).searchParams.get('id') !== 'com.themegaradio.tv' ? androidTv : undefined} unavailableLabel={unavailableLabel} />
+      </ApplicationDetails>
+
+      <div className="applications-art applications-art--mobile">
+        <img className="applications-art__phone" src={`${artwork}phone.webp`} alt="" width={1423} height={1848} loading="lazy" decoding="async" />
+        <img className="applications-art__watch" src={`${artwork}watch.webp`} alt="" width={1283} height={1491} loading="lazy" decoding="async" />
       </div>
-      
-      <div className="flex flex-col justify-between items-center px-5 md:px-0 py-10 gap-5 md:gap-8 bg-[#1B1B1B]">
-        <h2 className="text-2xl font-bold text-center">{t('applications_mobile_title') || 'Mobile App'}</h2>
-        <p className="max-w-xl text-center md:leading-loose">
-          {t('applications_mobile_description') || 'Take Mega Radio with you everywhere. Download our mobile app for Android and iOS devices.'}
-        </p>
-        <div className="flex gap-x-5">
-          <AppStoreDownloadLink className="bg-black rounded-[10px]" link={applicationStoreUrl(manifest, 'ios')} {...appleProps} />
-          <PlaystoreDownloadLink className="bg-black rounded-[10px]" link={applicationStoreUrl(manifest, 'android')} {...playProps} />
-        </div>
+      <ApplicationDetails title={t('applications_mobile_title') || 'Mobile App'} description={t('applications_mobile_description') || 'Download Mega Radio for iPhone, iPad and Android.'}>
+        <StoreBadge store="apple" href={ios} label={`${appleLabel} App Store`} unavailableLabel={unavailableLabel} />
+        <StoreBadge store="play" href={android && new URL(android).searchParams.get('id') !== 'com.themegaradio' ? android : ANDROID_APP_LISTING} label={`${playLabel} Google Play`} unavailableLabel={unavailableLabel} />
+      </ApplicationDetails>
+
+      <div className="applications-art applications-art--desktop">
+        <img src="/images/app-on-mac.webp" alt="" width={1506} height={888} loading="lazy" decoding="async" />
       </div>
-      
-      <div className="bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-[#5C225138] to-transparent py-7 md:py-40">
-        <img 
-          src="/images/app-on-mac.webp" 
-          alt="Mega Radio desktop app for Mac - Stream radio stations on macOS with high-quality audio" 
-          className="w-4/5 md:w-4/5 lg:w-2/3 m-auto max-w-6xl h-auto" 
-          width={1400}
-          height={875}
-          loading="lazy"
-          decoding="async"
-        />
-      </div>
-      
-      <div className="flex flex-col justify-between items-center px-5 md:px-0 py-10 gap-5 md:gap-8 bg-[#1B1B1B]">
-        <h2 className="text-2xl font-bold text-center">{t('applications_desktop_title') || 'Desktop App'}</h2>
-        <p className="max-w-xl text-center md:leading-loose">
-          {t('applications_desktop_description') || 'Get the full Mega Radio experience on your computer with our desktop application for Windows, Mac, and Linux.'}
-        </p>
-        <div className="flex gap-x-5">
-          <AppStoreDownloadLink className="bg-black rounded-[10px]" link={applicationStoreUrl(manifest, 'macos')} {...appleProps} />
-          <PlaystoreDownloadLink className="bg-black rounded-[10px]" {...playProps} />
-        </div>
-      </div>
+      <ApplicationDetails title={t('applications_desktop_title') || 'Desktop App'} description={getApplicationsDesktopDescription(language, t)}>
+        <StoreBadge store="apple" href={mac} label={`${appleLabel} macOS · App Store`} unavailableLabel={unavailableLabel} />
+        <AppDownloadLink className="applications-badge applications-badge--windows" link={windows} unavailableLabel={unavailableLabel}>
+          <img src="/images/about-applications/windows.svg" width="19" height="19" alt="" />
+          <span><strong>Windows</strong>{windows && <small>{windowsStore ? 'Microsoft Store' : t('applications_installer_download', language === 'tr' ? 'Doğrudan indir' : 'Direct download')}</small>}</span>
+        </AppDownloadLink>
+      </ApplicationDetails>
     </div>
   );
 }

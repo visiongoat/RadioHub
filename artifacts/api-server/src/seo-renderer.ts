@@ -108,7 +108,7 @@ import {
 } from './seo/genre-whitelist';
 import { ensureGenreWhitelistFresh } from './seo/genre-whitelist-store';
 import { loadBlogContent, buildBlogSeo, buildBlogSchema } from '@workspace/seo-shared/blog';
-import { isBlogPath, parseBlogPath, BLOG_LABELS, isBlogLocale, blogPath } from '@workspace/seo-shared/blog-manifest';
+import { isBlogPath, parseBlogPath, isBlogLocale, blogPath } from '@workspace/seo-shared/blog-manifest';
 import { renderBlogHtml } from '@workspace/seo-shared/blog-html';
 import { getLegacyStationGuide, buildLegacyStationGuideSeo, buildLegacyStationGuideSchema, renderLegacyStationGuideHtml } from '@workspace/seo-shared/legacy-station-guides';
 
@@ -2659,9 +2659,9 @@ export class SeoRenderer {
 
             <nav class="footer-links">
               <ul>
-                ${isBlogLocale(language) ? `<li><a href="${blogPath(language)}">${this.escapeHtml(BLOG_LABELS[language])}</a></li>` : ''}
-                <li><a href="/${language}/${urlTranslations?.get(`${language}:about`) || 'about'}">${this.escapeHtml(getLocalizedText('nav_about', 'About Us'))}</a></li>
+                <li><a href="${this.escapeHtml(buildLocalizedUrl('/applications', language, undefined, urlTranslations ?? new Map()))}">${this.escapeHtml(getLocalizedText('footer_about_us', getLocalizedText('nav_about', language === 'tr' ? 'Hakkımızda' : 'About Us')))}</a></li>
                 <li><a href="/${language}/${urlTranslations?.get(`${language}:contact`) || 'contact'}">${this.escapeHtml(getLocalizedText('nav_contact', 'Contact'))}</a></li>
+                <li><a href="${blogPath(isBlogLocale(language) ? language : 'en')}">Blog</a></li>
                 <li><a href="/${language}/${urlTranslations?.get(`${language}:privacy-policy`) || 'privacy-policy'}">${this.escapeHtml(getLocalizedText('nav_privacy', 'Privacy Policy'))}</a></li>
                 <li><a href="/${language}/${urlTranslations?.get(`${language}:terms-and-conditions`) || 'terms-and-conditions'}">${this.escapeHtml(getLocalizedText('nav_terms', 'Terms of Service'))}</a></li>
               </ul>

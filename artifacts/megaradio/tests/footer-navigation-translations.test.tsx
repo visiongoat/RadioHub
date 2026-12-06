@@ -1,6 +1,7 @@
 import React from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
+import { blogPath } from '@workspace/seo-shared/blog-manifest';
 const state = vi.hoisted(() => ({ language: 'de', values: {} as Record<string, string>, changeLanguage: vi.fn() }));
 vi.mock('@/hooks/useTranslation', () => ({ useTranslation: () => ({ t: (key: string, fallback: string) => state.values[key] ?? fallback, localeTranslations: state.values, isLoading: false }) }));
 vi.mock('@/hooks/useGlobalPlayer', () => ({ useGlobalPlayer: () => ({ currentStation: null }) }));
@@ -26,6 +27,18 @@ it('brand link opens the localized home with one language-neutral accessible nam
   expect(brand).toHaveAttribute('href', '/de/');
   expect(brand.querySelector('img')).toHaveAttribute('alt', '');
   expect(brand.querySelector('img')).toHaveAttribute('title', 'MegaRadio');
+});
+
+it('links the localized About label to Applications and keeps Blog in the main navigation', () => {
+  state.language = 'tr';
+  state.values = { footer_about_us: 'Hakkımızda', footer_applications: 'Uygulamalar' };
+  render(<Footer />);
+
+  const links = within(screen.getByRole('navigation', { name: 'Company' }));
+  expect(links.getByRole('link', { name: 'Hakkımızda' })).toHaveAttribute('href', '/tr/applications');
+  expect(links.getByRole('link', { name: 'Blog' })).toHaveAttribute('href', blogPath('tr'));
+  expect(screen.getAllByRole('link', { name: 'Blog', exact: true })).toHaveLength(1);
+  expect(links.queryByRole('link', { name: 'Uygulamalar' })).not.toBeInTheDocument();
 });
 
 it('offers exactly the 14 supported public locales, not legacy redirect-only choices', () => {

@@ -3,6 +3,7 @@
 @import './styles/inline-styles-fix.css';
 @import './styles/layout-stability.css';
 @import './styles/admin-theme.css';
+@import './styles/applications.css';
 
 @tailwind base;
 @tailwind components;

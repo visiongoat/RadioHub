@@ -62,3 +62,27 @@
     scrollbar-color: #888 #2f2f2f;
   }
 }
+
+.genre-page-control {
+  display: inline-flex;
+  min-width: 34px;
+  min-height: 38px;
+  align-items: center;
+  justify-content: center;
+  padding-inline: 5px;
+  border-radius: 8px;
+  background: #2f2f2f;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+a.genre-page-control:hover { background: #454545; }
+a.genre-page-control[aria-current='page'] { background: #ff4199; }
+.genre-page-control[aria-disabled='true'] { opacity: .5; }
+a.genre-page-control:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
+@media (min-width: 768px) {
+  .genre-page-control { min-width: 51px; font-size: 16px; }
+}

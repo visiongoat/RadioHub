@@ -263,6 +263,7 @@ export default function GenreDetail({
                             playlistName={`genre-${slug}`}
                             onPlay={handlePlay}
                             onStop={handleStop}
+                            showVotes
                           />
                         )}
                         </CatalogStationItems>
