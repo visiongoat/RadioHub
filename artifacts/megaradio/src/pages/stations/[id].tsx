@@ -1,6 +1,6 @@
 import {PlaybackSubtitle,playbackTrack} from '@/components/playback-subtitle';
 import { useRoute, Link, useLocation, useSearch } from "wouter";
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { useState, useEffect, lazy, Suspense, memo, useCallback, useMemo, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
@@ -22,7 +22,6 @@ import { PlaybackVolumeControl } from '@/components/ui/playback-volume-control';
 import StationControlButtonGroup from "@/components/ui/station-control-button-group";
 import { StationTrackLinks } from "@/components/stations/station-track-links";
 import { useIsMobile } from "@/hooks/use-mobile";
-import { useGenresWithCounts } from '@/hooks/useGenresWithCounts';
 import { StationStreamAvailability } from '@/components/StationStreamAvailability';
 import { StationArticle } from '@/components/stations/station-article';
 import { StationAppDownloads } from '@/components/stations/station-app-downloads';
@@ -37,7 +36,7 @@ import nosignalIcon from "@assets/nosignal.png";
 import StationLogo from "@/components/ui/station-logo";
 import { readStationBootstrap } from '@/lib/station-bootstrap';
 import { consumeStationSelection } from '@/lib/station-navigation';
-import { apiRequest } from '@/lib/queryClient';
+import { apiFetch, apiRequest } from '@/lib/queryClient';
 import { getStationControlLabels } from '@/utils/station-control-labels';
 import { getStationImageAlt } from '@workspace/seo-shared/station-image-alt';
 import { selectStationVisibleDescription } from '@workspace/seo-shared/station-description-template';
@@ -418,11 +417,23 @@ export default function StationDetails() {
     ? Array.from(new Set(rawTags.split(/[,;]/).map(tag => tag.trim().toLowerCase()).filter(Boolean))).slice(0, 3)
     : [];
 
-  const { genres } = useGenresWithCounts(stationTags.length > 0);
-  const genreByTag = useMemo(() => new Map(genres.flatMap(genre => [
-    [genreTagKey(genre.name), genre],
-    [genreTagKey(genre.slug), genre],
-  ])), [genres]);
+  const genreSlugs = Array.from(new Set(stationTags.map(genreTagKey)))
+    .filter(slug => /[\p{L}\p{N}]/u.test(slug));
+  const genreQueries = useQueries({ queries: genreSlugs.map(slug => {
+    const path = `/api/genres/slug/${encodeURIComponent(slug)}`;
+    return {
+      queryKey: [path],
+      queryFn: async ({ signal }): Promise<{ name: string; slug: string } | null> => {
+        const response = await apiFetch(path, { signal });
+        if (response.status === 404) return null;
+        if (!response.ok) throw new Error('Could not load station genre');
+        return response.json();
+      },
+      staleTime: 60 * 60 * 1000,
+      retry: false,
+    };
+  }) });
+  const genreByTag = new Map(genreSlugs.map((slug, index) => [slug, genreQueries[index].data]));
 
   const handleShare = async () => {
     const url = window.location.href;
@@ -763,7 +774,7 @@ export default function StationDetails() {
                   {stationFlag && <li className="station-about__tag">{station.countryCode?.trim().toUpperCase()}</li>}
                   {stationTags.map(tag => {
                     const genre = genreByTag.get(genreTagKey(tag));
-                    const href = genre
+                    const href = genre?.slug
                       ? getLocalizedUrl(`/genres/${encodeURIComponent(genre.slug)}`)
                       : `${getLocalizedUrl('/search')}?${new URLSearchParams({ q: tag })}`;
                     return <li key={tag}><Link className="station-about__tag" href={href}>

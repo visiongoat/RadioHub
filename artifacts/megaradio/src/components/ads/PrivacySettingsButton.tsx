@@ -1,6 +1,6 @@
-import { lazy, Suspense, useEffect, useId, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { isGoogleMeasurementConfigured, isGoogleMeasurementLocked, publicMeasurementUrl, suspendGoogleMeasurement } from '@/lib/google-tag-manager';
-import { getWebAnalyticsConsent, setWebAnalyticsConsent, subscribeWebAnalyticsConsent } from '@/lib/web-analytics-consent';
+import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { isGoogleMeasurementConfigured, isGoogleMeasurementLocked, suspendGoogleMeasurement } from '@/lib/google-tag-manager';
+import { getWebAnalyticsConsent, subscribeWebAnalyticsConsent } from '@/lib/web-analytics-consent';
 import { getWebAnalyticsCopy, WEB_ANALYTICS_COPY } from '@/lib/web-analytics-copy';
 import './privacy-appearance.css';
 
@@ -46,11 +46,8 @@ function openAdvertisingSettings() {
   }
 }
 
-function PrivacySettingsAction({ language, compact = false, renderTrigger }: {
-  language: string;
-  compact?: boolean;
-  renderTrigger?: (trigger: ReactNode) => ReactNode;
-}) {
+/** Expose preferences when analytics is enabled or the advertising CMP is ready. */
+export default function PrivacySettingsButton({ language }: { language: string }) {
   const ready = useConsentApiReady();
   const choice = useSyncExternalStore(subscribeWebAnalyticsConsent, getWebAnalyticsConsent, getServerConsent);
   const [open, setOpen] = useState(false);
@@ -59,72 +56,20 @@ function PrivacySettingsAction({ language, compact = false, renderTrigger }: {
   const configured = isGoogleMeasurementConfigured();
 
   if (!configured && !ready) return null;
-  const trigger = <button type="button" ref={triggerRef} data-testid={compact ? 'web-analytics-settings' : 'privacy-settings'}
-      id={compact ? undefined : 'footer-privacy-settings'}
+  return <>
+    <button type="button" ref={triggerRef} data-testid="privacy-settings" id="footer-privacy-settings"
       lang={language} dir={copy.direction} className={settingsClass}
       aria-haspopup="dialog" aria-expanded={configured ? open : undefined}
       onClick={() => configured ? setOpen(true) : openAdvertisingSettings()}>
-      {compact ? copy.settings : copy.privacySettings}
-    </button>;
-  return <>
-    {renderTrigger ? renderTrigger(trigger) : trigger}
-    {!compact && configured && choice === 'granted' && isGoogleMeasurementLocked() && (
+      {copy.privacySettings}
+    </button>
+    {configured && choice === 'granted' && isGoogleMeasurementLocked() && (
       <p role="status" lang={language} dir={copy.direction} className="text-start text-xs leading-5 text-[#c5c5cb] [overflow-wrap:anywhere]">{copy.nextLoad}</p>
     )}
     {open && <Suspense fallback={null}>
       <PrivacySettingsDialog language={language} onOpenChange={setOpen}
-        onCloseAutoFocus={() => (triggerRef.current ?? document.getElementById('footer-privacy-settings'))?.focus()}
+        onCloseAutoFocus={() => triggerRef.current?.focus()}
         onAdvertisingSettings={ready ? openAdvertisingSettings : undefined} />
     </Suspense>}
   </>;
-}
-
-/** Available independently of the advertising CMP whenever Google is configured. */
-export default function PrivacySettingsButton({ language }: { language: string }) {
-  return <PrivacySettingsAction language={language} />;
-}
-
-/** Inline footer content only; no first-visit overlay or automatic dialog. */
-export function WebAnalyticsConsentNotice({ language }: { language: string }) {
-  const choice = useSyncExternalStore(subscribeWebAnalyticsConsent, getWebAnalyticsConsent, getServerConsent);
-  const [saveFailed, setSaveFailed] = useState(false);
-  const titleId = useId();
-  const copy = getWebAnalyticsCopy(language);
-  if (!isGoogleMeasurementConfigured()
-    || publicMeasurementUrl(window.location.href, window.location.origin) === null) return null;
-
-  const choose = (value: 'granted' | 'denied') => {
-    setSaveFailed(!setWebAnalyticsConsent(value));
-    document.getElementById('footer-privacy-settings')?.focus();
-  };
-  // Keep the explicit dialog mounted if a failed save changes the store to denied.
-  return <PrivacySettingsAction language={language} compact renderTrigger={settings => choice !== 'unknown' ? (
-    saveFailed ? <div lang={language} dir={copy.direction} className="w-full border-b border-white/10 bg-black/40">
-      <div className="container mx-auto py-4 text-start text-sm leading-5">
-        <p role="alert" className="text-[#ff9fc8]">{copy.saveError}</p>
-        <span onClick={() => setSaveFailed(false)}>{settings}</span>
-      </div>
-    </div> : null
-  ) : <section aria-labelledby={titleId} lang={language} dir={copy.direction}
-    data-testid="web-analytics-notice" className="w-full border-b border-white/10 bg-black py-4">
-    <div className="container">
-      <div className="privacy-consent-card">
-        <div className="privacy-consent-copy">
-          <span className="privacy-brand" aria-hidden="true"><img src="/icons/auth-web/compact/mark.svg" alt="" width="42" height="42" /></span>
-          <div className="min-w-0 text-start">
-            <h2 id={titleId} className="text-base font-bold text-white">{copy.noticeTitle}</h2>
-            <p className="mt-1 text-sm leading-5 text-[#c9c9ce]">{copy.noticeDescription}</p>
-            {saveFailed && <p role="alert" className="mt-2 text-sm text-[#ff9fc8]">{copy.saveError}</p>}
-          </div>
-        </div>
-        <div className="privacy-consent-actions">
-          <div className="privacy-consent-pair">
-            <button type="button" className="privacy-consent-choice" onClick={() => choose('denied')}>{copy.continueWithout}</button>
-            <button type="button" className="privacy-consent-choice" onClick={() => choose('granted')}>{copy.allow}</button>
-          </div>
-          {settings}
-        </div>
-      </div>
-    </div>
-  </section>} />;
 }

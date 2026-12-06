@@ -14,7 +14,7 @@ import "./footer-controls.css";
 import AdSenseUnit from "@/components/ads/DeferredAdSenseUnit";
 import { getAdSensePageType } from '@/lib/adsense-runtime';
 import { AD_SLOTS, usesInlineMobileCatalogAd } from '@/lib/advertising-placements';
-import PrivacySettingsButton, { WebAnalyticsConsentNotice } from "@/components/ads/PrivacySettingsButton";
+import PrivacySettingsButton from "@/components/ads/PrivacySettingsButton";
 import { isRenderableFooterSocialLink } from '@/lib/footer-social-links';
 import { ChevronDown, Globe } from 'lucide-react';
 
@@ -233,7 +233,6 @@ export default function Footer() {
           pages already own their capped placements; private pages get none. */}
       {showCatalogAdvertisement && <AdSenseUnit adSlot={AD_SLOTS.catalogFooter} adFormat="horizontal"
         fullWidthResponsive={true} className={`${usesInlineMobileCatalogAd(window.location.pathname + window.location.search) ? 'hidden md:block ' : ''}w-full max-w-[1206px] mx-auto px-4 pt-8 mb-8`} />}
-      <WebAnalyticsConsentNotice language={currentLanguage} />
       <div className="footer-main" data-background={bgLoaded ? 'ready' : undefined}>
         <div className="container footer-main__inner">
           <HeaderBrand href={getLocalizedUrl('/')} variant="footer" />
