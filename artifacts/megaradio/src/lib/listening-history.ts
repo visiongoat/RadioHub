@@ -22,6 +22,7 @@ export class ListeningClock {
   constructor(
     private audio: Pick<HTMLAudioElement, 'currentTime'>,
     private enqueue: (batch: ListeningBatch) => void,
+    private onProgress?: (stationId: string, seconds: number) => void,
     private now = () => performance.now(),
     private uuid = () => crypto.randomUUID(),
   ) {}
@@ -55,9 +56,13 @@ export class ListeningClock {
       return;
     }
     const credit = Math.max(this.credited, Math.min(progress, elapsed));
-    if (this.userId && this.station) this.seconds += credit - this.credited;
+    const seconds = credit - this.credited;
     this.credited = credit;
     this.lastPosition = position;
+    if (this.station && seconds > 0) {
+      if (this.userId) this.seconds += seconds;
+      this.onProgress?.(this.station._id, seconds);
+    }
   }
   suspend() { this.flush(); this.playing = false; }
   flush() {

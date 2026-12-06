@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { authQueryOptions, type AuthQueryResponse } from '@/lib/auth-query';
 import { apiFetch } from '@/lib/queryClient';
 import { ListeningClock, ListeningOutbox, type ListeningStation } from '@/lib/listening-history';
+import { recordWebListeningProgress } from '@/lib/analytics-runtime';
 
 export function useListeningHistory(audio: HTMLAudioElement | null) {
   const { data: auth } = useQuery(authQueryOptions);
@@ -53,7 +54,7 @@ export function useListeningHistory(audio: HTMLAudioElement | null) {
   useEffect(() => {
     if (!audio) return;
     const queue = outbox.current!;
-    const meter = new ListeningClock(audio, batch => queue.enqueue(batch));
+    const meter = new ListeningClock(audio, batch => queue.enqueue(batch), recordWebListeningProgress);
     meter.setUser(owner.current);
     meter.setStation(selected.current);
     clock.current = meter;
