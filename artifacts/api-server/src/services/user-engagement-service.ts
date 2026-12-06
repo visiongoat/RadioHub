@@ -3,6 +3,7 @@ import { pgCommunityFavorites, pgPublicProfile, pgRateStation, pgRecentlyPlayed,
 import { getCommunityProfiles, invalidateCommunityProfiles } from './community-profiles';
 import { ensurePostgresUser } from '../data/auth-token-store';
 import { publicStationCache } from '../public-station-cache';
+import type { ProfileSocialLinks } from '@workspace/seo-shared/profile-social-links';
 
 async function invalidatePublicProfileSummaries(...userIds: string[]): Promise<void> {
     // Keys begin with the canonical ID so a mutation refreshes every slug,
@@ -61,6 +62,8 @@ export interface UserProfile {
     slug: string;
     avatar?: string;
     isPublic: boolean;
+    isPremium?: boolean;
+    socialLinks?: ProfileSocialLinks;
     followersCount?: number;
     followingCount?: number;
     isFollowing?: boolean;

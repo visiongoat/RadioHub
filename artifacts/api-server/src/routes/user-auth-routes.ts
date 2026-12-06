@@ -12,6 +12,7 @@ import { pgListAuthEvents } from '../data/postgres-api-access-store';
 import { logger } from '../utils/logger';
 import { PASSWORD_RESET_TTL_MS, passwordMailTransport, sendPasswordResetEmail } from '../services/password-reset-mail';
 import { publicUserIdentity } from '../utils/public-user-identity';
+import { parseProfileSocial } from '@workspace/seo-shared/profile-social-links';
 import { needsGeneratedHandle } from '../utils/user-handle';
 import { invalidateCommunityProfiles } from '../services/community-profiles';
 import { SEO_LANGUAGES } from '@workspace/seo-shared/seo-config';
@@ -1364,6 +1365,7 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
                 isPublicProfile: user.isPublicProfile,
                 preferences: user.preferences,
                 notificationSettings: notificationSettingsFor(user),
+                profileSocial: parseProfileSocial(user.profileSocial),
                 followersCount: actualFollowersCount,
                 followingCount: actualFollowingCount,
                 favoriteStationsCount: favoriteCount,
@@ -1415,6 +1417,10 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
             const parsed = authProfileSchema.safeParse(req.body);
             if (!parsed.success) return void res.status(400).json({ error: 'Invalid profile fields', fields: parsed.error.flatten().fieldErrors });
             const { password, ...profilePatch } = parsed.data;
+            const profileSocial = parseProfileSocial(req.body?.profileSocial);
+            if (req.body?.profileSocial !== undefined && !profileSocial) {
+                return void res.status(400).json({ error: 'Invalid social profile links' });
+            }
             if (password?.trim()) {
                 return void res.status(400).json({ code: 'USE_PASSWORD_SETTINGS', error: 'Use account password settings to update your password' });
             }
@@ -1422,7 +1428,7 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
             if (!existing) {
                 return void res.status(404).json({ error: 'User not found' });
             }
-            const changes: Record<string, any> = { ...profilePatch };
+            const changes: Record<string, any> = { ...profilePatch, ...(profileSocial && { profileSocial }) };
             if (changes.email && changes.email !== existing.email?.toLowerCase()) {
                 const other = await pgFindUserByEmail(changes.email);
                 if (other && String(other._id) !== userId) return void res.status(409).json({ error: 'Email is already in use' });
@@ -1453,7 +1459,7 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
             };
             res.json({
                 message: 'Profile updated successfully',
-                user: userData
+                user: { ...userData, profileSocial: parseProfileSocial(user.profileSocial) }
             });
         }
         catch (error: any) {

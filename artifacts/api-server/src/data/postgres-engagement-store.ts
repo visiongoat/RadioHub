@@ -9,6 +9,9 @@ import { resolveLegacyUserHandle } from './user-handle-store';
 import {stationCardSelection,stationCardFromPostgres} from './station-read-store';
 
 import { publicListeningSecondsSql } from './public-listening-total-sql';
+import { canonicalGenreTags } from '../seo/genre-canonical';
+import { subscriptionAccess } from '@workspace/db-shared/subscription-access';
+import { parseProfileSocial } from '@workspace/seo-shared/profile-social-links';
 
 const pool = () => getPostgresPool();
 
@@ -46,28 +49,47 @@ export async function pgResolveUserId(value: string): Promise<string | null> {
   return result.rows[0]?.id ?? await resolveLegacyUserHandle(value);
 }
 
-/** Recheck privacy before serving cached public profile data; revision isolates prior edits. */
+const publicProfileSubscriptionColumns = `
+  sub.plan AS premium_plan, sub.is_active AS premium_active, sub.expires_at AS premium_expires_at
+`;
+
+interface PublicProfileSubscriptionRow {
+  premium_plan?: string | null;
+  premium_active?: boolean | null;
+  premium_expires_at?: Date | string | null;
+}
+
+function publicProfileHasPremium(row: PublicProfileSubscriptionRow): boolean {
+  return row.premium_plan?.startsWith('premium_') === true && subscriptionAccess({
+    plan: row.premium_plan,
+    isActive: row.premium_active,
+    expiresAt: row.premium_expires_at,
+  }).active;
+}
+
+/** Recheck privacy and premium expiry before serving cached public profile data. */
 export async function pgPublicProfileCacheIdentity(value: string): Promise<string | null> {
-  const result = await pool().query<{ id: string; revision: string }>(
-    `SELECT id,updated_at::text AS revision FROM users
-     WHERE (id=$1 OR slug=$1 OR username=$1) AND is_public_profile=true AND status='active' LIMIT 1`, [value],
+  const result = await pool().query<{ id: string; revision: string } & PublicProfileSubscriptionRow>(
+    `SELECT u.id,u.updated_at::text AS revision,${publicProfileSubscriptionColumns}
+     FROM users u LEFT JOIN subscriptions sub ON sub.user_id=u.id
+     WHERE (u.id=$1 OR u.slug=$1 OR u.username=$1) AND u.is_public_profile=true AND u.status='active' LIMIT 1`, [value],
   );
   const row = result.rows[0];
   if (!row) {
     const legacyId = await resolveLegacyUserHandle(value);
     return legacyId ? pgPublicProfileCacheIdentity(legacyId) : null;
   }
-  return row ? `${row.id}:${row.revision}` : null;
+  return `${row.id}:${row.revision}:${publicProfileHasPremium(row) ? 'premium' : 'standard'}`;
 }
 
 export async function pgPublicProfile(value: string, currentUserId?: string): Promise<any | null> {
   const result = await pool().query(
-    `SELECT u.*,
+    `SELECT u.*,${publicProfileSubscriptionColumns},
        ((${publicListeningSecondsSql}) / 60)::float8 AS listening_minutes,
        (SELECT count(*)::int FROM user_follows f WHERE f.following_id=u.id) followers_count,
        (SELECT count(*)::int FROM user_follows f WHERE f.follower_id=u.id) following_count,
        EXISTS(SELECT 1 FROM user_follows f WHERE f.follower_id=$2 AND f.following_id=u.id) is_following
-     FROM users u
+     FROM users u LEFT JOIN subscriptions sub ON sub.user_id=u.id
      WHERE (u.id=$1 OR u.slug=$1 OR u.username=$1) AND u.is_public_profile=true AND u.status='active' LIMIT 1`,
     [value, currentUserId || ""],
   );
@@ -96,22 +118,34 @@ export async function pgPublicProfile(value: string, currentUserId?: string): Pr
       [user.id],
     ) : null,
   ]);
-  const genres = new Map<string, number>();
+  const genres = new Map<string, { count: number; primaryCount: number }>();
   const countries = new Map<string, number>();
   for (const station of favorites.rows) {
-    for (const tag of (station.tags_raw || "").split(",")) {
-      const key = tag.trim().toLowerCase();
-      if (key.length > 2) genres.set(key, (genres.get(key) || 0) + 1);
+    const tags = [...new Set(canonicalGenreTags(station.tags_raw || "").split(",")
+      .map(tag => tag.normalize("NFKC").trim().toLowerCase().replace(/[\s_]+/g, "-"))
+      .filter(tag => tag.length > 2 && tag !== "unknown"))];
+    const primary = tags[0];
+    for (const tag of tags) {
+      const counts = genres.get(tag) ?? { count: 0, primaryCount: 0 };
+      counts.count++;
+      if (tag === primary) counts.primaryCount++;
+      genres.set(tag, counts);
     }
     const country = station.country?.trim();
     if (country) countries.set(country, (countries.get(country) || 0) + 1);
   }
-  const total = favorites.rowCount || 0;
-  const ranked = (values: Map<string, number>, key: string) =>
-    [...values.entries()]
-      .map(([name, count]) => ({ [key]: name, count, percentage: total ? Math.round(count / total * 100) : 0 }))
-      .sort((a, b) => b.count - a.count)
-      .slice(0, 10);
+  const total = favorites.rows.length;
+  const percentage = (count: number) => total ? Math.round(count / total * 100) : 0;
+  const favoriteGenres = [...genres]
+    .sort(([aTag, a], [bTag, b]) =>
+      b.count - a.count || b.primaryCount - a.primaryCount || aTag.localeCompare(bTag, "en"))
+    .slice(0, 10)
+    .map(([genre, {count}]) => ({ genre, count, percentage: percentage(count) }));
+  const favoriteCountries = [...countries]
+    .map(([country, count]) => ({ country, count, percentage: percentage(count) }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 10);
+  const social = user.is_public_profile === true ? parseProfileSocial(user.source?.profileSocial) : undefined;
   return {
     _id: user.id,
     ...publicUserIdentity({ ...user, profileImageUrl: user.source?.profileImageUrl }),
@@ -121,14 +155,16 @@ export async function pgPublicProfile(value: string, currentUserId?: string): Pr
     favoriteStationsCount: total,
     totalListeningMinutes: user.listening_minutes,
     isPublic: user.is_public_profile,
+    isPremium: publicProfileHasPremium(user),
+    ...(social?.enabled && Object.keys(social.links).length > 0 && { socialLinks: social.links }),
     followersCount: user.followers_count,
     followingCount: user.following_count,
     isFollowing: user.is_following,
     listeningStats: {
-      totalListenHours: user.listening_minutes / 60,
+      totalListenHours: user.listening_minutes == null ? null : user.listening_minutes / 60,
       uniqueStationsListened: null,
-      favoriteGenres: ranked(genres, "genre"),
-      favoriteCountries: ranked(countries, "country"),
+      favoriteGenres,
+      favoriteCountries,
       ...(recentListening?.rows[0] && { topRecentGenre: recentListening.rows[0].genre }),
       peakListeningHours: [],
       joinedDate: new Date(user.created_at).toISOString(),

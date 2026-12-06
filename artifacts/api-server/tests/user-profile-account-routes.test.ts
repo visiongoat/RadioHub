@@ -412,3 +412,27 @@ test('directory follow state is authenticated, bounded and fetched once for the 
   for (const ids of ['', 'not-an-id', Array.from({length:101},(_,i)=>i.toString(16).padStart(24,'0')).join(',')]) assert.equal((await request('/api/user/following-status?ids='+ids)).status,400);
   assert.equal(followingQueries.length,1);
 });
+
+test('profile social links are private account settings until published and survive unrelated saves', async () => {
+  const path = '/api/auth/profile';
+  const invalid = await request(path, 'PUT', { profileSocial: { enabled: true, links: { spotify: 'https://open.spotify.com/track/1' } } });
+  assert.equal(invalid.status, 400);
+  assert.equal(writes.length, 0);
+
+  const response = await request(path, 'PUT', { profileSocial: { enabled: false, links: {
+    facebook: 'https://www.facebook.com/profile.php?id=123&ref=example', appleMusic: 'https://music.apple.com/tr/profile/megafm',
+    tiktok: 'tiktok.com/@megafm?_t=example', threads: 'threads.net/@megafm?xmt=example',
+    soundcloud: 'soundcloud.com/megafm/#profile', twitch: 'www.twitch.tv/megafm',
+  } } });
+  assert.equal(response.status, 200);
+  const social = { enabled: false, links: {
+    facebook: 'https://www.facebook.com/profile.php?id=123', appleMusic: 'https://music.apple.com/tr/profile/megafm',
+    tiktok: 'https://tiktok.com/@megafm', threads: 'https://threads.net/@megafm',
+    soundcloud: 'https://soundcloud.com/megafm', twitch: 'https://www.twitch.tv/megafm',
+  } };
+  assert.deepEqual((await response.json()).user.profileSocial, social);
+  assert.deepEqual((await (await request('/api/auth/me', 'GET')).json()).user.profileSocial, social);
+  const renamed = await request(path, 'PUT', { fullName: 'Updated name' });
+  assert.deepEqual((await renamed.json()).user.profileSocial, social);
+  assert.equal(writes.at(-1)?.patch.profileSocial, undefined);
+});
