@@ -44,11 +44,9 @@ Native getter tabanlı GTM kapısı Astra kod incelemesinden geçti. Aktivasyon
   depolama yeniden çalışırsa, henüz 180 günü dolmamış bu eski grant tekrar
   geçerli olabilir. Mevcut belgeyi durdurmak, gelecekteki belgeler için kalıcı
   ret garantisi değildir.
-- Footer gizlilik girişi, Google ölçümü yapılandırılmışsa `googlefc` hazır
-  olmasa da kullanılabilir. İlk tercih `unknown` iken yalnız uygun public
-  sayfalarda footer ana gridinden önce mütevazı, tam genişlikte satır içi
-  bildirim bulunur. İzin verme ve izin vermeden devam etme eylemleri eşittir;
-  otomatik modal, sabit overlay veya oynatıcıyı örten ilk ziyaret bildirimi yoktur.
+- Google ölçümü yapılandırılmışsa sayfa altındaki Gizlilik ve çerez ayarları
+  bağlantısı `googlefc` hazır olmasa da kullanılabilir. Analytics tercihi
+  bu bağlantıdan açılan diyalogda yönetilir.
 - Diyalog yalnız açık kullanıcı eyleminde lazy yüklenir. Ayrı analitik switch'i
   ve Kaydet eylemi vardır; reklam kişiselleştirmesi ve remarketing'in bu GA
   kurulumunda kapalı olduğu belirtilir. Metinler `en`, `de`, `tr`, `es`, `fr`,

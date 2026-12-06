@@ -1,6 +1,13 @@
 import { useTranslation } from '@/hooks/useTranslation';
 import { ANDROID_APP_LISTING, APPLE_APP_LISTING, applicationDownloadCopy } from '@/lib/application-downloads';
 
+const playIconParts = [
+  { left: '9.43%', top: 0 },
+  { left: '3.13%', top: '5.93%' },
+  { left: '59.59%', top: '31.5%' },
+  { left: '9.23%', top: '52.32%' },
+];
+
 export function StationAppDownloads() {
   const { language, t } = useTranslation();
   const copy = applicationDownloadCopy(language);
@@ -15,7 +22,17 @@ export function StationAppDownloads() {
       <div className="station-about__badges">
         {stores.map(({ name, icon, description, href }) => (
           <a key={name} href={href} target="_blank" rel="noopener noreferrer">
-            <img src={`/images/about-applications/${icon}.svg`} alt="" width={24} height={24} />
+            {icon === 'apple' ? (
+              <span className="station-about__store-icon" aria-hidden="true">
+                <img src="/icons/playing-section/store-apple.svg" alt="" />
+              </span>
+            ) : (
+              <span className="station-about__store-icon station-about__google-icon" aria-hidden="true">
+                {playIconParts.map((position, index) => (
+                  <img key={position.left} src={`/icons/playing-section/store-play-${index + 1}.svg`} alt="" style={position} />
+                ))}
+              </span>
+            )}
             <span><small>{description}</small><strong>{name}</strong></span>
           </a>
         ))}

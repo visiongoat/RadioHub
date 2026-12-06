@@ -7,7 +7,7 @@ const state = vi.hoisted(() => ({ location: '/tr/istasyon/kral-fm', initialSsr: 
 vi.mock('wouter', () => ({ useLocation: () => [state.location], Link: ({ href, children, ...props }: any) => <a href={href} {...props}>{children}</a> }));
 vi.mock('@/hooks/useTranslation', () => ({ useTranslation: () => ({ t: (key: string, fallback: string) => key === 'nav_stations' ? 'Fixture directory label' : fallback }) }));
 vi.mock('@/utils/ssr-seo-head', () => ({ preserveInitialSsrHead: () => state.initialSsr }));
-import { BreadcrumbOverrideProvider, RouteBreadcrumbs, useBreadcrumbLastItemName } from '../src/components/RouteBreadcrumbs';
+import { BreadcrumbOverrideProvider, getStationBreadcrumbParents, RouteBreadcrumbs, useBreadcrumbLastItemName } from '../src/components/RouteBreadcrumbs';
 import { StationDirectoryContext } from '../src/hooks/useStationDirectory';
 beforeEach(() => {
   state.initialSsr = false;
@@ -30,6 +30,11 @@ function setSsrCanonical(canonical: string) {
   document.head.appendChild(link);
 }
 const currentLink = () => document.querySelector('a[aria-current="page"]');
+
+it('keeps the Turkish home entry on the station trail while translations load', () => {
+  expect(getStationBreadcrumbParents({ stationOrigin: '/tr' }, '/tr/istasyon/mangoradio', () => 'Home'))
+    .toEqual([{ name: 'Ana Sayfa', path: '/tr' }]);
+});
 
 it.each(ACTIVE_SITEMAP_LANGUAGES)('%s station breadcrumb uses the plural catalog path, retaining the singular detail URL', language => {
   const translations = URL_TRANSLATIONS[language];

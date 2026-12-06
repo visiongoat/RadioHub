@@ -1,12 +1,3 @@
-.privacy-consent-card {
-  display: grid;
-  gap: 14px;
-  padding: 16px;
-  border: 1px solid #414141;
-  border-radius: 12px;
-  background: #1b1b1e;
-  color: white;
-}
 .privacy-consent-copy {
   display: flex;
   align-items: start;
@@ -24,14 +15,6 @@
   border-radius: 10px;
 }
 .privacy-brand img { width: 100%; height: 100%; }
-.privacy-consent-actions {
-  display: grid;
-  min-width: 0;
-  gap: 8px;
-  justify-items: stretch;
-}
-.privacy-consent-actions > button { justify-self: center; }
-.privacy-consent-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .privacy-consent-choice {
   display: inline-flex;
   align-items: center;
@@ -50,11 +33,3 @@
 }
 .privacy-consent-choice:hover { background: #ff75b7; }
 .privacy-consent-choice:focus-visible { outline: 2px solid white; outline-offset: 3px; }
-@media (min-width: 1024px) {
-  .privacy-consent-card {
-    grid-template-columns: minmax(0, 1fr) minmax(310px, 360px);
-    align-items: center;
-    gap: 24px;
-    padding: 16px 20px;
-  }
-}

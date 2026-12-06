@@ -3,20 +3,19 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ACTIVE_SITEMAP_LANGUAGES } from '@workspace/seo-shared/seo-config';
-import PrivacySettingsButton, { WebAnalyticsConsentNotice } from '../src/components/ads/PrivacySettingsButton';
+import PrivacySettingsButton from '../src/components/ads/PrivacySettingsButton';
 import { getWebAnalyticsCopy, WEB_ANALYTICS_COPY } from '../src/lib/web-analytics-copy';
 import { setWebAnalyticsConsent } from '../src/lib/web-analytics-consent';
-import { publicMeasurementUrl, suspendGoogleMeasurement } from '../src/lib/google-tag-manager';
+import { suspendGoogleMeasurement } from '../src/lib/google-tag-manager';
 
 const state = vi.hoisted(() => ({
-  configured: true, publicPage: true, locked: false, saveSucceeds: true,
+  configured: true, locked: false, saveSucceeds: true,
   choice: 'unknown' as 'unknown' | 'denied' | 'granted',
   listeners: new Set<() => void>(),
 }));
 vi.mock('../src/lib/google-tag-manager', () => ({
   isGoogleMeasurementConfigured: () => state.configured,
   isGoogleMeasurementLocked: () => state.locked,
-  publicMeasurementUrl: vi.fn(() => state.publicPage ? `${window.location.origin}/en` : null),
   suspendGoogleMeasurement: vi.fn(() => { state.locked = true; }),
 }));
 vi.mock('../src/lib/web-analytics-consent', () => ({
@@ -41,7 +40,7 @@ vi.mock('../src/lib/web-analytics-consent', () => ({
 
 const host = window as any;
 beforeEach(() => {
-  state.configured = true; state.publicPage = true; state.locked = false;
+  state.configured = true; state.locked = false;
   state.saveSucceeds = true; state.choice = 'unknown';
   delete host.googlefc;
   vi.clearAllMocks();
@@ -50,7 +49,6 @@ afterEach(() => { cleanup(); delete host.googlefc; expect(state.listeners.size).
 
 function renderFooter(language = 'en') {
   return render(<footer>
-    <WebAnalyticsConsentNotice language={language} />
     <PrivacySettingsButton language={language} />
   </footer>);
 }
@@ -76,68 +74,15 @@ it('has complete immutable copy in exactly the 14 supported locales', () => {
   expect(getWebAnalyticsCopy('toString')).toBe(WEB_ANALYTICS_COPY.en);
 });
 
-it.each(ACTIVE_SITEMAP_LANGUAGES)('%s: offers equal inline choices, translated labels and direction without opening a dialog', language => {
-  renderFooter(language);
-  const copy = getWebAnalyticsCopy(language);
-  const notice = screen.getByRole('region', { name: copy.noticeTitle });
-  expect(notice.closest('footer')).not.toBeNull();
-  expect(notice).toHaveAttribute('dir', copy.direction);
-  expect(notice).toHaveAttribute('lang', language);
-  expect(notice).toHaveClass('w-full');
-  expect(notice.className).not.toMatch(/fixed|absolute|sticky/);
-  const allow = within(notice).getByRole('button', { name: copy.allow, exact: true });
-  const deny = within(notice).getByRole('button', { name: copy.continueWithout, exact: true });
-  expect(allow.className).toBe(deny.className);
-  expect(allow.tabIndex).toBe(deny.tabIndex);
-  expect(within(notice).getByRole('button', { name: copy.settings, exact: true })).toBeVisible();
-  expect(screen.getByRole('button', { name: copy.privacySettings })).toBeVisible();
+it('shows only the privacy settings entry when analytics is configured', () => {
+  const view = renderFooter('tr');
+  const trigger = screen.getByRole('button', { name: WEB_ANALYTICS_COPY.tr.privacySettings });
+  expect(trigger).toHaveAttribute('lang', 'tr');
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(setWebAnalyticsConsent).not.toHaveBeenCalled();
-  expect(suspendGoogleMeasurement).not.toHaveBeenCalled();
-  expect(document.querySelector('script[src*="google"]')).toBeNull();
-  expect(publicMeasurementUrl).toHaveBeenCalledWith(window.location.href, window.location.origin);
-});
-
-it.each(['granted', 'denied'] as const)('hides the notice after an existing %s choice but keeps privacy settings available', choice => {
-  state.choice = choice;
-  renderFooter();
-  expect(screen.queryByTestId('web-analytics-notice')).toBeNull();
-  expect(screen.getByTestId('privacy-settings')).toBeVisible();
-});
-
-it('does not show a notice on non-public pages or without a configured Google measurement', () => {
-  state.publicPage = false;
-  const view = renderFooter();
-  expect(screen.queryByTestId('web-analytics-notice')).toBeNull();
-  expect(screen.getByTestId('privacy-settings')).toBeVisible();
   state.configured = false;
-  view.rerender(<footer><WebAnalyticsConsentNotice language="en" /><PrivacySettingsButton language="en" /></footer>);
+  view.rerender(<footer><PrivacySettingsButton language="tr" /></footer>);
   expect(screen.queryByRole('button')).toBeNull();
-});
-
-it.each([['Allow', 'granted'], ['Continue without', 'denied']] as const)('%s persists only the explicit analytics choice', (label, choice) => {
-  const show = vi.fn();
-  host.googlefc = { callbackQueue: [], showRevocationMessage: show };
-  renderFooter();
-  fireEvent.click(screen.getByRole('button', { name: label, exact: true }));
-  expect(setWebAnalyticsConsent).toHaveBeenCalledTimes(1);
-  expect(setWebAnalyticsConsent).toHaveBeenCalledWith(choice);
-  expect(screen.queryByTestId('web-analytics-notice')).toBeNull();
-  expect(screen.getByTestId('privacy-settings')).toHaveFocus();
-  expect(show).not.toHaveBeenCalled();
-  expect(suspendGoogleMeasurement).not.toHaveBeenCalled();
-  expect(host.googlefc.callbackQueue).toHaveLength(4);
-});
-
-it.each(['allow', 'continueWithout'] as const)('keeps a translated footer alert on failed %s persistence even when the store fails closed', command => {
-  state.saveSucceeds = false;
-  renderFooter('tr');
-  fireEvent.click(screen.getByRole('button', { name: WEB_ANALYTICS_COPY.tr[command], exact: true }));
-  expect(screen.getByRole('alert')).toHaveTextContent(WEB_ANALYTICS_COPY.tr.saveError);
-  expect(screen.queryByTestId('web-analytics-notice')).toBeNull();
-  expect(state.choice).toBe('denied');
-  expect(screen.getByTestId('web-analytics-settings')).toBeVisible();
-  expect(screen.queryByRole('dialog')).toBeNull();
 });
 
 it.each(ACTIVE_SITEMAP_LANGUAGES)('%s: opens an accessible translated dialog with analytics off until explicitly saved', async language => {
@@ -176,38 +121,6 @@ it('leaves the dialog open with a translated error when saving fails, and permit
   fireEvent.click(within(dialog).getByRole('switch'));
   fireEvent.click(within(dialog).getByRole('button', { name: WEB_ANALYTICS_COPY.he.save }));
   expect(screen.queryByRole('dialog')).toBeNull();
-  expect(screen.queryByTestId('web-analytics-notice')).toBeNull();
-});
-
-it('keeps the inline Settings dialog and failure alert mounted when the store changes from unknown to denied', async () => {
-  state.saveSucceeds = false;
-  renderFooter();
-  fireEvent.click(screen.getByTestId('web-analytics-settings'));
-  const dialog = await screen.findByRole('dialog');
-  fireEvent.click(within(dialog).getByRole('switch'));
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Save', exact: true }));
-  expect(state.choice).toBe('denied');
-  expect(screen.queryByTestId('web-analytics-notice')).toBeNull();
-  expect(dialog).toBeVisible();
-  expect(within(dialog).getByRole('alert')).toHaveTextContent(WEB_ANALYTICS_COPY.en.saveError);
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Close', exact: true }));
-  await waitFor(() => expect(screen.getByTestId('privacy-settings')).toHaveFocus());
-});
-
-it('can retry a failed inline choice through Settings and restore focus to the persistent privacy entry', async () => {
-  state.saveSucceeds = false;
-  renderFooter();
-  fireEvent.click(screen.getByRole('button', { name: 'Allow', exact: true }));
-  expect(screen.getByRole('alert')).toHaveTextContent(WEB_ANALYTICS_COPY.en.saveError);
-  fireEvent.click(screen.getByTestId('web-analytics-settings'));
-  const dialog = await screen.findByRole('dialog');
-  expect(screen.queryByRole('alert')).toBeNull();
-  state.saveSucceeds = true;
-  fireEvent.click(within(dialog).getByRole('button', { name: 'Save', exact: true }));
-  expect(screen.queryByRole('dialog')).toBeNull();
-  expect(screen.queryByRole('alert')).toBeNull();
-  expect(setWebAnalyticsConsent).toHaveBeenLastCalledWith('denied');
-  await waitFor(() => expect(screen.getByTestId('privacy-settings')).toHaveFocus());
 });
 
 it('can explicitly decline from the default-off dialog without any advertising consent', async () => {
@@ -276,10 +189,10 @@ it('shows the separate advertising action only after CMP readiness, even while t
   expect(host.googlefc.showRevocationMessage).not.toHaveBeenCalled();
 });
 
-it('opens from inline Settings only on demand and restores focus there on Escape without saving', async () => {
+it('opens from the footer only on demand and restores focus there on Escape without saving', async () => {
   const user = userEvent.setup();
   renderFooter();
-  const trigger = screen.getByTestId('web-analytics-settings');
+  const trigger = screen.getByTestId('privacy-settings');
   await user.click(trigger);
   const dialog = await screen.findByRole('dialog');
   await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
@@ -288,7 +201,6 @@ it('opens from inline Settings only on demand and restores focus there on Escape
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(trigger).toHaveFocus();
   expect(setWebAnalyticsConsent).not.toHaveBeenCalled();
-  expect(screen.getByTestId('web-analytics-notice')).toBeVisible();
 });
 
 it('contains keyboard focus and restores the footer entry on localized close', async () => {

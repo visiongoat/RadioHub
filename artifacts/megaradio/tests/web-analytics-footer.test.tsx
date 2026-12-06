@@ -6,7 +6,7 @@ import Footer from '../src/components/layout/footer';
 import { getWebAnalyticsCopy } from '../src/lib/web-analytics-copy';
 
 const state = vi.hoisted(() => ({
-  language: 'en', configured: true, publicPage: true,
+  language: 'en', configured: true,
   station: { id: 'playing-station' } as { id: string } | null,
   choice: 'unknown' as 'unknown' | 'denied' | 'granted',
 }));
@@ -22,7 +22,6 @@ vi.mock('@/components/ads/DeferredAdSenseUnit', () => ({ default: () => null }))
 vi.mock('@/lib/google-tag-manager', () => ({
   isGoogleMeasurementConfigured: () => state.configured,
   isGoogleMeasurementLocked: () => false,
-  publicMeasurementUrl: () => state.publicPage ? `${window.location.origin}/en` : null,
   suspendGoogleMeasurement: vi.fn(),
 }));
 vi.mock('@/lib/web-analytics-consent', () => ({
@@ -32,21 +31,19 @@ vi.mock('@/lib/web-analytics-consent', () => ({
 }));
 
 beforeEach(() => {
-  state.language = 'en'; state.configured = true; state.publicPage = true;
+  state.language = 'en'; state.configured = true;
   state.station = { id: 'playing-station' }; state.choice = 'unknown';
   delete (window as any).googlefc;
 });
 afterEach(() => { cleanup(); delete (window as any).googlefc; });
 
-it.each(ACTIVE_SITEMAP_LANGUAGES)('%s: inserts a full-width inline notice before the existing footer grid and keeps player spacing', language => {
+it.each(ACTIVE_SITEMAP_LANGUAGES)('%s: keeps privacy settings and player spacing without a prompt', language => {
   state.language = language;
   render(<Footer />);
   const footer = screen.getByRole('contentinfo');
-  const notice = screen.getByTestId('web-analytics-notice');
-  expect(notice.parentElement).toBe(footer);
-  expect(notice.nextElementSibling).toHaveClass('footer-main');
-  expect(notice.nextElementSibling?.querySelector('.footer-main__inner')).not.toBeNull();
-  expect(notice).toHaveAttribute('dir', getWebAnalyticsCopy(language).direction);
+  expect(screen.queryByTestId('web-analytics-notice')).toBeNull();
+  expect(footer.querySelector('.footer-main__inner')).not.toBeNull();
+  expect(screen.getByTestId('privacy-settings')).toHaveAttribute('dir', getWebAnalyticsCopy(language).direction);
   expect(footer.getAttribute('style')).toContain('144px');
   expect(footer.getAttribute('style')).toContain('safe-area-inset-bottom');
   expect(screen.getByRole('link', { name: 'Privacy Policy', exact: true })).toHaveAttribute('href', `/${language}/privacy-policy`);
@@ -55,7 +52,6 @@ it.each(ACTIVE_SITEMAP_LANGUAGES)('%s: inserts a full-width inline notice before
 });
 
 it('leaves all existing footer geometry untouched when no notice is eligible', () => {
-  state.publicPage = false;
   const view = render(<Footer />);
   const footer = screen.getByRole('contentinfo');
   expect(screen.queryByTestId('web-analytics-notice')).toBeNull();
