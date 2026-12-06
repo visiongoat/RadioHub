@@ -198,6 +198,7 @@ export function createGoogleTagManager(options: {
     initialize, suspend,
     isConfigured: () => configured,
     isLocked: () => locked,
+    isRunning: () => started && !locked,
     dispose: () => { unsubscribe?.(); unsubscribe = undefined; },
     pageView: () => { initialize(); start(); pageView(); },
     structuredEvent: (name:string,params:Record<string,string|number>={})=>{
@@ -239,6 +240,7 @@ export const initializeGoogleTagManager = () => runtime?.initialize();
 export const suspendGoogleMeasurement = () => runtime?.suspend();
 export const isGoogleMeasurementConfigured = (): boolean => runtime?.isConfigured() ?? false;
 export const isGoogleMeasurementLocked = (): boolean => runtime?.isLocked() ?? false;
+export const isGoogleMeasurementRunning = (): boolean => runtime?.isRunning() ?? false;
 export const googlePageView = () => runtime?.pageView();
 export const googleEvent = (name: string, value?: number) => runtime?.event(name, value);
 

@@ -1,18 +1,40 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ListeningClock, ListeningOutbox, type ListeningBatch } from '../src/lib/listening-history';
+import { AnalyticsSession } from '../src/lib/analytics-session';
 
 const batch = (id = 'record-0000000001', userId = 'alice'): ListeningBatch => ({ recordId: id, userId,
   stationId: 'one', stationName: 'One', listenDuration: 30 });
-function setup() {
+function setup(onProgress?: (stationId: string, seconds: number) => void) {
   let now = 0, id = 0;
   const audio = { currentTime: 0 };
   const records: ListeningBatch[] = [];
-  const clock = new ListeningClock(audio, record => records.push(record), () => now, () => `record-${++id}`);
+  const clock = new ListeningClock(audio, record => records.push(record), onProgress, () => now, () => `record-${++id}`);
   clock.setUser('alice'); clock.setStation({ _id: 'one', name: 'One' });
   const advance = (seconds: number, progress = seconds) => { now += seconds * 1000; audio.currentTime += progress; };
   return { audio, clock, records, advance };
 }
 describe('real playback duration', () => {
+  it('reports minute-by-minute web listening during two hours of background playback for a guest', () => {
+    const send = vi.fn();
+    const session = new AnalyticsSession(send);
+    const { clock, records, advance } = setup((stationId, seconds) => session.listeningProgress(stationId, seconds));
+    clock.setUser(null);
+    session.playback({ id: 'one', name: 'One' }, 'playing');
+    session.setActive(false);
+    clock.start();
+    for (let minute = 0; minute < 120; minute++) {
+      advance(60);
+      clock.sample();
+    }
+    advance(120, 0);
+    clock.suspend();
+    session.playback({ id: 'one', name: 'One' }, 'paused');
+    session.heartbeat();
+    expect(send.mock.calls.filter(([name]) => name === 'listening_time')).toEqual(Array.from({ length: 120 }, () =>
+      ['listening_time', expect.objectContaining({ station_id: 'one', duration_seconds: 60 })]));
+    expect(send.mock.calls.some(([name]) => name === 'activity_heartbeat')).toBe(false);
+    expect(records).toHaveLength(0);
+  });
   it('excludes initial loading, buffering and pauses; flushes each second only once', () => {
     const { clock, records, advance } = setup();
     advance(40, 0); clock.flush(); expect(records).toHaveLength(0);
