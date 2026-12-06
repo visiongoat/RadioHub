@@ -7,6 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { apiRequest } from '@/lib/queryClient';
 import { AccountNotifications } from './account-notifications';
 import { useAccountNotifications } from '@/hooks/useAccountNotifications';
+import { useUnreadMessageCount } from '@/hooks/useUnreadMessageCount';
 import { tvPairingLoginReturnTo, withAuthReturnTo } from '@/lib/safe-auth-return';
 import { Link, useLocation } from "wouter";
 import { User } from "lucide-react";
@@ -252,6 +253,7 @@ export default function RadioHeader({
   const notificationUserId = isAuthenticated ? (user?._id || (user as { id?: string } | null)?.id || '') : '';
   const { data: notificationsData } = useAccountNotifications(notificationUserId, 'desktop', 1, true);
   const unreadCount = notificationsData?.unreadCount ?? 0;
+  const unreadMessages = useUnreadMessageCount(notificationUserId, true);
   const currentPath = (englishPath || cleanPath).replace(/\/$/, '');
   const genresActive = currentPath === '/genres' || currentPath.startsWith('/genres/');
 
@@ -1129,6 +1131,19 @@ export default function RadioHeader({
                       <span aria-hidden="true" data-testid="notification-unread-indicator" className="absolute bg-[#FF4199]" style={{ width: '8px', height: '8px', borderRadius: '30px', top: '1px', right: '0px' }} />
                     )}
                   </button>
+
+                  <Link href={getLocalizedUrl('/profile/messages')} data-testid="link-desktop-messages"
+                    className="relative hidden size-[38px] shrink-0 items-center justify-center rounded-[5px] bg-[#1D1D1D] transition-colors hover:bg-[#2A2A2A] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#FF4199] xl:flex"
+                    aria-label={profileNavLabel('messages', 'messages')}
+                    aria-current={currentPath.startsWith('/profile/messages') ? 'page' : undefined}
+                    aria-describedby={unreadMessages > 0 ? 'header-unread-messages' : undefined}
+                    title={profileNavLabel('messages', 'messages')}>
+                    <img src="/icons/header/messages.svg" width={24} height={24} alt="" />
+                    {unreadMessages > 0 && <>
+                      <span className="absolute bottom-2 right-1.5 size-2 rounded-full bg-[#F45F5F]" aria-hidden="true" data-testid="messages-unread-indicator" />
+                      <span id="header-unread-messages" className="sr-only">{t('unread_messages', currentLanguage === 'tr' ? 'Okunmamış mesajlar' : 'Unread messages')} ({unreadMessages})</span>
+                    </>}
+                  </Link>
 
                   {/* 5. User Section - Username + Avatar - Desktop only (xl+) */}
                   <Link 
