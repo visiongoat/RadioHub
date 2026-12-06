@@ -42,11 +42,27 @@ describe('profile settings payload', () => {
     expect(profileSettingsPayload(parsed)).toEqual({
       fullName: 'Alice', email: 'alice@example.test', location: '', isPublicProfile: true,
       preferences: { language: 'he', autoplay: true, playAtLogin: 'FAVORITE' },
+      profileSocial: { enabled: true, links: {} },
     });
   });
   it('ignores injected password fields even if a stale profile form still supplies one', () => {
     const parsed = profileSettingsSchema(copy).parse({ ...defaults, password: ' unused password ' });
     expect(profileSettingsPayload(parsed)).not.toHaveProperty('password');
+  });
+  it('normalizes social links and omits the social patch during unrelated saves', () => {
+    const data = profileSettingsSchema(copy).parse({
+      ...defaults, profileSocial: { enabled: true, links: { instagram: ' instagram.com/megafm/?igsh=tracking ', deezer: '' } },
+    });
+    expect(profileSettingsPayload(data).profileSocial).toEqual({ enabled: true, links: { instagram: 'https://instagram.com/megafm' } });
+    expect(profileSettingsPayload(data, true, false)).not.toHaveProperty('profileSocial');
+    expect(profileSettingsSchema(copy).safeParse({
+      ...data, profileSocial: { enabled: true, links: { instagram: 'https://instagram.com.example.org/megafm' } },
+    }).success).toBe(false);
+  });
+  it('defaults visibility on only for accounts with no saved social setting', () => {
+    expect(profileSettingsDefaults(null).profileSocial).toEqual({ enabled: true, links: {} });
+    const saved = { enabled: false, links: { tiktok: 'https://www.tiktok.com/@tiktok' } };
+    expect(profileSettingsDefaults({ profileSocial: saved } as any).profileSocial).toEqual(saved);
   });
   it('normalizes an unknown stored playback value to the supported default', () => {
     expect(profileSettingsDefaults({ preferences: { playAtLogin: 'legacy', autoplay: false } } as any).play_at_login).toBe('LAST_PLAYED');

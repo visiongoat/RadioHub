@@ -17,7 +17,7 @@ vi.mock('@/lib/queryClient', () => ({ apiRequest: (...args: any[]) => fixture.re
 vi.mock('@/components/ui/select', () => ({
   Select: ({ children, value, onValueChange }: any) => <div><input aria-label="Selected option" value={value} onChange={event => onValueChange(event.target.value)} />{children}</div>, SelectContent: ({ children }: any) => <div>{children}</div>,
   SelectItem: ({ children, value }: any) => <span data-language-option={value}>{children}</span>,
-  SelectTrigger: ({ children }: any) => <div>{children}</div>, SelectValue: ({ placeholder }: any) => <span>{placeholder}</span>,
+  SelectTrigger: ({ id, children }: any) => <div id={id}>{children}</div>, SelectValue: ({ placeholder }: any) => <span>{placeholder}</span>,
 }));
 const user = (id = 'alice') => ({ _id: id, fullName: id === 'alice' ? 'Alice' : 'Bob', email: `${id}@example.test`, avatar: `/${id}.png`, preferences: { language: 'de', autoplay: false, playAtLogin: 'RANDOM' }, isPublicProfile: true, notificationSettings: { pushEnabled: true } });
 const deferred = <T,>() => { let resolve!: (value: T) => void; let reject!: (error: Error) => void; const promise = new Promise<T>((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; };
@@ -130,9 +130,22 @@ it('uploads to actual authenticated avatar endpoint and rolls back failed previe
 });
 it('offers all14 supported profile language values instead of only five', () => {
   const view = mount();
-  expect([...view.container.querySelectorAll('[data-language-option]')].map(x => x.getAttribute('data-language-option')).sort())
+  const languageSelect = view.container.querySelector('#profile-language')!.parentElement!;
+  expect([...languageSelect.querySelectorAll('[data-language-option]')].map(x => x.getAttribute('data-language-option')).sort())
     .toEqual(['en','es','fr','de','pt','it','ru','ar','zh','tr','ja','ko','hi','he'].sort());
   expect(screen.getByLabelText('Zufälliger Sender')).toBeChecked();
+});
+it('allows deleting the last saved social link and submits an empty link map', async () => {
+  fixture.user = { ...user(), profileSocial: { enabled: true, links: { instagram: 'https://instagram.com/alice' } } };
+  mount();
+  fireEvent.click(screen.getByRole('button', { name: 'Instagram entfernen' }));
+  expect(screen.queryByRole('textbox', { name: 'Instagram-Profil' })).not.toBeInTheDocument();
+  const save = screen.getByRole('button', { name: 'Änderungen speichern' });
+  expect(save).toBeEnabled();
+  fireEvent.click(save);
+  await waitFor(() => expect(fixture.request).toHaveBeenCalledWith('PUT', '/api/auth/profile', {
+    body: expect.objectContaining({ profileSocial: { enabled: true, links: {} } }),
+  }));
 });
 it('shows subscription management only for an existing plan and outside the profile save form', () => {
   const view = mount(); expect(screen.queryByText('Manage subscription')).not.toBeInTheDocument();

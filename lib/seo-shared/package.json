@@ -43,6 +43,7 @@
     "./country-name-translations": "./src/country-name-translations.ts",
     "./country-regions": "./src/country-regions.ts",
     "./critical-translation-keys": "./src/critical-translation-keys.ts",
-    "./genre-localization": "./src/genreLocalization.ts"
+    "./genre-localization": "./src/genreLocalization.ts",
+    "./profile-social-links": "./src/profile-social-links.ts"
   }
 }

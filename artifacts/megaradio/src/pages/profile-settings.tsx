@@ -21,6 +21,7 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { ACTIVE_SITEMAP_LANGUAGES, SEO_LANGUAGES } from '@workspace/seo-shared/seo-config';
 import { ManageSubscriptionButton } from '@/components/ManageSubscriptionButton';
 import { ProfileSettingsNotifications } from '@/components/profile-settings-notifications';
+import { ProfileSocialSettings } from '@/components/profile-social-settings';
 import { RouteBreadcrumbs } from '@/components/RouteBreadcrumbs';
 import { getProfileSettingsCopy } from '@/lib/profile-settings-copy';
 import { profileSettingsDefaults, profileSettingsPayload, profileSettingsSchema, type ProfileSettingsData, type SettingsUser } from '@/lib/profile-settings-form';
@@ -28,6 +29,7 @@ import { getLocalizedCountryDisplayName } from '@/utils/localized-country';
 import { invalidateCommunityProfiles, profileListeningTime } from '@/lib/community-profile';
 import { countryFlagUrl, knownCountryCode } from '@/utils/country-flag';
 import { profileAccountCopy } from '@/lib/profile-account-copy';
+import { profileSocialCopy } from '@/lib/profile-social-copy';
 import type { AuthQueryResponse } from '@/lib/auth-query';
 
 const panelClass = 'min-w-0 rounded-[10px] bg-[#151515] p-5 sm:p-[30px]';
@@ -52,6 +54,7 @@ function ProfileSettingsForm({ user }: { user: SettingsUser | null }) {
   const copy = getProfileSettingsCopy(language, localeTranslations);
   const { getLocalizedUrl, changeLanguage } = useSeoRouting();
   const accountCopy = profileAccountCopy(language);
+  const socialCopy = profileSocialCopy(language);
   const avatarRequirements = `${copy.avatarHint} · ≥100×100 px`;
   const active = useRef(true);
   const avatarObjectUrl = useRef('');
@@ -76,7 +79,7 @@ function ProfileSettingsForm({ user }: { user: SettingsUser | null }) {
     refetchOnMount: 'always',
   });
   const languages = SEO_LANGUAGES.filter(item => ACTIVE_SITEMAP_LANGUAGES.some(code => code === item.code));
-  const form = useForm<ProfileSettingsData>({ resolver: zodResolver(profileSettingsSchema(copy)), defaultValues: profileSettingsDefaults(user, language) });
+  const form = useForm<ProfileSettingsData>({ resolver: zodResolver(profileSettingsSchema(copy, socialCopy.invalid)), defaultValues: profileSettingsDefaults(user, language) });
   const { isDirty, errors } = form.formState;
   const autoplay = form.watch('is_autoplay_at_login');
 
@@ -90,11 +93,12 @@ function ProfileSettingsForm({ user }: { user: SettingsUser | null }) {
   }, [user, language, form]);
 
   const updateProfileMutation = useMutation({
-    mutationFn: async (data: ProfileSettingsData) => (await apiRequest('PUT', '/api/auth/profile', {
-      body: profileSettingsPayload(data, data.language !== savedLanguage.current),
+    mutationFn: async ({ data, socialChanged }: { data: ProfileSettingsData; socialChanged: boolean }) => (await apiRequest('PUT', '/api/auth/profile', {
+      body: profileSettingsPayload(data, data.language !== savedLanguage.current, socialChanged),
     })).json() as Promise<{ user?: SettingsUser }>,
-    onSuccess: (result, submitted) => {
+    onSuccess: (result, { data }) => {
       if (!active.current) return;
+      const submitted = { ...data, profileSocial: result.user?.profileSocial ?? data.profileSocial };
       setSaveResult('saved');
       toast({ title: copy.success, description: copy.saved });
       if (result.user?._id === user?._id && result.user) {
@@ -104,6 +108,7 @@ function ProfileSettingsForm({ user }: { user: SettingsUser | null }) {
           ...previous, user: {
             ...previous.user, fullName: updated.fullName, email: updated.email, emailVerified: updated.emailVerified,
             location: updated.location, isPublicProfile: updated.isPublicProfile, preferences: updated.preferences,
+            profileSocial: updated.profileSocial,
           },
         } : previous);
       }
@@ -181,7 +186,8 @@ function ProfileSettingsForm({ user }: { user: SettingsUser | null }) {
   const onSubmit = (data: ProfileSettingsData) => {
     if (savePending.current) return;
     savePending.current = true; submittedDraft.current = form.getValues(); setSaveResult(null);
-    updateProfileMutation.mutate(data);
+    const socialChanged = JSON.stringify(data.profileSocial) !== JSON.stringify(form.formState.defaultValues?.profileSocial);
+    updateProfileMutation.mutate({ data, socialChanged });
   };
   const resetDraft = () => {
     form.reset();
@@ -308,6 +314,10 @@ function ProfileSettingsForm({ user }: { user: SettingsUser | null }) {
             <Link href={getLocalizedUrl('/change-password')}>{accountCopy.managePassword}</Link>
           </Button>
         </div>
+        <section aria-labelledby="profile-social-title" className="mt-6 grid gap-4 border-t border-white/[0.08] pt-5">
+          <ProfileSocialSettings form={form} copy={socialCopy} direction={direction} inputClass={inputClass} switchClass={switchClass}
+            selectTriggerClass={selectTriggerClass} selectContentClass={selectContentClass} selectItemClass={selectItemClass} />
+        </section>
       </section>
       <div className="flex min-w-0 flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <p role={saveResult === 'error' ? 'alert' : 'status'} className={`flex min-w-0 items-center gap-2 text-sm ${saveResult === 'error' ? 'text-[#ff91aa]' : 'text-[#a3a3a3]'}`}>

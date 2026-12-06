@@ -1,14 +1,17 @@
 import { useParams, useLocation } from 'wouter';
 import { useInfiniteQuery, useMutation, useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import { ArrowLeft, ArrowUpRight, Headphones, Heart, Loader2, LockKeyhole, RefreshCw } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import StationCard from '@/components/ui/station-card';
 import { PublicProfileAvatar } from '@/components/ui/public-profile-avatar';
 import { Button } from '@/components/ui/button';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Arrow as PopoverArrow } from '@radix-ui/react-popover';
 import AuthModal from '@/components/auth/auth-modal';
 import { ProfileShare } from '@/components/profile-share';
-import { useToast } from '@/hooks/use-toast';
+import { ProfileSocialLinksRow } from '@/components/profile-social-links';
+import { StationViewIcon } from '@/components/ui/station-view-icon';
 import { apiRequest, getQueryFn } from '@/lib/queryClient';
 import { useAuth } from '@/hooks/useAuth';
 import { useSeoRouting } from '@/hooks/useSeoRouting';
@@ -22,10 +25,13 @@ import NotFound from '@/pages/not-found';
 import { useBreadcrumbLastItemName } from '@/components/RouteBreadcrumbs';
 import { isExplicitlyFailedStation } from '@/utils/station-availability';
 import { genreDisplayName } from '@workspace/seo-shared/genre-localization';
+import type { ProfileSocialLinks } from '@workspace/seo-shared/profile-social-links';
 import './public-profile.css';
 
 interface UserProfileData extends CommunityProfile {
   isPublic?: boolean;
+  isPremium?: boolean;
+  socialLinks?: ProfileSocialLinks;
   bio?: string;
   createdAt?: string;
   followersCount?: number;
@@ -40,19 +46,30 @@ type ProfileQueryKey = readonly [string, { viewer: string; sort?: Sort }];
 interface FollowAction { target: string; follow: boolean; key: ProfileQueryKey; route: string }
 const PAGE_SIZE = 12;
 const summaryContainer = 'container mx-auto max-sm:!px-5';
-const iconButton = 'inline-flex size-11 shrink-0 items-center justify-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#FF4199]';
+const profileCard = 'relative flex min-h-[58px] items-center gap-x-2.5 gap-y-3 rounded-[4px] bg-[#151515] px-3 py-[7px] sm:gap-4 lg:min-h-[155px] lg:gap-[35px] lg:rounded-[10px] lg:px-[30px] lg:py-[29px]';
+const profileAvatar = '!size-[38px] shrink-0 lg:!size-[97px]';
+const profileTitle = 'text-sm font-bold leading-5 lg:text-2xl lg:leading-8';
+const profileAction = 'min-h-11 rounded-[4px] bg-[#FF4199] text-xs font-bold text-white hover:bg-[#e92c83] focus-visible:ring-[#FF4199] lg:text-sm';
+const iconControl = 'inline-flex shrink-0 items-center justify-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#FF4199]';
+const iconButton = `${iconControl} size-11`;
+const profileActionButton = `${iconControl} h-11 w-8 transition-colors lg:w-11 lg:border lg:border-white/10 lg:bg-[#202020] lg:hover:border-white/25 lg:hover:bg-[#292929]`;
+const compactProfileButton = 'group h-11 max-w-[96px] shrink-0 rounded-[4px] p-0 text-xs font-medium text-white hover:bg-transparent focus-visible:ring-[#FF4199] lg:h-[45px] lg:max-w-none lg:text-sm lg:font-bold';
+const compactProfileLabel = 'inline-flex h-[22px] min-w-[50px] max-w-full items-center justify-center rounded-[4px] px-1.5 leading-none lg:h-[45px] lg:px-3';
+const filledProfileLabel = 'bg-[#FF4199] group-hover:bg-[#e92c83]';
 
-function ViewIcon({ list }: { list?: boolean }) {
-  return <span aria-hidden="true" className={`grid size-4 content-center justify-center gap-[1.33px] ${list ? 'grid-cols-[14.67px]' : 'grid-cols-[repeat(2,6.67px)]'}`}>
-    {Array.from({ length: list ? 3 : 6 }, (_, index) => <span key={index} className="h-1 rounded-[.67px] bg-current" />)}
-  </span>;
+function replayChatInvitation(event: PointerEvent<HTMLElement>) {
+  if (event.pointerType !== 'mouse') return;
+  const icon = event.currentTarget.querySelector('.profile-chat-invitation');
+  for (const animation of icon?.getAnimations?.() ?? []) {
+    animation.currentTime = 0;
+    animation.play();
+  }
 }
 
 export default function UserProfile() {
   const params = useParams<{ idOrSlug: string; id: string }>();
   const [location, setLocation] = useLocation();
   const { cleanPath, getLocalizedUrl } = useSeoRouting();
-  const { toast } = useToast();
   const queryClient = useQueryClient();
   const { language, localeTranslations } = useTranslation();
   const labels = publicProfileLabels(language, localeTranslations);
@@ -61,6 +78,7 @@ export default function UserProfile() {
   const [sort, setSort] = useState<Sort>('newest');
   const [listView, setListView] = useState(false);
   const [showChatHint, setShowChatHint] = useState(false);
+  const [followFeedback, setFollowFeedback] = useState<{ message: string; error: boolean } | null>(null);
   const pendingFollow = useRef<{ target: string; route: string } | null>(null);
 
   const routeSegment = cleanPath.match(/^\/users\/([^/?#]+)\/?(?:[?#].*)?$/)?.[1]
@@ -79,7 +97,15 @@ export default function UserProfile() {
     pendingFollow.current = null;
   }, [userIdOrSlug]);
 
-  useEffect(() => { setShowChatHint(false); }, [userIdOrSlug, viewer]);
+  useEffect(() => {
+    setShowChatHint(false);
+    setFollowFeedback(null);
+  }, [userIdOrSlug, viewer]);
+  useEffect(() => {
+    if (!followFeedback) return;
+    const timer = window.setTimeout(() => setFollowFeedback(null), followFeedback.error ? 9000 : 7000);
+    return () => window.clearTimeout(timer);
+  }, [followFeedback]);
   useEffect(() => {
     if (!showChatHint) return;
     const timer = window.setTimeout(() => setShowChatHint(false), 3500);
@@ -97,6 +123,10 @@ export default function UserProfile() {
       const path = context.pageParam === 1 ? `${endpoint}?favLimit=${PAGE_SIZE}${sortQuery}`
         : `/api/user-engagement/profile/${encodeURIComponent(userIdOrSlug || '')}/favorites?page=${context.pageParam}&limit=${PAGE_SIZE}${sortQuery}`;
       const result = await getQueryFn<ProfilePage>({ on401: 'throw' })({ ...context, queryKey: [path] });
+      const visibility = result?.profile?.isPublic ?? result?.profile?.isPublicProfile;
+      if (!result || (context.pageParam === 1 && (typeof visibility !== 'boolean' || (visibility && !result.profile?._id)))) {
+        throw new Error('Invalid public profile response');
+      }
       return { ...result, favorites: Array.isArray(result.favorites) ? result.favorites : [], page: context.pageParam,
         total: result.total ?? result.profile?.favoriteStationsCount };
     },
@@ -110,12 +140,15 @@ export default function UserProfile() {
     refetchOnMount: true,
   });
   const userProfile = profileQuery.data?.pages[0]?.profile;
-  const unavailableError = profileQuery.error instanceof Error && /^(401|403|404):/.test(profileQuery.error.message);
+  const visibility = userProfile?.isPublic ?? userProfile?.isPublicProfile;
+  const accessDenied = /^(403|404):/.test(profileQuery.error?.message ?? '');
+  const unauthorized = /^401:/.test(profileQuery.error?.message ?? '');
+  const unavailable = accessDenied || visibility === false;
+  const canShowProfile = visibility === true && !accessDenied && !unauthorized;
   const targetUserId = userProfile?._id;
   const isOwnProfile = !!targetUserId && viewer === targetUserId;
-  const isPublic = userProfile?.isPublic === true || userProfile?.isPublicProfile === true;
-  const showFavorites = isPublic && userProfile?.privacy?.showFavorites !== false;
-  const showStatistics = isPublic && userProfile?.privacy?.showStatistics !== false;
+  const showFavorites = canShowProfile && userProfile?.privacy?.showFavorites !== false;
+  const showStatistics = canShowProfile && userProfile?.privacy?.showStatistics !== false;
   const favoriteStations = showFavorites ? [...new Map((profileQuery.data?.pages.flatMap(page => page.favorites) || [])
     .filter(station => typeof station?._id === 'string' && !isExplicitlyFailedStation(station)).map(station => [station._id, station])).values()] : [];
   const isFollowing = isAuthenticated && (typeof userProfile?.isFollowing === 'boolean' ? userProfile.isFollowing
@@ -123,10 +156,10 @@ export default function UserProfile() {
 
   // Replace ID aliases without adding another history entry or remounting audio.
   useEffect(() => {
-    if (/^[0-9a-f]{24}$/i.test(userIdOrSlug || '') && userProfile?.slug && userProfile.slug !== userIdOrSlug) {
+    if (canShowProfile && /^[0-9a-f]{24}$/i.test(userIdOrSlug || '') && userProfile?.slug && userProfile.slug !== userIdOrSlug) {
       setLocation(getLocalizedUrl(`/users/${encodeURIComponent(userProfile.slug)}`), { replace: true });
     }
-  }, [userIdOrSlug, userProfile?.slug, getLocalizedUrl, setLocation]);
+  }, [canShowProfile, userIdOrSlug, userProfile?.slug, getLocalizedUrl, setLocation]);
 
   const followMutation = useMutation({
     mutationFn: (action: FollowAction) => apiRequest('POST', `/api/user-engagement/${action.follow ? 'follow' : 'unfollow'}/${encodeURIComponent(action.target)}`),
@@ -142,7 +175,7 @@ export default function UserProfile() {
         } }),
       } : old);
       if (activeIdentity.current.route === action.route && activeIdentity.current.viewer === action.key[1].viewer)
-        toast({ title: action.follow ? labels.followed : labels.unfollowed });
+        setFollowFeedback({ message: action.follow ? labels.followed : labels.unfollowed, error: false });
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['/api/auth/me'] }),
         queryClient.invalidateQueries({ queryKey: [action.key[0]] }),
@@ -152,7 +185,7 @@ export default function UserProfile() {
     },
     onError: (_error, action) => {
       if (activeIdentity.current.route === action.route && activeIdentity.current.viewer === action.key[1].viewer)
-        toast({ title: labels.followFailed, variant: 'destructive' });
+        setFollowFeedback({ message: labels.followFailed, error: true });
     },
   });
 
@@ -177,17 +210,13 @@ export default function UserProfile() {
       followMutation.mutate({ target: pending.target, follow: true, key: [endpoint, { ...queryKey[1], viewer: signedInId }], route: pending.route });
   };
 
-  const displayName = userProfile ? communityDisplayName(userProfile, labels.anonymous) : labels.anonymous;
-  const actions = publicProfileActionLabels(language, displayName);
-  useBreadcrumbLastItemName(userProfile && isPublic && !unavailableError ? displayName : undefined);
+  const profileName = userProfile ? communityDisplayName(userProfile, labels.anonymous) : labels.anonymous;
+  const actions = publicProfileActionLabels(language, profileName);
+  useBreadcrumbLastItemName(canShowProfile ? profileName : undefined);
 
   function handleLockedChat() {
-    if (!isAuthenticated) {
-      pendingFollow.current = null;
-      setShowAuthModal(true);
-      return;
-    }
-    setShowChatHint(visible => !visible);
+    pendingFollow.current = null;
+    setShowAuthModal(true);
   }
 
   if (!userIdOrSlug) return <NotFound />;
@@ -199,36 +228,48 @@ export default function UserProfile() {
       setLocation(`${getLocalizedUrl(pathname)}${query ? `?${query}` : ''}`);
     }
   };
-  const backLink = <a href={getLocalizedUrl('/users')} onClick={event => navigateLink(event, '/users')} className="inline-flex min-h-11 items-center gap-2 rounded-lg text-sm text-[#A8A8A8] transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FF4199]">
-    <ArrowLeft aria-hidden="true" className="h-4 w-4 rtl:rotate-180" />{labels.back}
-  </a>;
+  const direction = language === 'ar' || language === 'he' ? 'rtl' : 'ltr';
 
-  if (profileQuery.isLoading || authLoading) return <div className="min-h-[65vh] bg-[#0E0E0E] px-4 py-6 text-white sm:px-6">
-    <div className="mx-auto max-w-[1206px]">
-      <div role="status" className="rounded-[10px] bg-[#151515] p-3 lg:p-[30px]">
+  if (authLoading || (profileQuery.isPending && profileQuery.fetchStatus !== 'paused')) return <div className="min-h-[65vh] bg-[#0E0E0E] text-white" dir={direction}>
+    <div className={`${summaryContainer} pt-5 lg:pt-[30px]`}>
+      <div role="status" className={profileCard}>
         <span className="sr-only">{labels.loading}</span>
-        <div aria-hidden="true" className="flex min-h-11 animate-pulse items-center gap-3 motion-reduce:animate-none lg:gap-9">
-          <div className="size-[38px] shrink-0 rounded-full bg-white/[0.07] lg:size-[97px]" />
-          <div className="min-w-0 flex-1 space-y-4"><div className="h-4 w-24 rounded bg-white/[0.05]" /><div className="h-8 w-3/4 rounded bg-white/[0.07]" /></div>
+        <div aria-hidden="true" className={`${profileAvatar} rounded-full bg-white/[0.07] motion-safe:animate-pulse`} />
+        <div aria-hidden="true" className="min-w-0 flex-1 space-y-2 motion-safe:animate-pulse">
+          <div className="h-4 w-28 max-w-full rounded bg-white/[0.07]" />
+          <div className="h-3 w-20 max-w-full rounded bg-white/[0.05]" />
         </div>
       </div>
     </div>
   </div>;
 
-  const blockingError = profileQuery.isError && (!profileQuery.isFetchNextPageError || unavailableError);
-  if (blockingError || !userProfile || !isPublic) {
-    const unavailable = unavailableError || (!blockingError && (!userProfile || !isPublic));
-    return <div className="min-h-[65vh] bg-[#0E0E0E] px-4 py-6 text-white sm:px-6"><div className="mx-auto max-w-6xl">{backLink}
-      <section className="mt-5 rounded-3xl border border-white/[0.08] bg-[#171717] px-5 py-14 text-center" aria-live="polite">
-        <LockKeyhole aria-hidden="true" className="mx-auto mb-5 h-9 w-9 text-[#FF4199]" />
-        <h1 className="text-2xl font-bold">{unavailable ? labels.unavailable : labels.error}</h1>
-        <p className="mx-auto mt-3 max-w-md text-sm leading-relaxed text-[#A8A8A8]">{unavailable ? labels.unavailableBody : labels.errorBody}</p>
-        {!unavailable && <Button onClick={() => void profileQuery.refetch()} disabled={profileQuery.isFetching} className="mt-6 min-h-11 bg-[#FF4199] text-black hover:bg-[#ff6aae]"><RefreshCw className="me-2 h-4 w-4" aria-hidden="true" />{labels.retry}</Button>}
-      </section>
-    </div></div>;
+  if (!userProfile || !canShowProfile) {
+    return <div className="min-h-[65vh] bg-[#0E0E0E] text-white" dir={direction}>
+      <div className={`${summaryContainer} pb-[60px] pt-5 lg:pb-[70px] lg:pt-[30px]`}>
+        <section className={`${profileCard} flex-wrap min-[480px]:flex-nowrap`} aria-labelledby="public-profile-status" aria-live="polite">
+          <span aria-hidden="true" className="flex shrink-0">
+            <PublicProfileAvatar profile={{}} name="" size={97} figmaFallback className={profileAvatar} />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h1 id="public-profile-status" className={profileTitle}>{unavailable ? labels.unavailable : labels.error}</h1>
+            <p className="mt-1 text-xs leading-5 text-[#A3A3A3] lg:text-base">{unavailable ? labels.unavailableBody : labels.errorBody}</p>
+          </div>
+          <div className="flex w-full shrink-0 justify-end min-[480px]:w-auto">
+            {unavailable
+              ? <Button asChild className={profileAction}><a href={getLocalizedUrl('/users')} onClick={event => navigateLink(event, '/users')}>
+                <ArrowLeft aria-hidden="true" className="size-4 rtl:rotate-180" />{labels.back}
+              </a></Button>
+              : <Button onClick={() => void profileQuery.refetch()} disabled={profileQuery.isFetching} className={profileAction}>
+                <RefreshCw aria-hidden="true" className="size-4" />{labels.retry}
+              </Button>}
+          </div>
+        </section>
+      </div>
+    </div>;
   }
 
   const favoriteCount = profileQuery.data?.pages.at(-1)?.total ?? userProfile.favoriteStationsCount;
+  const isPremium = userProfile.isPremium === true;
   const listeningLabel = getProfileSettingsCopy(language, localeTranslations).listening;
   const listeningTime = showStatistics ? profileListeningTime(userProfile.totalListeningMinutes, language) : '';
   const preference = publicProfilePreferenceLabels(language);
@@ -242,65 +283,91 @@ export default function UserProfile() {
   const canChat = viewer !== 'anonymous' && isFollowing && !!targetUserId && /^[a-f0-9]{24}$/i.test(targetUserId);
   const chatSearch = `?partner=${encodeURIComponent(targetUserId || '')}`;
   const chatPath = `/profile/messages${chatSearch}`;
+  const sortLabels: Record<Sort, string> = { newest: actions.newest, name: 'A–Z', 'name-desc': 'Z–A' };
   const chatIcon = <span key={targetUserId} aria-hidden="true" data-active={canChat}
-    className={`profile-chat-invitation block size-8 shrink-0 [mask:url(/icons/profile/messages.svg)_center/contain_no-repeat] sm:size-9 lg:size-10 ${canChat ? 'bg-[#FF4199]' : 'bg-[#AAAAAA]'}`} />;
+    className={`profile-chat-invitation block size-5 shrink-0 [mask:url(/icons/profile/messages.svg)_center/contain_no-repeat] lg:size-7 ${canChat ? 'bg-[#FF4199]' : 'bg-[#AAAAAA]'}`} />;
   const profileUrl = `${typeof window === 'undefined' ? 'https://themegaradio.com' : window.location.origin}${getLocalizedUrl(`/users/${encodeURIComponent(userProfile.slug || userIdOrSlug)}`)}`;
-  return <div className="min-h-[65vh] bg-[#0E0E0E] text-white" dir={language === 'ar' || language === 'he' ? 'rtl' : 'ltr'}>
+  return <div className="min-h-[65vh] bg-[#0E0E0E] text-white" dir={direction}>
     <div className={`${summaryContainer} pb-[60px] pt-5 lg:pb-[70px] lg:pt-[30px]`}>
-      <section aria-labelledby="public-profile-name" className="relative flex min-h-[58px] items-center gap-2 rounded-[4px] bg-[#151515] px-3 py-[7px] sm:gap-4 lg:min-h-[155px] lg:gap-[35px] lg:rounded-[10px] lg:px-[30px] lg:py-[29px]">
-        <PublicProfileAvatar key={targetUserId} profile={userProfile} name={displayName} size={97} figmaFallback preview={publicProfilePhotoLabels(language)} className="!size-[38px] shrink-0 lg:!size-[97px]" />
-        <div className="min-w-0 flex-1">
-          <h1 id="public-profile-name" dir="auto" title={displayName} className="truncate text-sm font-bold leading-5 lg:text-2xl lg:leading-8">{displayName}</h1>
-          {showStatistics && <div className="mt-0.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] leading-4 text-[#A3A3A3] lg:text-base lg:leading-5">
+      <section aria-labelledby="public-profile-name" className={`${profileCard} max-sm:gap-x-0 max-[375px]:flex-wrap max-[375px]:gap-y-0 ${isPremium ? 'max-lg:mt-1 max-lg:rounded-ss-none' : ''} ${listeningTime ? 'max-lg:mb-6 max-lg:rounded-ee-none' : ''}`}>
+        <PublicProfileAvatar key={targetUserId} profile={userProfile} name={profileName} size={97} figmaFallback preview={publicProfilePhotoLabels(language)} className={profileAvatar} />
+        <div className="flex min-h-11 min-w-0 flex-1 flex-col justify-center max-sm:ms-2.5 lg:min-h-[58px]">
+          {isPremium && <span className="pointer-events-none self-start max-lg:absolute max-lg:bottom-[calc(100%-1px)] max-lg:start-0 max-lg:rounded-t-[5px] max-lg:bg-[linear-gradient(140deg,#FFB989,#FE8B22_55%,#FE6422)] max-lg:px-2.5 lg:mb-1">
+            <span className="block text-[10px] font-bold uppercase leading-5 tracking-wide text-[#24130C] lg:hidden">Premium</span>
+            <img src="/images/premium/profile-badge.svg" alt="Premium" width={53} height={16} className="hidden h-[26px] w-auto lg:block" />
+          </span>}
+          <h1 id="public-profile-name" dir="auto" title={profileName} className={`${profileTitle} truncate`}>{profileName}</h1>
+          {showStatistics && <div className="mt-0.5 flex flex-col items-start text-xs leading-4 text-[#A3A3A3] lg:flex-row lg:flex-wrap lg:items-center lg:gap-x-4 lg:gap-y-1 lg:text-base lg:leading-5">
             <p className="truncate">{profileNumber(userProfile.followersCount, language)} {language === 'tr' ? 'takipçi' : labels.followers}</p>
-            {listeningTime && <p className="inline-flex max-w-full items-center gap-1.5" title={`${listeningLabel} · ${listeningTime}`}>
-              <Headphones aria-hidden="true" className="size-4 shrink-0 text-[#FF4199]" />
+            {listeningTime && <p className="inline-flex max-w-full items-center gap-1 max-lg:absolute max-lg:end-0 max-lg:top-full max-lg:h-6 max-lg:rounded-b-[5px] max-lg:bg-[#151515] max-lg:px-2.5 lg:gap-1.5" title={`${listeningLabel} · ${listeningTime}`}>
+              <Headphones aria-hidden="true" className="size-3 shrink-0 text-[#FF4199] lg:size-4" />
               <span className="sr-only lg:not-sr-only">{listeningLabel}</span>
-              <bdi className="font-medium text-white">{listeningTime}</bdi>
+              <bdi className="font-medium text-white max-lg:truncate max-lg:tabular-nums">{listeningTime}</bdi>
             </p>}
           </div>}
         </div>
-        <div className="flex shrink-0 items-center sm:gap-1">
-          <ProfileShare key={profileUrl} url={profileUrl} labels={labels} triggerClass={`${iconButton} hover:bg-white/10`} />
-          {isOwnProfile ? <Button asChild className="min-h-11 rounded-[4px] bg-[#FF4199] px-2 text-xs font-bold text-white hover:bg-[#e92c83] sm:px-4 lg:text-sm"><a href={getLocalizedUrl('/profile/settings')} onClick={event => navigateLink(event, '/profile/settings')}>{labels.edit}</a></Button>
+        <div className="flex shrink-0 items-center max-[375px]:basis-full max-[375px]:justify-end lg:gap-4">
+          <ProfileShare key={profileUrl} url={profileUrl} labels={labels} triggerClass={profileActionButton} />
+          {isOwnProfile ? <Button asChild variant="ghost" className={compactProfileButton}>
+            <a href={getLocalizedUrl('/profile/settings')} aria-label={labels.edit} onClick={event => navigateLink(event, '/profile/settings')}>
+              <span className={`${compactProfileLabel} ${filledProfileLabel}`}><span className="truncate">{labels.edit}</span></span>
+            </a>
+          </Button>
             : <>
-              <div className="relative">
-                {canChat ? <a href={`${getLocalizedUrl('/profile/messages')}${chatSearch}`} onClick={event => navigateLink(event, chatPath)}
-                  className={`${iconButton} hover:bg-white/10`} aria-label={actions.message} title={actions.message}>{chatIcon}</a>
-                  : <button type="button" className={`${iconButton} hover:bg-white/10`} aria-label={actions.message} aria-expanded={isAuthenticated ? showChatHint : undefined}
-                    aria-controls={isAuthenticated && showChatHint ? 'profile-follow-to-message' : undefined} onClick={handleLockedChat}
-                    onKeyDown={event => { if (event.key === 'Escape') setShowChatHint(false); }}>{chatIcon}</button>}
-                {isAuthenticated && showChatHint && !canChat && <p id="profile-follow-to-message" role="status" className="absolute end-0 top-full z-20 mt-1 w-48 rounded-md bg-black px-3 py-2 text-center text-xs leading-5 text-white shadow-lg">{actions.followToMessage}</p>}
-              </div>
-              <Button type="button" onClick={handleFollow} aria-label={isFollowing ? labels.unfollow : labels.follow} aria-pressed={isFollowing} disabled={followMutation.isPending || authLoading || !targetUserId}
-                className={`min-h-11 max-w-[105px] rounded-[4px] px-2 py-1 text-center text-[12px] font-bold leading-tight text-white lg:w-[121px] lg:max-w-none lg:px-3 lg:text-sm ${isFollowing ? 'border border-[#FF4199]/50 bg-[#34202D] hover:bg-[#48263a]' : 'bg-[#FF4199] hover:bg-[#e92c83]'}`}>
-                {followMutation.isPending ? <Loader2 aria-hidden="true" className="size-4 animate-spin motion-reduce:animate-none" /> : <span className="truncate">{isFollowing ? labels.following : labels.follow}</span>}
+              {canChat ? <a href={`${getLocalizedUrl('/profile/messages')}${chatSearch}`} onClick={event => navigateLink(event, chatPath)}
+                className={profileActionButton} aria-label={actions.message} onPointerEnter={replayChatInvitation}>{chatIcon}</a>
+                : !isAuthenticated ? <button type="button" className={profileActionButton} aria-label={actions.message}
+                  onClick={handleLockedChat} onPointerEnter={replayChatInvitation}>{chatIcon}</button>
+                : <Popover open={showChatHint} onOpenChange={setShowChatHint}>
+                  <PopoverTrigger type="button" className={profileActionButton} aria-label={actions.message} aria-haspopup={false}
+                    onPointerEnter={replayChatInvitation}>{chatIcon}</PopoverTrigger>
+                  <PopoverContent role="status" side="top" collisionPadding={12}
+                    onOpenAutoFocus={event => event.preventDefault()} onCloseAutoFocus={event => event.preventDefault()}
+                    className="w-48 max-w-[calc(100vw-24px)] rounded-[5px] border-0 bg-black px-3 py-2 text-center text-xs leading-5 text-white shadow-lg motion-reduce:animate-none">
+                    {actions.followToMessage}
+                    <PopoverArrow width={12} height={8} className="fill-black" aria-hidden="true" />
+                  </PopoverContent>
+                </Popover>}
+              <Button type="button" variant="ghost" onClick={handleFollow} aria-label={isFollowing ? labels.unfollow : labels.follow} aria-pressed={isFollowing}
+                disabled={followMutation.isPending || authLoading || !targetUserId} className={`${compactProfileButton} max-lg:ms-[7px] lg:w-[121px]`}>
+                <span className={`${compactProfileLabel} w-full ${isFollowing ? 'border border-[#FF4199]/50 bg-[#34202D] group-hover:bg-[#48263a]' : filledProfileLabel}`}>
+                  {followMutation.isPending ? <Loader2 aria-hidden="true" className="size-4 animate-spin motion-reduce:animate-none" /> : <span className="truncate">{isFollowing ? labels.following : labels.follow}</span>}
+                </span>
               </Button>
             </>}
         </div>
       </section>
+      {userProfile.socialLinks && <ProfileSocialLinksRow links={userProfile.socialLinks} language={language} />}
+      {followFeedback && <div role={followFeedback.error ? 'alert' : 'status'} className="public-profile-feedback">
+        {followFeedback.message}
+      </div>}
       <section className="mt-4 lg:mt-[35px]" aria-labelledby="public-profile-favorites">
-        <div className="mb-5 flex flex-wrap items-start justify-between gap-x-4 gap-y-2 lg:mb-[30px]">
-          <div className="min-w-0">
+        <div className="mb-5 flex items-start justify-between gap-x-2 max-[375px]:flex-col max-[375px]:gap-y-1 lg:mb-[30px] lg:gap-x-4">
+          <div className="min-w-0 flex-1 max-[375px]:w-full">
             <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-              <h2 id="public-profile-favorites" className="break-words text-sm font-bold leading-5 lg:text-[22px] lg:leading-7">{actions.favoritesTitle}</h2>
+              <h2 id="public-profile-favorites" className="text-sm font-bold leading-5 [overflow-wrap:anywhere] lg:text-[22px] lg:leading-7">{actions.favoritesTitle}</h2>
               {showFavorites && showStatistics && typeof favoriteCount === 'number' && <span className="whitespace-nowrap rounded bg-[#262626] px-2 text-[12px] leading-5 text-[#C9C9C9]"><span>{profileNumber(favoriteCount, language)}</span> {stationCountLabel}</span>}
             </div>
-            {genreSummary && <p className="mt-0.5 text-xs leading-5 text-[#A3A3A3] lg:text-base">{genreSummary}</p>}
+            {genreSummary && <p className="mt-0.5 break-words text-xs leading-5 text-[#A3A3A3] lg:text-base">{genreSummary}</p>}
             {bio && <p dir="auto" className="mt-0.5 whitespace-pre-line break-words text-xs leading-5 text-[#A3A3A3] [overflow-wrap:anywhere] lg:text-base">{bio}</p>}
           </div>
-          {showFavorites && (favoriteStations.length > 0 || sort !== 'newest') && <div className="flex shrink-0 items-center gap-1">
-            <Select value={sort} onValueChange={(value: Sort) => setSort(value)}>
-              <SelectTrigger aria-label={preference.sort} className="h-11 w-auto gap-1 border-0 bg-transparent text-sm font-medium text-white [&>svg]:hidden [&[data-state=open]>img]:rotate-180"><SelectValue /><img src="/icons/profile/sort-arrow.svg" alt="" width={24} height={24} className="shrink-0 transition-transform motion-reduce:transition-none" /></SelectTrigger>
-              <SelectContent align="end" className="min-w-[138px] rounded-lg border-white/10 bg-black text-white">
-                <SelectItem className="focus:bg-white/10 focus:text-white hover:bg-white/10" value="newest">{actions.newest}</SelectItem>
-                <SelectItem className="focus:bg-white/10 focus:text-white hover:bg-white/10" value="name">A–Z</SelectItem>
-                <SelectItem className="focus:bg-white/10 focus:text-white hover:bg-white/10" value="name-desc">Z–A</SelectItem>
-              </SelectContent>
-            </Select>
-            <div className="hidden items-center md:flex">
-              <button type="button" aria-label={actions.grid} title={actions.grid} aria-pressed={!listView} className={`${iconButton} text-[#868686] aria-pressed:text-[#FF4199]`} onClick={() => setListView(false)}><ViewIcon /></button>
-              <button type="button" aria-label={actions.list} title={actions.list} aria-pressed={listView} className={`${iconButton} text-[#868686] aria-pressed:text-[#FF4199]`} onClick={() => setListView(true)}><ViewIcon list /></button>
+          {showFavorites && (favoriteStations.length > 0 || sort !== 'newest') && <div className="flex shrink-0 items-center gap-1 max-[375px]:self-end">
+            <DropdownMenu dir={direction}>
+              <DropdownMenuTrigger type="button" aria-label={`${preference.sort}, ${sortLabels[sort]}`}
+                className="group inline-flex h-11 items-center gap-1 rounded ps-2 text-xs font-medium text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#FF4199] lg:gap-2.5 lg:px-3 lg:text-base">
+                {sortLabels[sort]}<img src="/icons/profile/sort-arrow.svg" alt="" width={24} height={24} className="shrink-0 transition-transform group-data-[state=open]:rotate-180 motion-reduce:transition-none" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" collisionPadding={20} className="min-w-[138px] rounded-lg border-0 bg-black p-2.5 text-[#c2c2c2]">
+                {(Object.keys(sortLabels) as Sort[]).filter(value => value !== sort).map(value =>
+                  <DropdownMenuItem key={value} onSelect={() => setSort(value)} className="min-h-8 cursor-pointer px-2 font-medium first:text-white focus:bg-white/10 focus:text-white">
+                    {sortLabels[value]}
+                  </DropdownMenuItem>,
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <div className="hidden items-center lg:flex">
+              <button type="button" aria-label={actions.grid} title={actions.grid} aria-pressed={!listView} className={`${iconButton} text-[#868686] aria-pressed:text-[#FF4199]`} onClick={() => setListView(false)}><StationViewIcon /></button>
+              <button type="button" aria-label={actions.list} title={actions.list} aria-pressed={listView} className={`${iconButton} text-[#868686] aria-pressed:text-[#FF4199]`} onClick={() => setListView(true)}><StationViewIcon list /></button>
             </div>
           </div>}
         </div>

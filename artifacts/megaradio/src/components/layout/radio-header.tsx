@@ -858,7 +858,7 @@ export default function RadioHeader({
 
   return (
     <>
-      <nav className="fixed top-0 left-0 right-0 z-40 w-full text-white">
+      <nav className="fixed left-0 right-0 top-[var(--app-recommendation-inset,0px)] z-40 w-full text-white md:top-0">
         <div className="flex w-full items-center justify-center bg-black">
           {/* Profile chrome spans the viewport; public pages retain the centered container. */}
           {/* CRITICAL: Desktop nav shows at xl(1280px) to prevent overflow on tablet */}
