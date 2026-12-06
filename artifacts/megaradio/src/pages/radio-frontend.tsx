@@ -445,7 +445,7 @@ export default function RadioFrontend({
     return () => clearTimeout(loading);
   }, []);
 
-  const { data: discoverableGenresResponse, isLoading: discoverableGenresLoading } = useQuery({
+  const { data: discoverableGenresResponse } = useQuery({
     queryKey: ['/api/genres/discoverable'],
     queryFn: async () => {
       const response = await fetch('/api/genres/discoverable');
@@ -746,7 +746,7 @@ export default function RadioFrontend({
 
   // Use global player for proper audio handling - MOVE TO TOP TO FIX INITIALIZATION
   const { favorites } = useGlobalPlayer();
-  const { isAuthenticated, user } = useAuth();
+  const { isAuthenticated, isLoading: authLoading, user } = useAuth();
   
   // Popular stations query gating state for TBT optimization
   
@@ -759,12 +759,15 @@ export default function RadioFrontend({
   });
 
   const genres = (genresResponse as any)?.data || [];
-  const folkBanner = {
-    _id: 'genre-folk', name: 'Folk Music', slug: 'folk',
-    discoverableImage: '/uploads/genres/discoverable/genre-4bb1ec26-df03-4398-a3c5-a7ecf8f3b63d.png',
-  };
-  const discoverableGenres = (Array.isArray(discoverableGenresResponse) ? discoverableGenresResponse : [])
-    .filter(genre => genre.slug !== 'rock' && genre.slug !== 'folk').concat(folkBanner);
+  const configuredDiscoverableGenres = Array.isArray(discoverableGenresResponse) ? discoverableGenresResponse : [];
+  const discoverableGenres = [
+    { _id: 'genre-jazz', name: 'Jazz', slug: 'jazz', discoverableImage: undefined },
+    { _id: 'genre-folk', name: 'Folk Music', slug: 'folk',
+      discoverableImage: '/uploads/genres/discoverable/genre-4bb1ec26-df03-4398-a3c5-a7ecf8f3b63d.png' },
+  ].map(genre => {
+    const configured = configuredDiscoverableGenres.find(item => item?.slug === genre.slug);
+    return { ...genre, ...configured, discoverableImage: configured?.discoverableImage || genre.discoverableImage };
+  });
   
   // PROGRESSIVE DATA: Use extended data if available, fallback to initial
   const stations = (extendedStationsData as any)?.stations || (stationsData as any)?.stations || [];
@@ -1148,26 +1151,14 @@ export default function RadioFrontend({
                     mousewheel={{ forceToAxis: true, releaseOnEdges: true }}
                     freeMode={true}
                     loop={true}
+                    slidesPerView="auto"
                     spaceBetween={10}
                     navigation={{
                       prevEl: '.genres-swiper-prev',
                       nextEl: '.genres-swiper-next',
                     }}
                     breakpoints={{
-                      320: {
-                        slidesPerView: 'auto' as any,
-                        spaceBetween: 10,
-                      },
-                      480: {
-                        slidesPerView: 'auto' as any,
-                        spaceBetween: 10,
-                      },
                       768: {
-                        slidesPerView: 'auto' as any,
-                        spaceBetween: 20,
-                      },
-                      1200: {
-                        slidesPerView: 'auto' as any,
                         spaceBetween: 20,
                       },
                     }}
@@ -1245,43 +1236,16 @@ export default function RadioFrontend({
 
             {/* 4. DISCOVERABLE GENRE SLIDER SECTION - LAZY LOADED FOR TBT OPTIMIZATION */}
             <InView rootMargin="200px">
-              {(inView) => inView ? (
+              {(inView) => (
                 <div className="container">
-                  <div>
-                    <h2 className="section-header pb-4">{t('homepage_discover_genres', 'Discover Genres')}</h2>
-                    {discoverableGenresLoading ? (
-                      <div className="flex gap-4 items-center overflow-hidden">
-                        {Array(6).fill(0).map((_, index) => (
-                          <div key={index} className="animate-pulse h-[150px] md:h-[214px] min-w-56 md:min-w-80 lg:min-w-60 rounded-xl bg-[#404040]"></div>
-                        ))}
-                      </div>
-                    ) : discoverableGenres && discoverableGenres.length > 0 ? (
-                      <Suspense fallback={
-                        <div className="flex gap-4 items-center overflow-hidden">
-                          {Array(6).fill(0).map((_, index) => (
-                            <div key={index} className="animate-pulse h-[150px] md:h-[214px] min-w-56 md:min-w-80 lg:min-w-60 rounded-xl bg-[#404040]"></div>
-                          ))}
-                        </div>
-                      }>
-                        <DiscoverableGenreSlider genres={discoverableGenres} headingLevel={3} />
-                      </Suspense>
-                    ) : (
-                      <div className="text-center text-gray-400 py-8 w-full">
-                        <p>No discoverable genres selected</p>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              ) : (
-                <div className="container">
-                  <div>
-                    <h2 className="section-header pb-4">{t('homepage_discover_genres', 'Discover Genres')}</h2>
+                  <h2 className="section-header pb-4">{t('homepage_discover_genres', 'Discover Genres')}</h2>
+                  {inView ? <DiscoverableGenreSlider genres={discoverableGenres} headingLevel={3} /> : (
                     <div className="flex gap-4 items-center overflow-hidden">
                       {Array(6).fill(0).map((_, index) => (
                         <div key={index} className="animate-pulse h-[150px] md:h-[214px] min-w-56 md:min-w-80 lg:min-w-60 rounded-xl bg-[#404040]"></div>
                       ))}
                     </div>
-                  </div>
+                  )}
                 </div>
               )}
             </InView>
@@ -1427,9 +1391,9 @@ export default function RadioFrontend({
 
         {/* LAYOUT WITH PROPER PADDING - EXACT from default.vue */}
         <div className="flex-1 w-full mx-auto">
-            <div className="container pb-6">
+            {!authLoading && !isAuthenticated && <div className="container pb-6">
               <HomeSignupBanner />
-            </div>
+            </div>}
             <HomeStationGuide />
 
           </div>

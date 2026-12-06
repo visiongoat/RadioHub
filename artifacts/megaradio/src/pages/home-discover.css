@@ -56,10 +56,12 @@
 .home-see-more:focus-visible { outline: 2px solid #ff4199; outline-offset: 3px; }
 .home-see-more:disabled { opacity: 0.6; cursor: wait; }
 
-@media (max-width: 639px) {
+@media (width < 768px) {
   .home-discover .container { padding-inline: 20px; }
 
   .home-discover .section-header { font-size: 14px; line-height: 16px; }
+
+  .home-genres .section-header { padding-inline-start: 2px; }
 }
 
 @media (min-width: 768px) {

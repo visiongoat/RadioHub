@@ -5,7 +5,7 @@ import { Router } from 'wouter';
 import { memoryLocation } from 'wouter/memory-location';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-const state = vi.hoisted(() => ({ inView: true, recentlyLoading: false }));
+const state = vi.hoisted(() => ({ inView: true, recentlyLoading: false, signedIn: true, authLoading: false }));
 const recentStation = { _id: 'recent', name: 'Recent Radio', country: 'Germany' };
 vi.mock('@/hooks/useTranslation', () => ({ useTranslation: () => ({
   language: 'en', localeTranslations: {},
@@ -15,7 +15,10 @@ vi.mock('@/hooks/useSeoRouting', () => ({ useSeoRouting: () => ({
   currentLanguage: 'en', getLocalizedUrl: (path: string) => `/en${path}`,
   navigateTranslated: vi.fn(), navigateWithLanguage: vi.fn(),
 }) }));
-vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: { _id: 'listener' }, isAuthenticated: true }) }));
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({
+  user: state.signedIn ? { _id: 'listener' } : undefined,
+  isAuthenticated: state.signedIn, isLoading: state.authLoading,
+}) }));
 vi.mock('@/hooks/useGlobalPlayer', () => ({ useGlobalPlayer: () => ({
   currentStation: null, isPlaying: false, favorites: [], playStation: vi.fn(), stopStation: vi.fn(),
 }) }));
@@ -32,7 +35,7 @@ vi.mock('@/components/SeoHead', () => ({ SeoHead: () => null }));
 vi.mock('@/components/seo/ListStructuredData', () => ({ default: () => null }));
 vi.mock('@/components/HomeHeroPicture', () => ({ default: () => null }));
 // The signup banner is independently owned; keep this contract scoped to catalog headings.
-vi.mock('@/components/HomeSignupBanner', () => ({ default: () => null }));
+vi.mock('@/components/HomeSignupBanner', () => ({ default: () => <div data-testid="signup-banner" /> }));
 vi.mock('@/components/ui/in-view', () => ({ InView: ({ children, className }: any) =>
   <div className={className}>{children(state.inView)}</div> }));
 vi.mock('swiper/react', () => ({
@@ -47,7 +50,7 @@ import PopularStationsSection from '@/components/PopularStationsSection';
 
 const station = { _id: 'catalog', name: 'Catalog Radio', slug: 'catalog-radio', country: 'Germany' };
 const genre = { _id: 'rock', name: 'Rock', slug: 'rock' };
-const discoverGenre = { _id: 'discovery', name: 'Discovery Jazz', slug: 'discovery-jazz' };
+const discoverGenre = { _id: 'discovery', name: 'Jazz', slug: 'jazz' };
 const profile = { _id: 'community-listener', displayName: 'Community Listener', favoritesCount: 3 };
 const stationHeadingClass = 'text-base md:text-[20px] font-medium text-white truncate leading-[20px] md:leading-[23px]';
 let client: QueryClient;
@@ -55,6 +58,8 @@ let client: QueryClient;
 beforeEach(() => {
   state.inView = true;
   state.recentlyLoading = false;
+  state.signedIn = true;
+  state.authLoading = false;
   vi.useFakeTimers();
   vi.stubGlobal('scrollTo', vi.fn());
   vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} });
@@ -129,7 +134,7 @@ it('renders one hero H1, H2 catalog sections and H3 genre, station and community
   const rock = screen.getByRole('heading', { level: 3, name: 'Rock' });
   expect(rock).toHaveClass('home-genre-title');
   expect(rock.closest('.home-genre-tile')).toBeInTheDocument();
-  expect(screen.getByRole('heading', { level: 3, name: 'Discovery Jazz' }))
+  expect(screen.getByRole('heading', { level: 3, name: 'Jazz' }))
     .toBe(container.querySelector('.discoverable-genre-copy h3'));
   expect(container.querySelector('h4, h5, h6')).toBeNull();
 
@@ -138,7 +143,8 @@ it('renders one hero H1, H2 catalog sections and H3 genre, station and community
   expect(within(guide).getByRole('heading', { level: 2 })).toHaveClass('section-header');
   expect(within(guide).getByRole('link', { name: 'ORF Hitradio Ö3 station guide (in German)' }))
     .toHaveAttribute('href', '/de/sender/orf-hitradio-o3');
-  expect(guide.previousElementSibling).toHaveClass('container', 'pb-6');
+  expect(guide.previousElementSibling).toBeNull();
+  expect(screen.queryByTestId('signup-banner')).not.toBeInTheDocument();
   expect(guide).toBe(guide.parentElement?.lastElementChild);
 });
 
@@ -151,10 +157,29 @@ it('keeps recently played, discovery and community viewport/loading placeholders
   expect(sectionHeading('Community Favorites')).toHaveAttribute('class', 'section-header pb-4');
   expect(sectionHeading('Popular Stations')).toHaveClass('section-header');
   expect(screen.queryByRole('heading', { name: 'Community Listener' })).toBeNull();
-  expect(screen.queryByRole('heading', { name: 'Discovery Jazz' })).toBeNull();
+  expect(screen.queryByRole('heading', { name: 'Jazz' })).toBeNull();
   expect(screen.queryByRole('heading', { name: 'Recent Radio' })).toBeNull();
   expect(container.querySelectorAll('.animate-pulse, .motion-safe\\:animate-pulse')).toHaveLength(17);
   expect(container.querySelector('h4, h5, h6')).toBeNull();
+});
+
+it('keeps both discovery cards when the catalog has no configured artwork', () => {
+  client.setQueryData(['/api/genres/discoverable'], []);
+  const { container } = mount();
+  const cards = Array.from(container.querySelectorAll('.discoverable-genre-card'));
+  expect(cards.map(card => card.getAttribute('href'))).toEqual(['/en/genres/jazz', '/en/genres/folk']);
+  expect(cards.every(card => card.querySelector('img')?.getAttribute('src'))).toBe(true);
+});
+
+it('shows the sign-up banner for guests after the authentication check', () => {
+  state.signedIn = false;
+  state.authLoading = true;
+  const view = mount();
+  expect(screen.queryByTestId('signup-banner')).not.toBeInTheDocument();
+  view.unmount();
+  state.authLoading = false;
+  mount();
+  expect(screen.getByTestId('home-station-guide').previousElementSibling).toContainElement(screen.getByTestId('signup-banner'));
 });
 
 it('keeps the in-view community request placeholder at the same H2 level as the data state', () => {

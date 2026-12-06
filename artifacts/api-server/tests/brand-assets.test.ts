@@ -148,7 +148,7 @@ test('manifest and unrelated/missing static assets keep their existing robots po
 });
 
 for (const pathname of [
-  '/images/hero-bg-430w.webp', '/images/about-frame.png',
+  '/images/hero-bg-mobile.webp', '/images/about-frame.png',
   '/images/footer-bg.webp',
   '/uploads/genres/discoverable/genre-dfd155a5-8ea0-47f6-8c09-d3ba856c4853.png',
 ]) {

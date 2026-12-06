@@ -440,7 +440,7 @@ test('home SSR body renders the LCP hero picture with fetchpriority=high', async
 
   assert.ok(body.includes('class="hero-container overflow-visible"'), 'hero container missing');
   assert.ok(body.includes('srcset="/images/hero-bg.webp"'), 'desktop hero source missing');
-  assert.ok(body.includes('src="/images/hero-bg-430w.webp"'), 'mobile hero img missing');
+  assert.ok(body.includes('src="/images/hero-bg-mobile.webp"'), 'mobile hero img missing');
   assert.ok(body.includes('fetchpriority="high"'), 'hero must keep fetchpriority=high');
   assert.ok(/width="1920" height="600"/.test(body), 'hero must keep intrinsic dimensions (CLS)');
   assert.ok(/<h1[^>]*>/.test(body), 'home H1 must survive inside the hero overlay');

@@ -70,8 +70,8 @@ export default function PopularStationsSection({ stations, isPending, country, p
             <button type="button" disabled={isPending || pageCount <= 1} aria-disabled={isRefreshing}
               aria-label={language === 'tr' ? 'İstasyonları değiştir' : language === 'de' ? 'Sender wechseln' : 'Change stations'}
               onClick={() => void rotateStations()}
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] border border-[#292929] bg-[#1c1c1c] text-white disabled:opacity-40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#ff2f92] hover:bg-[#292929]">
-              <RefreshCw ref={refreshIcon} size={20} strokeWidth={1.5} aria-hidden="true" />
+              className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-[6px] border border-[#292929] bg-[#1c1c1c] text-white before:absolute before:-inset-1.5 disabled:opacity-40 aria-disabled:text-[#FF4199] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#ff2f92] hover:bg-[#292929]">
+              <RefreshCw ref={refreshIcon} size={20} strokeWidth={1.5} className="origin-center" aria-hidden="true" />
             </button>
             </div>
             <div className="relative">

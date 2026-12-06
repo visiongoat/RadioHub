@@ -19,7 +19,7 @@ describe('SSR and SPA hero preload contract', () => {
     const ssr = parser.parseFromString(heroConditional!, 'text/html');
     const spa = parser.parseFromString(shell, 'text/html');
     for (const [href, media] of [
-      ['/images/hero-bg-430w.webp', '(max-width: 767px)'],
+      ['/images/hero-bg-mobile.webp', '(max-width: 767px)'],
       ['/images/hero-bg.webp', '(min-width: 768px)'],
     ]) {
       for (const document of [ssr, spa]) {
@@ -32,6 +32,6 @@ describe('SSR and SPA hero preload contract', () => {
     const source = container.querySelector('picture > source');
     expect(source?.getAttribute('media')).toBe('(min-width: 768px)');
     expect(source?.getAttribute('srcset')).toBe('/images/hero-bg.webp');
-    expect(container.querySelector('picture > img')?.getAttribute('src')).toBe('/images/hero-bg-430w.webp');
+    expect(container.querySelector('picture > img')?.getAttribute('src')).toBe('/images/hero-bg-mobile.webp');
   });
 });

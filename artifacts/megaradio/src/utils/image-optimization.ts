@@ -77,7 +77,7 @@ export const preloadCriticalImages = async () => {
   // so desktop visitors do not also download the unused mobile image.
   if (getLanguageFromPath(window.location.pathname).cleanPath === '/') {
     const desktop = window.matchMedia?.('(min-width: 768px)').matches ?? window.innerWidth >= 768;
-    criticalImages.push(desktop ? '/images/hero-bg.webp' : '/images/hero-bg-430w.webp');
+    criticalImages.push(desktop ? '/images/hero-bg.webp' : '/images/hero-bg-mobile.webp');
   }
 
   // The HTML normally already starts these requests before JS runs. Keep this

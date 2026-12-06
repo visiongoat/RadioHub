@@ -2551,7 +2551,7 @@ export class SeoRenderer {
             <div class="hero-container overflow-visible">
               <picture>
                 <source media="(min-width: 768px)" srcset="/images/hero-bg.webp" type="image/webp">
-                <img src="/images/hero-bg-430w.webp" alt="" class="absolute inset-0 w-full h-full object-cover pointer-events-none z-0" aria-hidden="true" fetchpriority="high" decoding="async" width="1920" height="600">
+                <img src="/images/hero-bg-mobile.webp" alt="" class="absolute inset-0 w-full h-full object-cover pointer-events-none z-0" aria-hidden="true" fetchpriority="high" decoding="async" width="1920" height="600">
               </picture>
               <div class="hero-section text-center relative z-10">
                 <div class="home-hero-copy" dir="${heroCopy.direction}">

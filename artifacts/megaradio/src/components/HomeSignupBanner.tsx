@@ -30,7 +30,7 @@ export default function HomeSignupBanner() {
         <source
           type="image/webp"
           srcSet="/images/signup-listener-420w.webp 420w, /images/signup-listener-840w.webp 840w, /images/signup-listener-1312w.webp 1312w"
-          sizes="(max-width: 639px) 210px, (max-width: 767px) calc(36vw - 17.28px), (max-width: 1023px) calc(36vw - 23.04px), (max-width: 1279px) calc(30.8458vw - 29.612px), (max-width: 1511px) calc(30.8458vw - 49.353px), 372px"
+          sizes="(max-width: 639px) min(46vw, 190px), (max-width: 767px) calc(36vw - 17.28px), (max-width: 1023px) calc(36vw - 23.04px), (max-width: 1279px) calc(30.8458vw - 29.612px), (max-width: 1511px) calc(30.8458vw - 49.353px), 372px"
         />
         <img
           src="/images/signup-listener.png"

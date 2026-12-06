@@ -10,7 +10,7 @@ afterEach(() => { act(() => app?.unmount()); app = undefined; cleanup(); documen
 function serverRoot() {
   const root = document.createElement('div');
   root.id = 'root';
-  root.innerHTML = '<div id="ssr-content"><main><div class="hero-container"><picture><source media="(min-width: 768px)" srcset="/images/hero-bg.webp" type="image/webp"><img src="/images/hero-bg-430w.webp" alt="" class="absolute inset-0 w-full h-full object-cover pointer-events-none z-0" aria-hidden="true" fetchpriority="high" decoding="async" width="1920" height="600"></picture></div></main></div>';
+  root.innerHTML = '<div id="ssr-content"><main><div class="hero-container"><picture><source media="(min-width: 768px)" srcset="/images/hero-bg.webp" type="image/webp"><img src="/images/hero-bg-mobile.webp" alt="" class="absolute inset-0 w-full h-full object-cover pointer-events-none z-0" aria-hidden="true" fetchpriority="high" decoding="async" width="1920" height="600"></picture></div></main></div>';
   document.body.appendChild(root);
   return root;
 }
@@ -42,7 +42,7 @@ it('preserves the exact server picture and image through createRoot, updates and
   fireEvent.click(screen.getByRole('button', { name: 'Navigate' }));
   expect(root.querySelectorAll('img')).toHaveLength(1);
   expect(root.querySelector('img')).not.toBe(image);
-  expect(root.querySelector('img')).toHaveAttribute('src', '/images/hero-bg-430w.webp');
+  expect(root.querySelector('img')).toHaveAttribute('src', '/images/hero-bg-mobile.webp');
 });
 
 it('renders the same responsive eager picture on a normal client-side visit', () => {
@@ -75,5 +75,5 @@ it.each(['image', 'source', 'media', 'style', 'nested-root'])('does not adopt in
   act(() => { app = createRoot(root); app.render(<HomeHeroPicture />); });
   expect(root.querySelectorAll('img')).toHaveLength(1);
   expect(root.querySelector('img')).not.toBe(oldImage);
-  expect(root.querySelector('img')).toHaveAttribute('src', '/images/hero-bg-430w.webp');
+  expect(root.querySelector('img')).toHaveAttribute('src', '/images/hero-bg-mobile.webp');
 });
