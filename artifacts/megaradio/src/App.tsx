@@ -1,4 +1,5 @@
 import { CountryPickerAnchorContext } from '@/components/layout/country-picker-anchor';
+import { MobileAppRecommendation, useMobileAppRecommendation } from '@/components/layout/mobile-app-recommendation';
 import { getRetiredRegionDirectoryRedirect } from '@workspace/seo-shared/region-breadcrumbs';
 import React, { Component, type ReactNode } from "react";
 import { Switch, Route, Redirect, Router as WouterRouter } from "wouter";
@@ -97,7 +98,7 @@ import { RadioHeader } from '@/lib/initial-home-components';
 
 // Reserve the same header height while its route chunk loads.
 const RadioHeaderFallback = () => (
-  <div aria-hidden="true" className="fixed inset-x-0 top-0 z-40 h-[70px] bg-black md:h-[80px] lg:h-[90px] xl:h-[105px]" />
+  <div aria-hidden="true" className="fixed inset-x-0 top-[var(--app-recommendation-inset,0px)] z-40 h-[70px] bg-black md:top-0 md:h-[80px] lg:h-[90px] xl:h-[105px]" />
 );
 
 // Minimal fallback for footer (can be empty since it's at bottom)
@@ -497,7 +498,8 @@ function PlayerWrapper() {
   const isMessagesPage = englishPath === '/profile/messages' || englishPath.startsWith('/profile/messages/');
   const usesProfileDock = isProfilePage && !isMessagesPage;
   const isUsersDirectory = englishPath === '/users';
-  const headerInset = isStandaloneTvFlow ? '' : 'pt-[70px] md:pt-[80px] lg:pt-[90px] xl:pt-[105px]';
+  const appRecommendation = useMobileAppRecommendation(!isProfilePage && !isAuthPage && !isStandaloneTvFlow);
+  const headerInset = isStandaloneTvFlow ? '' : 'pt-[calc(70px+var(--app-recommendation-inset,0px))] md:pt-[80px] lg:pt-[90px] xl:pt-[105px]';
 
   useLayoutEffect(() => {
     if (profileScrollRef.current) profileScrollRef.current.scrollTop = 0;
@@ -507,7 +509,8 @@ function PlayerWrapper() {
     <CountryPickerAnchorContext.Provider value={{ anchor: countryPickerAnchor, setAnchor: setCountryPickerAnchor }}>
       <SeoPageWrapper pageType={getPageType()}>
       <BreadcrumbOverrideProvider>
-      <div className={`${isProfilePage ? 'h-dvh min-h-0 overflow-hidden' : 'min-h-screen overflow-x-hidden'} ${usesProfileDock ? headerInset : ''} bg-[#0E0E0E] radio-theme flex flex-col w-full`}>
+      <div className={`${isProfilePage ? 'h-dvh min-h-0 overflow-hidden' : 'min-h-screen overflow-x-hidden'} ${usesProfileDock ? headerInset : ''} ${appRecommendation.visible ? '[--app-recommendation-inset:66px]' : ''} bg-[#0E0E0E] radio-theme flex flex-col w-full`}>
+        {appRecommendation.visible && <MobileAppRecommendation onDismiss={appRecommendation.dismiss} />}
         {/* Header with centered content - header itself is full-width for background */}
         {!isStandaloneTvFlow && <Suspense fallback={<RadioHeaderFallback />}>
           <RadioHeader 

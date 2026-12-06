@@ -71,6 +71,59 @@ it('shows the recorded listening total and opens the full-size profile photo wit
   await waitFor(() => expect(trigger).toHaveFocus());
 });
 
+it('shows the viewed person’s Premium badge above the name even for a guest', async () => {
+  fixture.user = null;
+  fixture.query.mockResolvedValue({ profile: { ...profile, isPremium: true }, favorites: stations });
+  mount();
+  const badge = await screen.findByRole('img', { name: 'Premium' });
+  const name = screen.getByRole('heading', { name: 'Giovanni Meyer' });
+  expect(badge.parentElement?.nextElementSibling).toBe(name);
+  expect(badge).toHaveAttribute('src', '/images/premium/profile-badge.svg');
+});
+
+it('keeps the display name on the profile when the account also has a username', async () => {
+  fixture.language = 'tr';
+  fixture.query.mockResolvedValue({ profile: { ...profile, username: ' giovanni ' }, favorites: stations });
+  mount();
+  await screen.findByRole('heading', { name: 'Giovanni Meyer', exact: true });
+  expect(screen.getByRole('heading', { name: 'Giovanni Meyer · Favoriler' })).toBeVisible();
+  expect(fixture.breadcrumb).toHaveBeenLastCalledWith('Giovanni Meyer');
+});
+
+it('shows only normalized social profiles as separately labelled external links', async () => {
+  fixture.language = 'tr';
+  fixture.user = null;
+  fixture.query.mockResolvedValue({ profile: { ...profile, socialLinks: {
+    instagram: 'https://www.instagram.com/megafm', spotify: 'https://open.spotify.com/track/not-a-profile',
+  } }, favorites: stations });
+  mount();
+  const row = await screen.findByRole('region', { name: 'Sosyal hesaplar' });
+  const link = screen.getByRole('link', { name: 'Instagram profili' });
+  expect(row).toContainElement(link);
+  expect(link).toHaveAttribute('href', 'https://www.instagram.com/megafm');
+  expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  expect(screen.queryByRole('link', { name: 'Spotify profili' })).not.toBeInTheDocument();
+});
+
+it('allows the first touch to activate a social profile link without opening its tooltip', async () => {
+  class TouchPointerEvent extends MouseEvent {
+    pointerType = 'touch';
+  }
+  vi.stubGlobal('PointerEvent', TouchPointerEvent);
+  fixture.language = 'tr';
+  fixture.query.mockResolvedValue({ profile: { ...profile, socialLinks: { youtube: 'https://www.youtube.com/@YouTube' } }, favorites: stations });
+  mount();
+  const link = await screen.findByRole('link', { name: 'YouTube profili' });
+  fireEvent.pointerMove(link);
+  fireEvent.pointerDown(link);
+  fireEvent.focus(link);
+  fireEvent.pointerUp(link);
+  expect(fireEvent.click(link)).toBe(true);
+  expect(link).toHaveAttribute('href', 'https://www.youtube.com/@YouTube');
+  expect(link).toHaveAttribute('target', '_blank');
+  expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
+});
+
 it('keeps the photo fallback noninteractive and honors the statistics setting', async () => {
   fixture.query.mockResolvedValue({ profile: { ...profile, totalListeningMinutes: 522, privacy: { showStatistics: false } }, favorites: stations });
   mount();
@@ -89,11 +142,16 @@ it('retains the first page on pagination failure and retries the failed page', a
 });
 
 it('hides previously visible data when the next request reports a private or unavailable profile', async () => {
-  fixture.query.mockResolvedValueOnce({ profile, favorites: stations }).mockRejectedValueOnce(new Error('404: Profile not found'));
+  fixture.query.mockResolvedValueOnce({ profile: { ...profile, socialLinks: { instagram: 'https://instagram.com/alice' } }, favorites: stations })
+    .mockRejectedValueOnce(new Error('404: Profile not found'));
   mount(); await screen.findByRole('heading', { name: 'Giovanni Meyer' });
+  expect(screen.getByRole('link', { name: 'Instagram-Profil' })).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Weitere Sender laden' }));
   await screen.findByRole('heading', { name: 'Profil nicht verfügbar' });
+  expect(screen.getByRole('link', { name: 'Alle Hörer' })).toHaveAttribute('href', '/de/users');
+  expect(screen.queryByRole('button', { name: 'Erneut versuchen' })).not.toBeInTheDocument();
   expect(screen.queryByTestId('station')).not.toBeInTheDocument(); expect(screen.queryByText('Giovanni Meyer')).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: 'Instagram-Profil' })).not.toBeInTheDocument();
   expect(fixture.breadcrumb).toHaveBeenLastCalledWith(undefined);
 });
 
@@ -102,6 +160,29 @@ it('distinguishes a retryable service failure from an unavailable profile', asyn
   mount(); await screen.findByRole('heading', { name: 'Profil konnte nicht geladen werden' });
   fireEvent.click(screen.getByRole('button', { name: 'Erneut versuchen' }));
   await screen.findByRole('heading', { name: 'Giovanni Meyer' });
+});
+
+it('treats a successful but incomplete response as retryable instead of private', async () => {
+  fixture.query.mockResolvedValueOnce({ favorites: [] }).mockResolvedValueOnce({ profile, favorites: [] });
+  mount();
+  await screen.findByRole('heading', { name: 'Profil konnte nicht geladen werden' });
+  expect(screen.queryByRole('heading', { name: 'Profil nicht verfügbar' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Erneut versuchen' }));
+  await screen.findByRole('heading', { name: 'Giovanni Meyer' });
+});
+
+it('preserves a loaded profile during a transient refresh failure and hides data after a privacy refusal', async () => {
+  fixture.query.mockResolvedValueOnce({ profile, favorites: stations })
+    .mockRejectedValueOnce(new Error('503: service unavailable'))
+    .mockRejectedValueOnce(new Error('404: Profile not found'));
+  const { client } = mount();
+  await screen.findByRole('heading', { name: 'Giovanni Meyer' });
+  await act(async () => { await client.invalidateQueries({ queryKey: ['/api/user-engagement/profile/listener/full'] }); });
+  expect(screen.getByRole('heading', { name: 'Giovanni Meyer' })).toBeVisible();
+  expect(screen.queryByRole('heading', { name: 'Profil konnte nicht geladen werden' })).not.toBeInTheDocument();
+  await act(async () => { await client.invalidateQueries({ queryKey: ['/api/user-engagement/profile/listener/full'] }); });
+  await screen.findByRole('heading', { name: 'Profil nicht verfügbar' });
+  expect(screen.queryByRole('heading', { name: 'Giovanni Meyer' })).not.toBeInTheDocument();
 });
 
 it('honors favorite and statistics visibility even if a response contains station data', async () => {
@@ -135,6 +216,28 @@ it('shows a follow hint until following, then opens the existing private chat ro
   expect(fixture.navigate).toHaveBeenCalledWith(`/de/profile/messages?partner=${profile._id}`);
 });
 
+it('shows compact profile feedback for follow, unfollow and a failed update', async () => {
+  fixture.language = 'tr';
+  fixture.request.mockImplementation(async (_method, path: string) => {
+    fixture.query.mockResolvedValue({ profile: { ...profile, isFollowing: path.includes('/follow/') }, favorites: stations });
+    return {};
+  });
+  mount();
+  fireEvent.click(await screen.findByRole('button', { name: 'Takip et' }));
+  expect(await screen.findByRole('status')).toHaveTextContent('Bu dinleyiciyi artık takip ediyorsun.');
+  const unfollow = await screen.findByRole('button', { name: 'Takibi bırak' });
+  await waitFor(() => expect(unfollow).toBeEnabled());
+  fireEvent.click(unfollow);
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Bu dinleyiciyi takip etmeyi bıraktın.'));
+  const follow = await screen.findByRole('button', { name: 'Takip et' });
+  await waitFor(() => expect(follow).toBeEnabled());
+  fixture.request.mockRejectedValueOnce(new Error('Follow request failed'));
+  fireEvent.click(follow);
+  expect(await screen.findByRole('alert')).toHaveClass('public-profile-feedback');
+  expect(screen.getByRole('button', { name: 'Takip et' })).toHaveAttribute('aria-pressed', 'false');
+  expect(fixture.toast).not.toHaveBeenCalled();
+});
+
 it('does not mutate another account when a follow response arrives after account switching', async () => {
   let resolveFollow!: (value: unknown) => void;
   fixture.request.mockReturnValue(new Promise(resolve => { resolveFollow = resolve; }));
@@ -144,6 +247,7 @@ it('does not mutate another account when a follow response arrives after account
   await act(async () => resolveFollow({}));
   const otherData = view.client.getQueryData<InfiniteData<any>>(['/api/user-engagement/profile/listener/full', { viewer: 'other-viewer' }]);
   expect(otherData?.pages[0].profile.isFollowing).toBe(false);
+  expect(screen.queryByText('Du folgst diesem Hörer jetzt.')).not.toBeInTheDocument();
   expect(fixture.toast).not.toHaveBeenCalled();
 });
 

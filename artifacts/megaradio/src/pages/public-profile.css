@@ -32,3 +32,34 @@
   .profile-chat-invitation,
   .profile-chat-invitation[data-active='true'] { animation: none; }
 }
+
+.public-profile-feedback {
+  position: fixed;
+  inset-inline: 0;
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  z-index: 45;
+  display: grid;
+  place-items: center;
+  width: min(302px, 90%);
+  min-height: 64px;
+  margin-inline: auto;
+  padding: 14px 20px;
+  border: 1px solid #292929;
+  border-radius: 6px;
+  background: #000;
+  box-shadow: 0 4px 12px rgb(0 0 0 / 25%);
+  color: #fff;
+  font: 500 15px/20px Ubuntu, sans-serif;
+  text-align: center;
+  pointer-events: none;
+}
+
+body:has(.mini-player) .public-profile-feedback { bottom: 126px; }
+@media (max-width: 767px) {
+  body:has(.mini-player) .public-profile-feedback {
+    bottom: calc(120px + env(safe-area-inset-bottom, 0px));
+  }
+  body:has(.mini-player--collapsed) .public-profile-feedback {
+    bottom: calc(80px + env(safe-area-inset-bottom, 0px));
+  }
+}

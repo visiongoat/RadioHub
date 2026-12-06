@@ -80,6 +80,7 @@ test('the public profile preview returns a square JPEG for managed photos, with 
     const html = await (await fetch(base + '/en/users/managed?preview=2', { headers: { 'User-Agent': 'WhatsApp' } })).text();
     assert.match(html, /property="og:image" content="https:\/\/themegaradio\.com\/en\/users\/managed\/share-image\.jpg"/);
     assert.match(html, /property="og:image:type" content="image\/jpeg"/);
+    assert.match(html, /rel="manifest" href="\/manifest\.json"/);
     const response = await fetch(base + imagePath);
     assert.equal(response.status, 200);
     assert.equal(response.headers.get('content-type'), 'image/jpeg');

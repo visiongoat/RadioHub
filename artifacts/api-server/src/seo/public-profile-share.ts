@@ -135,6 +135,7 @@ export function createPublicProfileShareHandler(
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${title}</title><meta name="robots" content="noindex, follow">
 <link rel="icon" href="/favicon.ico">
+<link rel="manifest" href="/manifest.json">
 ${profile ? `<link rel="canonical" href="${canonical}">
 <meta name="description" content="${description}">
 <meta property="og:type" content="profile">

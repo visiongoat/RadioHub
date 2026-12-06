@@ -224,6 +224,7 @@ export function RouteBreadcrumbs({ placement = 'page', compact = false }: { plac
 
   const { language, cleanPath } = getLanguageFromPath(location);
   const isProfilePage = cleanPath === '/profile' || cleanPath.startsWith('/profile/');
+  const isPublicProfile = cleanPath.startsWith('/users/');
   const isGenreIndex = cleanPath === '/genres';
   const retiredStation = getRetiredLocaleFromPath(location) && /^\/station\/[^/]+$/.test(cleanPath);
   // The retired URL retains its alias, but the server has already resolved
@@ -260,15 +261,15 @@ export function RouteBreadcrumbs({ placement = 'page', compact = false }: { plac
   return (
     <nav
       aria-label="breadcrumb"
-      className={`breadcrumb ${compact ? 'hidden text-sm md:block' : 'text-xs sm:text-sm'} ${spacing}`}
+      className={`breadcrumb ${compact ? 'hidden text-sm md:block' : 'text-xs sm:text-sm'} ${spacing} ${isPublicProfile ? 'max-md:px-0 max-[375px]:text-[11px] max-[375px]:leading-4' : ''}`}
     >
-      <ol className={`${placement === 'content' || isProfilePage ? '' : 'container mx-auto '}${isGenreIndex ? 'max-sm:!px-5 ' : ''}flex flex-wrap items-center gap-2 text-gray-400`}>
+      <ol className={`${placement === 'content' || isProfilePage ? '' : 'container mx-auto '}${isGenreIndex || isPublicProfile ? 'max-sm:!px-5 ' : ''}flex flex-wrap items-center gap-2 text-gray-400 ${isPublicProfile ? 'max-md:flex-nowrap max-md:gap-1.5 max-md:whitespace-nowrap' : ''}`}>
         {items.map((item, idx) => {
           const isLast = idx === items.length - 1;
           return (
-            <li key={`${item.path}-${idx}`} className="flex items-center gap-2">
+            <li key={`${item.path}-${idx}`} className={`flex items-center gap-2 ${isPublicProfile ? 'max-md:min-w-0 max-md:gap-1.5' : ''}`}>
               {idx > 0 && (
-                <span aria-hidden="true" className="text-gray-600">
+                <span aria-hidden="true" className="shrink-0 text-gray-600">
                   ›
                 </span>
               )}
@@ -279,10 +280,11 @@ export function RouteBreadcrumbs({ placement = 'page', compact = false }: { plac
               <Link
                 href={item.path}
                 aria-current={isLast ? 'page' : undefined}
+                title={isPublicProfile ? item.name : undefined}
                 className={
                   isLast
-                    ? 'text-gray-200 hover:text-white transition-colors truncate max-w-[200px] sm:max-w-none'
-                    : 'hover:text-white transition-colors'
+                    ? `text-gray-200 hover:text-white transition-colors truncate ${isPublicProfile ? 'sm:max-w-none' : 'max-w-[200px] sm:max-w-none'}`
+                    : `hover:text-white transition-colors ${isPublicProfile ? 'max-md:truncate' : ''}`
                 }
               >
                 {item.name}

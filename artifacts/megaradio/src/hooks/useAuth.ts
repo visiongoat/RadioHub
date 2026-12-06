@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { authQueryOptions } from '@/lib/auth-query';
+import type { ProfileSocial } from '@workspace/seo-shared/profile-social-links';
 
 export interface User {
   _id: string;
@@ -11,6 +12,7 @@ export interface User {
   status: string;
   avatar?: string;
   location?: string;
+  profileSocial?: ProfileSocial;
   followersCount?: number;
   followingCount?: number;
   favoriteStationsCount?: number;
