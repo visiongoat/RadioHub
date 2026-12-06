@@ -10,6 +10,7 @@ interface ChatClient {
 class ChatService {
   // userId → Set of WebSocket clients (user can have multiple tabs/devices)
   private clients = new Map<string, Set<ChatClient>>();
+  private unreadSubscribers = new Map<string, Set<WebSocket>>();
 
   // Track viewed partners per connection so web and mobile do not overwrite each other.
   private activeConversations = new Map<string, Map<ChatClient | string, string>>();
@@ -17,6 +18,41 @@ class ChatService {
   private static MAX_CONNECTIONS_PER_USER = 5;
   // If a client can't keep up, drop the connection instead of buffering unbounded frames in ws internal buffer
   private static WS_BUFFER_THRESHOLD_BYTES = 2 * 1024 * 1024; // 2MB
+
+  subscribeToUnreadMessages(userId: string, socket: WebSocket): void {
+    socket.once('error', () => socket.terminate());
+    const subscribers = this.unreadSubscribers.get(userId) ?? new Set<WebSocket>();
+    if (subscribers.size >= ChatService.MAX_CONNECTIONS_PER_USER) {
+      socket.close(4003, 'Too many unread subscriptions');
+      return;
+    }
+    this.unreadSubscribers.set(userId, subscribers);
+    subscribers.add(socket);
+    socket.once('close', () => {
+      subscribers.delete(socket);
+      if (subscribers.size === 0) this.unreadSubscribers.delete(userId);
+    });
+    let receivedPong = true;
+    const heartbeat = setInterval(() => {
+      if (!receivedPong) {
+        socket.terminate();
+        return;
+      }
+      receivedPong = false;
+      socket.ping();
+    }, 25_000);
+    heartbeat.unref();
+    socket.on('pong', () => { receivedPong = true; });
+    socket.once('close', () => clearInterval(heartbeat));
+    this.safeSend(socket, JSON.stringify({ type: 'chat:unread_ready' }));
+  }
+
+  notifyUnreadMessagesChanged(userId: string): void {
+    const subscribers = this.unreadSubscribers.get(userId);
+    if (!subscribers) return;
+    const event = JSON.stringify({ type: 'chat:unread_changed' });
+    for (const socket of subscribers) this.safeSend(socket, event);
+  }
 
   private safeSend(ws: WebSocket, data: string): boolean {
     try {

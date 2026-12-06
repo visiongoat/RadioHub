@@ -90,10 +90,13 @@ mock.module(new URL("../src/data/postgres-message-store.ts", import.meta.url).hr
 mock.module(new URL("../src/data/postgres-notification-store.ts", import.meta.url).href, {
   namedExports: {
     notificationStore: "postgres",
+    pgCreateNotification: async () => ({}),
     pgMarkConversationNotificationsRead: async (...args: unknown[]) => { notificationReadCalls.push(args); return 1; },
     pgUpsertMessageNotification: async () => ({}),
   },
 });
+const unreadChanges: string[] = [];
+const unreadSubscriptions: string[] = [];
 mock.module(new URL("../src/services/chat-service.ts", import.meta.url).href, {
   namedExports: { chatService: {
     isOnline: () => true,
@@ -102,6 +105,8 @@ mock.module(new URL("../src/services/chat-service.ts", import.meta.url).href, {
     isViewingConversation: () => true,
     addClient: () => ({}),
     removeClient() {},
+    notifyUnreadMessagesChanged: (id: string) => { unreadChanges.push(id); },
+    subscribeToUnreadMessages: (id: string) => { unreadSubscriptions.push(id); },
     setActiveConversation() {},
     getOnlineUsers: () => [userId],
     broadcastToUsers: (ids: string[], payload: any) => { broadcasts.push({ userIds: ids, payload }); },
@@ -162,6 +167,7 @@ test("conversation responses expose only public partner fields and preserve pagi
 
 test("message WebSocket sender payload never exposes credentials or source fields", async () => {
   sent.length = 0;
+  unreadChanges.length = 0;
   const response = await fetch(`${baseUrl}/api/messages/send`, {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ toUserId: partnerId, content: "Hello", messageType: "text" }),
@@ -169,6 +175,7 @@ test("message WebSocket sender payload never exposes credentials or source field
   assert.equal(response.status, 200);
   const body: any = await response.json();
   assert.equal(body.success, true);
+  assert.deepEqual(unreadChanges, [partnerId]);
   const delivered = sent.filter(item => item.payload.type === "chat:message");
   assert.equal(delivered.length, 2, "recipient delivery and sender echo");
   for (const { payload } of delivered) {
@@ -186,8 +193,10 @@ test("PostgreSQL WebSocket read receipts persist without calling MongoDB", async
     on(event: string, callback: (...args: any[]) => any) { socketHandlers[event] = callback; },
   }, { url: `/ws/chat?ticket=${ticket}`, headers: { host: "localhost" } });
   readCalls.length = 0;
+  unreadChanges.length = 0;
   await socketHandlers.message(Buffer.from(JSON.stringify({ type: "chat:read", fromUserId: partnerId })));
   assert.deepEqual(readCalls, [[userId, partnerId, undefined]]);
+  assert.deepEqual(unreadChanges, [userId]);
   await socketHandlers.message(Buffer.from(JSON.stringify({ type: "chat:read", fromUserId: { bad: "id" } })));
   assert.equal(readCalls.length, 1, "invalid IDs must not reach persistence");
 });
@@ -349,4 +358,16 @@ test('notification context is viewer/conversation-scoped, independent of page si
  assert.equal(contextCalls.length,count);
  const readCount=readCalls.length,noticeCount=notificationReadCalls.length;const absent:any=await(await fetch(`${baseUrl}/api/messages/conversation/${partnerId}?aroundMessageId=507f1f77bcf86cd799439999`)).json();assert.equal(absent.targetFound,false);assert.deepEqual(absent.messages,[]);assert.equal(readCalls.length,readCount);assert.equal(notificationReadCalls.length,noticeCount);
  follows=false;hasHistory=false;assert.equal((await fetch(`${baseUrl}/api/messages/conversation/${partnerId}?aroundMessageId=${target}`)).status,403);follows=true;
+});
+
+test('unread and chat tickets for the same account can connect independently', async () => {
+  const { ticket: unreadTicket } = await (await fetch(`${baseUrl}/api/messages/ws-ticket?scope=unread`)).json() as { ticket: string };
+  const { ticket: chatTicket } = await (await fetch(`${baseUrl}/api/messages/ws-ticket`)).json() as { ticket: string };
+  const payloads: { type: string }[] = [];
+  const ws = { send: (payload: string) => { payloads.push(JSON.parse(payload)); }, close() {}, on() {} };
+  unreadSubscriptions.length = 0;
+  await connectionHandler(ws, { url: `/ws/chat?ticket=${unreadTicket}`, headers: { host: "localhost" } });
+  await connectionHandler(ws, { url: `/ws/chat?ticket=${chatTicket}`, headers: { host: "localhost" } });
+  assert.deepEqual(unreadSubscriptions, [userId]);
+  assert.deepEqual(payloads.map(payload => payload.type), ['chat:connected']);
 });
