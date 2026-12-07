@@ -29,6 +29,11 @@ describe('configured app downloads', () => {
     expect(storeLinks.map(a => a.href)).toEqual([
       config.storeUrl.androidtv, `${APPLE_APP_LISTING}?platform=iphone`, config.storeUrl.android, `${APPLE_APP_LISTING}?platform=mac`,
     ]);
+    const carPlay = screen.getByRole('heading', { name: 'Apple CarPlay / Android Auto' }).closest('section');
+    expect(carPlay).toHaveTextContent('Android Auto mit Android-Smartphones');
+    expect(carPlay?.querySelector('a')).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Amazon Fire TV' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Installation guide Amazon Appstore' })).toHaveAttribute('href', expect.stringContaining('amazon.co.uk/csad/help/'));
     expect(container.querySelectorAll('[aria-disabled="true"]')).toHaveLength(1);
     expect(container.querySelector('[href="#"]')).toBeNull();
     expect(screen.getByText('Download-Link nicht verfügbar', { exact: false })).toBeInTheDocument();

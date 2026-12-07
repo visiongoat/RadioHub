@@ -1,5 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
-import { getApplicationsDesktopDescription, getApplicationsTvDescription } from '@workspace/seo-shared/static-page-seo-templates';
+import {
+  getApplicationsCarPlayDescription, getApplicationsDesktopDescription,
+  getApplicationsFireTvDescription, getApplicationsTvDescription,
+} from '@workspace/seo-shared/static-page-seo-templates';
 import type { ReactNode } from 'react';
 import { AppDownloadLink } from '@/components/links/AppDownloadLink';
 import { SeoHead } from '@/components/SeoHead';
@@ -10,6 +13,7 @@ import {
 import { resolveApiUrl } from '@/lib/queryClient';
 
 const artwork = '/images/applications/';
+const fireTvInstallationGuide = 'https://digprjsurvey.amazon.co.uk/csad/help/node/GRDR6KJPL2FT6YHS';
 
 function StoreBadge({ store, href, label, unavailableLabel }: {
   store: 'apple' | 'play';
@@ -49,14 +53,32 @@ function TvStoreBadge({ name, store, icon, href, unavailableLabel }: {
 function ApplicationDetails({ title, description, children }: {
   title: string;
   description: string;
-  children: ReactNode;
+  children?: ReactNode;
 }) {
   return (
     <section className="applications-copy">
       <h2>{title}</h2>
       <p>{description}</p>
-      <div className="applications-downloads">{children}</div>
+      {children && <div className="applications-downloads">{children}</div>}
     </section>
+  );
+}
+
+function ApplicationScene({ platform }: { platform: 'carplay' | 'fire-tv' }) {
+  return (
+    <div className={`applications-art applications-art--feature applications-art--${platform}`}>
+      <img className="applications-art__scene" src={`${artwork}${platform}-scene-720w.webp`}
+        srcSet={`${artwork}${platform}-scene-720w.webp 720w, ${artwork}${platform}-scene-1600w.webp 1600w`}
+        sizes="100vw" alt="" width={1600} height={900} loading="lazy" decoding="async" />
+      <img className="applications-art__screen" src={`${artwork}${platform}-screen.webp`}
+        alt="" loading="lazy" decoding="async" />
+      {platform === 'fire-tv' ? (
+        <img className="applications-art__fire-tv-logo" src={`${artwork}fire-tv-logo.webp`}
+          alt="" width={332} height={125} loading="lazy" decoding="async" />
+      ) : (
+        <span className="applications-art__browser-compatibility" lang="en">Tesla Browser Compatible</span>
+      )}
+    </div>
   );
 }
 
@@ -96,7 +118,12 @@ export function Applications() {
       </div>
 
       <div className="applications-art applications-art--tv">
-        <img src="/images/tv-app.webp" alt="" width={1307} height={841} decoding="async" />
+        <div className="applications-art__frame">
+          <img className="applications-art__device" src="/images/tv-app.webp" alt="" width={1307} height={841} decoding="async" />
+          <img className="applications-art__screen" src={`${artwork}tv-screen-720w.webp`}
+            srcSet={`${artwork}tv-screen-720w.webp 720w, ${artwork}tv-screen-1920w.webp 1920w`}
+            sizes="(max-width: 767px) 50vw, 43vw" alt="" width={1920} height={1080} decoding="async" />
+        </div>
       </div>
       <ApplicationDetails title={t('applications_tv_title', 'Smart TV Apps')} description={getApplicationsTvDescription(language, t)}>
         <TvStoreBadge name="Samsung TV" store="Smart Hub" icon="/images/about-applications/samsung.svg" href={samsungGuide} unavailableLabel={unavailableLabel} />
@@ -114,7 +141,12 @@ export function Applications() {
       </ApplicationDetails>
 
       <div className="applications-art applications-art--desktop">
-        <img src="/images/app-on-mac.webp" alt="" width={1506} height={888} loading="lazy" decoding="async" />
+        <div className="applications-art__frame">
+          <img className="applications-art__device" src="/images/app-on-mac.webp" alt="" width={1506} height={888} loading="lazy" decoding="async" />
+          <img className="applications-art__screen" src={`${artwork}desktop-screen-720w.webp`}
+            srcSet={`${artwork}desktop-screen-720w.webp 720w, ${artwork}desktop-screen-2160w.webp 2160w`}
+            sizes="(max-width: 767px) 58vw, 47vw" alt="" width={2160} height={1350} loading="lazy" decoding="async" />
+        </div>
       </div>
       <ApplicationDetails title={t('applications_desktop_title') || 'Desktop App'} description={getApplicationsDesktopDescription(language, t)}>
         <StoreBadge store="apple" href={mac} label={`${appleLabel} macOS · App Store`} unavailableLabel={unavailableLabel} />
@@ -122,6 +154,16 @@ export function Applications() {
           <img src="/images/about-applications/windows.svg" width="19" height="19" alt="" />
           <span><strong>Windows</strong>{windows && <small>{windowsStore ? 'Microsoft Store' : t('applications_installer_download', language === 'tr' ? 'Doğrudan indir' : 'Direct download')}</small>}</span>
         </AppDownloadLink>
+      </ApplicationDetails>
+
+      <ApplicationScene platform="carplay" />
+      <ApplicationDetails title="Apple CarPlay / Android Auto" description={getApplicationsCarPlayDescription(language, t)} />
+
+      <ApplicationScene platform="fire-tv" />
+      <ApplicationDetails title="Amazon Fire TV" description={getApplicationsFireTvDescription(language, t)}>
+        <TvStoreBadge name="Amazon Appstore"
+          store={t('applications_fire_tv_installation', language === 'tr' ? 'Kurulum rehberi' : 'Installation guide')}
+          icon="/images/about-applications/amazon.svg" href={fireTvInstallationGuide} unavailableLabel={unavailableLabel} />
       </ApplicationDetails>
     </div>
   );

@@ -1,4 +1,7 @@
-import { buildStaticPageSeo, getApplicationShowcaseCopy, getApplicationsDesktopDescription, getApplicationsTvDescription } from '@workspace/seo-shared/static-page-seo-templates';
+import {
+  buildStaticPageSeo, getApplicationShowcaseCopy, getApplicationsCarPlayDescription,
+  getApplicationsDesktopDescription, getApplicationsFireTvDescription, getApplicationsTvDescription,
+} from '@workspace/seo-shared/static-page-seo-templates';
 
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
 
@@ -14,9 +17,9 @@ export function renderStaticInformationBody(pageType: 'about' | 'contact' | 'app
     // which resolves the operator's current store URLs; never emit placeholder
     // href="#" links or invent availability for a platform without a URL.
     const artwork = {
-      tv: '<img src="/images/tv-app.webp" alt="" width="1307" height="841" decoding="async">',
+      tv: '<div class="applications-art__frame"><img class="applications-art__device" src="/images/tv-app.webp" alt="" width="1307" height="841" decoding="async"><img class="applications-art__screen" src="/images/applications/tv-screen-720w.webp" srcset="/images/applications/tv-screen-720w.webp 720w, /images/applications/tv-screen-1920w.webp 1920w" sizes="(max-width: 767px) 50vw, 43vw" alt="" width="1920" height="1080" decoding="async"></div>',
       mobile: '<img class="applications-art__phone" src="/images/applications/phone.webp" alt="" width="1423" height="1848" loading="lazy" decoding="async"><img class="applications-art__watch" src="/images/applications/watch.webp" alt="" width="1283" height="1491" loading="lazy" decoding="async">',
-      desktop: '<img src="/images/app-on-mac.webp" alt="" width="1506" height="888" loading="lazy" decoding="async">',
+      desktop: '<div class="applications-art__frame"><img class="applications-art__device" src="/images/app-on-mac.webp" alt="" width="1506" height="888" loading="lazy" decoding="async"><img class="applications-art__screen" src="/images/applications/desktop-screen-720w.webp" srcset="/images/applications/desktop-screen-720w.webp 720w, /images/applications/desktop-screen-2160w.webp 2160w" sizes="(max-width: 767px) 58vw, 47vw" alt="" width="2160" height="1350" loading="lazy" decoding="async"></div>',
     };
     const localizedDescriptions = {
       tv: getApplicationsTvDescription(language, text),
@@ -35,12 +38,24 @@ export function renderStaticInformationBody(pageType: 'about' | 'contact' | 'app
     </section>` : '';
       return `<div class="applications-art applications-art--${platform}">${artwork[platform]}</div>${details}`;
     }).join('');
+    const newPlatforms = [
+      { platform: 'carplay', title: 'Apple CarPlay / Android Auto', description: getApplicationsCarPlayDescription(language, text) },
+      { platform: 'fire-tv', title: 'Amazon Fire TV', description: getApplicationsFireTvDescription(language, text) },
+    ].map(({ platform, title, description }) => `<div class="applications-art applications-art--feature applications-art--${platform}">
+      <img class="applications-art__scene" src="/images/applications/${platform}-scene-720w.webp" srcset="/images/applications/${platform}-scene-720w.webp 720w, /images/applications/${platform}-scene-1600w.webp 1600w" sizes="100vw" alt="" width="1600" height="900" loading="lazy" decoding="async">
+      <img class="applications-art__screen" src="/images/applications/${platform}-screen.webp" alt="" loading="lazy" decoding="async">
+      ${platform === 'fire-tv'
+        ? '<img class="applications-art__fire-tv-logo" src="/images/applications/fire-tv-logo.webp" alt="" width="332" height="125" loading="lazy" decoding="async">'
+        : '<span class="applications-art__browser-compatibility" lang="en">Tesla Browser Compatible</span>'}
+    </div><section class="applications-copy">
+      <h2>${title}</h2><p>${description}</p>${platform === 'fire-tv' ? '<div class="applications-downloads" aria-hidden="true"></div>' : ''}
+    </section>`).join('');
     return `<main class="applications-page">
       <div class="applications-intro">
         <div class="applications-intro__devices" aria-hidden="true"></div>
         <h1>${text('applications_page_title', seo.title)}</h1>
         <p>${text('applications_description', seo.description)}</p>
-      </div>${sections}
+      </div>${sections}${newPlatforms}
     </main>`;
   }
   if (pageType === 'about') {
