@@ -971,6 +971,48 @@ export function getApplicationsTvDescription(language: string, t: (key: string, 
   return t('applications_tv_store_description', applicationsTvDescriptions[language] ?? applicationsTvDescriptions.en);
 }
 
+const applicationsCarPlayDescriptions: Record<string, string> = {
+  en: 'Listen to live radio and open your favorites on compatible car displays with Apple CarPlay or Android Auto.',
+  tr: 'CarPlay veya Android Auto ile araç ekranında canlı radyo dinleyin ve favorilerinize ulaşın.',
+  de: 'Höre Live-Radio und öffne deine Favoriten auf dem Fahrzeugdisplay. MegaRadio unterstützt Apple CarPlay mit iPhone und Android Auto mit Android-Smartphones in kompatiblen Fahrzeugen und nachgerüsteten Systemen.',
+  es: 'Escucha la radio en directo y accede a tus emisoras favoritas desde la pantalla del coche. MegaRadio admite Apple CarPlay con iPhone y Android Auto con teléfonos Android en vehículos y equipos compatibles.',
+  fr: 'Écoutez la radio en direct et retrouvez vos stations préférées sur l’écran de la voiture. MegaRadio prend en charge Apple CarPlay avec un iPhone et Android Auto avec un téléphone Android sur les véhicules et systèmes compatibles.',
+  pt: 'Ouça rádio em direto e aceda às suas estações favoritas no ecrã do carro. A MegaRadio suporta Apple CarPlay com iPhone e Android Auto com telemóveis Android em veículos e sistemas compatíveis.',
+  it: 'Ascolta la radio in diretta e ritrova le tue stazioni preferite sul display dell’auto. MegaRadio supporta Apple CarPlay con iPhone e Android Auto con telefoni Android sui veicoli e sistemi compatibili.',
+  ru: 'Слушайте радио и открывайте избранные станции с экрана автомобиля. MegaRadio поддерживает Apple CarPlay на iPhone и Android Auto на телефонах Android в совместимых автомобилях и мультимедийных системах.',
+  ar: 'استمع إلى الراديو المباشر وافتح محطاتك المفضلة من شاشة السيارة. يدعم MegaRadio استخدام Apple CarPlay مع iPhone وAndroid Auto مع هواتف Android في السيارات والأنظمة المتوافقة.',
+  zh: '在车载屏幕上收听实时广播并访问喜爱的电台。MegaRadio 可在兼容的车辆和后装系统上通过 iPhone 使用 Apple CarPlay，或通过 Android 手机使用 Android Auto。',
+  ja: '車載ディスプレイでライブラジオやお気に入りの放送局を楽しめます。MegaRadioは、対応車や後付け機器でiPhoneのApple CarPlayとAndroidスマートフォンのAndroid Autoに対応しています。',
+  ko: '차량 화면에서 실시간 라디오를 듣고 즐겨찾는 방송국을 찾아보세요. MegaRadio는 호환 차량과 별도 설치 시스템에서 iPhone의 Apple CarPlay와 Android 휴대전화의 Android Auto를 지원합니다.',
+  hi: 'कार की स्क्रीन पर लाइव रेडियो सुनें और पसंदीदा स्टेशन खोलें। MegaRadio संगत वाहनों और आफ्टरमार्केट सिस्टम पर iPhone के साथ Apple CarPlay और Android फ़ोन के साथ Android Auto का समर्थन करता है।',
+  he: 'האזינו לרדיו בשידור חי ופתחו את התחנות המועדפות ממסך הרכב. MegaRadio תומכת ב־Apple CarPlay עם iPhone וב־Android Auto עם טלפוני Android ברכבים ובמערכות תואמים.',
+};
+
+const applicationsFireTvDescriptions: Record<string, string> = {
+  en: 'Get MegaRadio from the Amazon Appstore. Use your remote to listen live on Fire TV Stick 4K (2nd Gen), 4K Max or Fire TV Cube.',
+  tr: 'Fire TV Stick 4K (2. nesil), 4K Max ve Fire TV Cube’da kumandanızla canlı radyo dinleyin. MegaRadio, Amazon Appstore’da.',
+  de: 'Finde MegaRadio im Amazon Appstore auf kompatiblen Fire-OS-Geräten wie Fire TV Stick 4K (2. Gen.), Fire TV Stick 4K Max und Fire TV Cube. Entdecke Sender mit der Fernbedienung und höre Live-Radio.',
+  es: 'Encuentra MegaRadio en Amazon Appstore en dispositivos Fire OS compatibles, como Fire TV Stick 4K (2.ª gen.), Fire TV Stick 4K Max y Fire TV Cube. Usa el mando para descubrir emisoras y escuchar la radio en directo.',
+  fr: 'Retrouvez MegaRadio sur l’Amazon Appstore des appareils Fire OS compatibles, dont Fire TV Stick 4K (2e gén.), Fire TV Stick 4K Max et Fire TV Cube. Découvrez des stations et écoutez la radio en direct avec votre télécommande.',
+  pt: 'Encontre a MegaRadio na Amazon Appstore dos dispositivos Fire OS compatíveis, como Fire TV Stick 4K (2.ª geração), Fire TV Stick 4K Max e Fire TV Cube. Use o comando para descobrir estações e ouvir rádio em direto.',
+  it: 'Trova MegaRadio nell’Amazon Appstore dei dispositivi Fire OS compatibili, come Fire TV Stick 4K (2ª gen.), Fire TV Stick 4K Max e Fire TV Cube. Usa il telecomando per scoprire le emittenti e ascoltare la radio in diretta.',
+  ru: 'Ищите MegaRadio в Amazon Appstore на совместимых устройствах Fire OS, таких как Fire TV Stick 4K (2-го поколения), Fire TV Stick 4K Max и Fire TV Cube. Выбирайте станции пультом и слушайте прямой эфир.',
+  ar: 'ابحث عن MegaRadio في Amazon Appstore على أجهزة Fire OS المتوافقة، ومنها Fire TV Stick 4K (الجيل الثاني) وFire TV Stick 4K Max وFire TV Cube. استخدم جهاز التحكم لاستكشاف المحطات والاستماع إلى الراديو المباشر.',
+  zh: '在兼容 Fire OS 的设备上通过 Amazon Appstore 获取 MegaRadio，例如 Fire TV Stick 4K（第 2 代）、Fire TV Stick 4K Max 和 Fire TV Cube。用遥控器探索电台并收听实时广播。',
+  ja: 'Fire TV Stick 4K（第2世代）、Fire TV Stick 4K Max、Fire TV Cubeなど、対応するFire OS端末のAmazon AppstoreでMegaRadioを入手できます。リモコンで放送局を探して、ライブラジオをお楽しみください。',
+  ko: 'Fire TV Stick 4K(2세대), Fire TV Stick 4K Max, Fire TV Cube 등 호환되는 Fire OS 기기의 Amazon Appstore에서 MegaRadio를 찾아보세요. 리모컨으로 방송국을 탐색하고 실시간 라디오를 들을 수 있습니다.',
+  hi: 'Fire TV Stick 4K (दूसरी पीढ़ी), Fire TV Stick 4K Max और Fire TV Cube जैसे संगत Fire OS डिवाइस पर Amazon Appstore में MegaRadio खोजें। रिमोट से स्टेशन खोजें और लाइव रेडियो सुनें।',
+  he: 'חפשו את MegaRadio ב־Amazon Appstore במכשירי Fire OS תואמים כמו Fire TV Stick 4K (דור שני), Fire TV Stick 4K Max ו־Fire TV Cube. השתמשו בשלט כדי לגלות תחנות ולהאזין לשידורים חיים.',
+};
+
+export function getApplicationsCarPlayDescription(language: string, t: (key: string, fallback: string) => string) {
+  return t('applications_carplay_description', applicationsCarPlayDescriptions[language] ?? applicationsCarPlayDescriptions.en);
+}
+
+export function getApplicationsFireTvDescription(language: string, t: (key: string, fallback: string) => string) {
+  return t('applications_firetv_description', applicationsFireTvDescriptions[language] ?? applicationsFireTvDescriptions.en);
+}
+
 export function getApplicationShowcaseCopy(language: string, t: (key: string, fallback: string) => string) {
   const tr = language === 'tr';
   return {

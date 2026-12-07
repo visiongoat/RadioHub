@@ -19,18 +19,21 @@ for (const language of locales) {
   test(`${language} Applications SSR retains every existing localized content section`, () => {
     const applicationKeys = ['applications_page_title', 'applications_description',
       'applications_tv_title', 'applications_tv_store_description', 'applications_mobile_title',
-      'applications_mobile_description', 'applications_desktop_title', 'applications_showcase_desktop'];
+      'applications_mobile_description', 'applications_desktop_title', 'applications_showcase_desktop',
+      'applications_carplay_description', 'applications_firetv_description'];
     const translations = { ...Object.fromEntries(applicationKeys.map(key => [key, `${language}:${key}`])),
       applications_desktop_description: 'Old offline support claims', applications_tv_description: 'Old Apple TV claims' };
     const body = renderer.generateHtmlBody({ pageType: 'applications', language, translations });
     for (const key of applicationKeys) assert.ok(body.includes(`${language}:${key}`), key);
     assert.equal((body.match(/<h1\b/g) || []).length, 1);
-    assert.equal((body.match(/<h2\b/g) || []).length, 3);
-    assert.equal((body.match(/<p\b/g) || []).length, 4);
+    assert.equal((body.match(/<h2\b/g) || []).length, 5);
+    assert.equal((body.match(/<p\b/g) || []).length, 6);
+    assert.match(body, /<h2>[^<]+applications_desktop_title<\/h2>[\s\S]*<h2>Apple CarPlay \/ Android Auto<\/h2>[\s\S]*<h2>Amazon Fire TV<\/h2>/);
     assert.doesNotMatch(body, /href="#"|SoftwareApplication|aggregateRating|Old offline support claims|Old Apple TV claims/);
     const empty = renderStaticInformationBody('applications', language, {});
     assert.ok(empty.includes(buildStaticPageSeo('applications', language).description));
-    assert.doesNotMatch(empty, /applications_|<h2/);
+    assert.doesNotMatch(empty, /applications_/);
+    assert.match(empty, /<h2>Apple CarPlay \/ Android Auto<\/h2>[\s\S]*<h2>Amazon Fire TV<\/h2>/);
   });
   test(`${language} home missing intro key uses localized copy and canonical navigation segments`, () => {
     const translations = { nav_for_you: 'LOCAL_FOR_YOU', nav_users: 'LOCAL_USERS', footer_about_us: 'LOCAL_ABOUT' };

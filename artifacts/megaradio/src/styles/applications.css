@@ -83,10 +83,33 @@
   background-color: #030509;
 }
 
-.applications-art--tv img {
+.applications-art__frame { position: relative; }
+
+.applications-art__device {
   inline-size: 100%;
-  block-size: 100%;
+  block-size: auto;
+}
+
+.applications-art__screen {
+  position: absolute;
   object-fit: cover;
+}
+
+.applications-art--tv .applications-art__frame {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  block-size: 100%;
+  aspect-ratio: 1307 / 841;
+}
+
+.applications-art--tv .applications-art__screen {
+  /* The visible panel within the original TV photograph. */
+  left: 27.24%;
+  top: 20.10%;
+  inline-size: 42.70%;
+  block-size: 37.34%;
 }
 
 .applications-art--mobile {
@@ -122,7 +145,80 @@
   background-position: 35% 50%;
 }
 
-.applications-art--desktop img { inline-size: 88.25%; height: auto; }
+.applications-art--desktop .applications-art__frame { inline-size: 88.25%; }
+
+.applications-art--desktop .applications-art__screen {
+  /* Match the rounded app window inside the laptop artwork. */
+  left: 17.30%;
+  top: 9.65%;
+  inline-size: 65.40%;
+  block-size: 65.05%;
+  border-radius: 1.75% / 3%;
+  object-position: center top;
+}
+
+.applications-art--feature {
+  aspect-ratio: 16 / 9;
+  background-color: #08080d;
+}
+
+.applications-art__scene {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+}
+
+.applications-art--carplay .applications-art__screen {
+  /* Match the photographed screen opening at both image sizes. */
+  left: 23.85%;
+  top: 30.82%;
+  inline-size: 53.1%;
+  block-size: 39%;
+  border-radius: 0.6vw;
+}
+
+.applications-art__browser-compatibility {
+  position: absolute;
+  top: 8%;
+  right: 5.5%;
+  padding: clamp(5px, 0.6vw, 9px) clamp(9px, 1vw, 15px);
+  border: 1px solid rgb(255 255 255 / 24%);
+  border-radius: 6px;
+  background-color: rgb(10 12 23 / 86%);
+  color: #fff;
+  font-size: clamp(10px, 1.05vw, 15px);
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.applications-art--fire-tv .applications-art__screen {
+  left: 19.45%;
+  top: 15.38%;
+  inline-size: 61.1%;
+  block-size: 57.65%;
+}
+
+.applications-art__fire-tv-logo {
+  position: absolute;
+  top: 80%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  inline-size: clamp(38px, 10.2%, 160px);
+  block-size: auto;
+  border-radius: 0.35vw;
+  background-color: #e1dae9;
+}
+
+.applications-art--fire-tv::after {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  block-size: clamp(24px, 5vw, 72px);
+  background: linear-gradient(to bottom, #1b1b1b, transparent);
+  pointer-events: none;
+}
+
+.applications-art--carplay + .applications-copy { min-block-size: 0; }
 
 .applications-downloads {
   display: flex;
@@ -210,6 +306,12 @@ a.applications-badge:focus-visible { outline: 2px solid #ff4199; outline-offset:
 .applications-badge__tv-label small { display: block; font-size: 8px; line-height: 10px; }
 .applications-badge__tv-label strong { display: block; font-size: clamp(10px, 2.7vw, 11px); line-height: 13px; }
 
+.applications-art--fire-tv + .applications-copy .applications-badge {
+  inline-size: 174px;
+  gap: 9px;
+}
+.applications-art--fire-tv + .applications-copy .applications-badge img { filter: invert(1); }
+
 .applications-downloads .applications-badge--windows { gap: 6px; padding-inline: 7px; }
 .applications-badge--windows > span { min-inline-size: 0; }
 .applications-badge--windows strong, .applications-badge--windows small { display: block; }
@@ -238,7 +340,7 @@ a.applications-badge:focus-visible { outline: 2px solid #ff4199; outline-offset:
 
   .applications-art--tv { aspect-ratio: 1512 / 977; }
   .applications-art--mobile, .applications-art--desktop { aspect-ratio: 1512 / 982; background-size: 103% auto; background-position: center; }
-  .applications-art--desktop img { inline-size: 71.8%; }
+  .applications-art--desktop .applications-art__frame { inline-size: 71.8%; }
 
   .applications-downloads { gap: 20px; min-block-size: 55px; }
   .applications-downloads .applications-badge { inline-size: 154px; min-block-size: 55px; border-radius: 10px; }
