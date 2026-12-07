@@ -78,6 +78,7 @@ import { registerPublicFeedbackRoutes } from './routes/public-feedback-routes';
 import { registerStationSubmissionRoutes } from './routes/station-submission-routes';
 import { registerWebPushRoutes } from './routes/web-push-routes';
 import { registerIapValidationRoutes } from './routes/iap-validation-routes';
+import { registerAmazonIapRoutes } from './routes/amazon-iap-routes';
 import { registerAdminIapRoutes } from './routes/admin-iap-routes';
 import { registerAppleWebhookRoutes } from './routes/iap-apple-webhook';
 import { registerGooglePlayRtdnRoutes } from './routes/iap-google-play-rtdn';
@@ -781,6 +782,7 @@ export async function registerRoutes(app: Express, options?: RegisterRoutesOptio
   registerPublicFeedbackRoutes(app);
   registerStationSubmissionRoutes(app);
   registerIapValidationRoutes(app);
+  registerAmazonIapRoutes(app);
   registerAdminIapRoutes(app, deps);
   registerAppleWebhookRoutes(app);
   registerGooglePlayRtdnRoutes(app);
