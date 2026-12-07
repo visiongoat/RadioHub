@@ -4,6 +4,7 @@ import {directPairBlocked,directBlockedPeers,withAllowedDirectPair} from '../dat
 import {registerDirectChatSafetyRoutes} from './direct-chat-safety-routes';
 import {setChatReaction,validChatReaction} from '../data/chat-reactions';
 import {registerChatInboxRoutes} from './chat-inbox-routes';
+import { pgInboxUnread } from '../data/chat-message-preview';
 import {getPostgresPool} from '../postgres-runtime';
 import {registerChatGroupRoutes} from './chat-group-routes';
 import { chatListening } from '../services/chat-listening';
@@ -214,6 +215,7 @@ export function registerMessagesRoutes(app: Express, chatWss: WebSocketServer, d
             if (!rawId)
                 return void res.status(401).json({ error: "Not authenticated" });
             {
+                if (req.query.scope === 'inbox') return void res.json(await pgInboxUnread(rawId));
                 return void res.json({ count: await pgUnreadMessageCount(rawId) });
             }
         }
@@ -288,13 +290,20 @@ export function registerMessagesRoutes(app: Express, chatWss: WebSocketServer, d
       onceUpload.single('image')(req,res,async(error:any)=>{
         if(error||!req.file?.buffer)return void res.status(400).json({error:'Photo upload failed'});
         const actor=getSessionUserId(req);if(!actor)return void res.status(401).json({error:'Not authenticated'});
+        const caption = req.body?.caption;
+        if (caption !== undefined && (typeof caption !== 'string' || caption.length > 2000)) {
+          return void res.status(400).json({error:'Invalid photo caption'});
+        }
         const id=crypto.randomBytes(16).toString('hex'),directory=privateChatDirectory(),file=path.join(directory,id+'.input');
-        try{await cleanupViewOnce();await fs.mkdir(directory,{recursive:true});await fs.writeFile(file,req.file.buffer,{flag:'wx'});const processed=await optimizeChatPhoto(file);if(processed===file)throw Error('Animated view-once is unsupported');const bytes=await fs.readFile(processed);if(bytes.length>2*1024*1024)throw Error('Photo too large');await getPostgresPool().query('INSERT INTO chat_view_once_media(id,owner_id,file_name,photo_bytes) VALUES($1,$2,$3,$4)',[id,actor,path.basename(processed),bytes]);await fs.unlink(processed).catch(()=>{});res.json({imageUrl:`view-once:${id}`});}
+        try{await cleanupViewOnce();await fs.mkdir(directory,{recursive:true});await fs.writeFile(file,req.file.buffer,{flag:'wx'});const processed=await optimizeChatPhoto(file);if(processed===file)throw Error('Animated view-once is unsupported');const bytes=await fs.readFile(processed);if(bytes.length>2*1024*1024)throw Error('Photo too large');await getPostgresPool().query('INSERT INTO chat_view_once_media(id,owner_id,file_name,photo_bytes,caption) VALUES($1,$2,$3,$4,$5)',[id,actor,path.basename(processed),bytes,caption?.trim()||null]);await fs.unlink(processed).catch(()=>{});res.json({imageUrl:`view-once:${id}`,captionProtected:true});}
         catch{await fs.unlink(file).catch(()=>{});await fs.unlink(path.join(directory,id+'.webp')).catch(()=>{});res.status(400).json({error:'Photo upload failed'});}
       });
     });
     app.post('/api/messages/view-once/:id/open',requireAuth,imageUploadLimiter,async(req,res)=>{
-      try{const actor=getSessionUserId(req);if(!actor)return void res.status(401).json({error:'Not authenticated'});const bytes=await openViewOnce(actor,String(req.params.id));res.set({'Content-Type':'image/webp','Cache-Control':'private, no-store, max-age=0','Pragma':'no-cache','X-Content-Type-Options':'nosniff'});res.send(bytes);}
+      try{const actor=getSessionUserId(req);if(!actor)return void res.status(401).json({error:'Not authenticated'});const photo=await openViewOnce(actor,String(req.params.id));
+        res.set({'Cache-Control':'private, no-store, max-age=0','Pragma':'no-cache','X-Content-Type-Options':'nosniff'});
+        if(req.query.format==='json') return void res.json({image:'data:image/webp;base64,'+photo.bytes.toString('base64'),caption:photo.caption});
+        res.type('image/webp').send(photo.bytes);}
       catch(error:any){res.status(error.status||500).json({error:error.status?error.message:'Photo unavailable'});}
     });
     // ── POST /api/messages/upload-image ─────────────────────────────────────────
@@ -466,6 +475,7 @@ export function registerMessagesRoutes(app: Express, chatWss: WebSocketServer, d
                     content: message.content,
                     messageType: message.messageType || 'text',
                     imageUrl: message.imageUrl,
+                    viewOnce: message.viewOnce,
                     replyToId:message.replyToId,replyTo:message.replyTo,
                     read: false,
                     createdAt: message.createdAt,

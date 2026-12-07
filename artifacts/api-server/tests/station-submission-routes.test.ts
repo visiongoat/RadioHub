@@ -31,6 +31,7 @@ async function withServer(run: (url: string) => Promise<void>) {
   saved.length = uploaded.length = removed.length = 0;
   failPersistence = false;
   const app = express();
+  app.use(express.json());
   registerStationSubmissionRoutes(app);
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
@@ -41,6 +42,20 @@ async function withServer(run: (url: string) => Promise<void>) {
     await new Promise<void>(resolve => server.close(() => resolve()));
   }
 }
+
+test('stores a listener station request without requiring broadcaster details', async () => {
+  await withServer(async submissionUrl => {
+    const url = new URL('/api/station-requests', submissionUrl);
+    const send = (body: object) => fetch(url, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    assert.equal((await send({ name: 'Test Radyo', stream_url: 'https://radio.example.invalid', country: 'Turkey', description: 'A new station.' })).status, 201);
+    assert.deepEqual(saved, [{ type: 'general', subject: 'Station request: Test Radyo',
+      message: 'Station URL: https://radio.example.invalid\nCountry: Turkey\nA new station.', status: 'open' }]);
+    assert.equal((await send({ name: 'Test Radyo', stream_url: 'ftp://radio.example.invalid' })).status, 400);
+    assert.equal(saved.length, 1);
+  });
+});
 
 function submission(overrides: Record<string, string> = {}) {
   const values = {

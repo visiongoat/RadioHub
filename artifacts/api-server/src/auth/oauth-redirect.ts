@@ -8,6 +8,10 @@ export function googleOAuthCallbackUrl(env: { GOOGLE_CALLBACK_URL?: string; FRON
   return env.GOOGLE_CALLBACK_URL || `${env.FRONTEND_URL || 'https://themegaradio.com'}/api/auth/google/callback`;
 }
 
+export function appleOAuthCallbackUrl(env: { APPLE_CALLBACK_URL?: string; FRONTEND_URL?: string } = process.env): string {
+  return env.APPLE_CALLBACK_URL || `${env.FRONTEND_URL || 'https://themegaradio.com'}/api/auth/apple/callback`;
+}
+
 /** Never attach an authentication token to an untrusted or ambiguous origin. */
 export function safeOAuthReturnTo(value: unknown): string | undefined {
   if (typeof value !== 'string' || !value || value.length > 2048 || !value.startsWith('/')

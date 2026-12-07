@@ -1,6 +1,6 @@
 import {messageContextSQL,messageContextRows} from './chat-message-context';
 import {radioRequest} from '../utils/chat-radio';
-import {claimViewOnce,viewOnceId} from './chat-view-once';
+import {claimViewOnce,viewOnceId,viewOncePlaceholder} from './chat-view-once';
 import {directPairBlocked} from './direct-chat-safety';
 import { getPostgresPool } from "../postgres-runtime";
 import { newPublicUserId } from "./postgres-user-store";
@@ -28,11 +28,12 @@ export async function pgCreateMessage(input: {
     await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[`${actor}:direct:${partner}`]);
    }
    if(await directPairBlocked(input.fromUserId,input.toUserId,db))throw Object.assign(Error('Conversation unavailable'),{status:403});
+   const privatePhoto = input.messageType === 'image' && viewOnceId(input.imageUrl);
    const result=await db.query(
     `INSERT INTO direct_messages(id,from_user_id,to_user_id,content,message_type,image_url,created_at,reply_to_id)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
-    [input.id||newPublicUserId(),input.fromUserId,input.toUserId,input.content,input.messageType,input.imageUrl||null,input.createdAt||new Date(),input.replyToId||null]);
-   if(viewOnceId(input.imageUrl))await claimViewOnce(db,input.fromUserId,input.imageUrl!,'direct',input.toUserId,result.rows[0].id,[input.toUserId]);
+    [input.id||newPublicUserId(),input.fromUserId,input.toUserId,privatePhoto ? viewOncePlaceholder : input.content,input.messageType,input.imageUrl||null,input.createdAt||new Date(),input.replyToId||null]);
+   if(privatePhoto)await claimViewOnce(db,input.fromUserId,input.imageUrl!,'direct',input.toUserId,result.rows[0].id,[input.toUserId],input.content);
    await db.query("UPDATE chat_inbox_state SET deleted=false,updated_at=now() WHERE kind='direct' AND ((user_id=$1 AND target_id=$2) OR (user_id=$2 AND target_id=$1)) AND deleted",[input.fromUserId,input.toUserId]);
    await db.query('COMMIT');return shape(result.rows[0]);
   }catch(error){await db.query('ROLLBACK');throw error;}finally{db.release();}
