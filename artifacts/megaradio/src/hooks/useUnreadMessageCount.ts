@@ -4,12 +4,26 @@ import { apiRequest } from '@/lib/queryClient';
 
 const unreadEndpoint = '/api/messages/unread-count';
 
-export function useUnreadMessageCount(owner: string, monitor = false) {
+export type InboxMessagePreview = {
+  id: string;
+  kind: 'direct' | 'group';
+  targetId: string;
+  name: string;
+  avatar: string | null;
+  profileImageUrl: string | null;
+  senderName: string | null;
+  text: string | null;
+  messageType: string;
+  createdAt: string;
+  unread: boolean;
+};
+
+export function useMessageInbox(owner: string, monitor = false) {
   const queryClient = useQueryClient();
   const [connectedOwner, setConnectedOwner] = useState('');
-  const { data } = useQuery<{ count: number }>({
+  const { data } = useQuery<{ count: number; latest: InboxMessagePreview | null; observedAt: string }>({
     queryKey: [unreadEndpoint, owner],
-    queryFn: async ({ signal }) => (await apiRequest('GET', unreadEndpoint, { signal })).json(),
+    queryFn: async ({ signal }) => (await apiRequest('GET', `${unreadEndpoint}?scope=inbox`, { signal })).json(),
     enabled: Boolean(owner),
     staleTime: 10_000,
     refetchOnWindowFocus: true,
@@ -17,11 +31,10 @@ export function useUnreadMessageCount(owner: string, monitor = false) {
   });
 
   useEffect(() => {
-    if (!monitor || !owner || !window.matchMedia || typeof WebSocket === 'undefined') return;
+    if (!monitor || !owner || typeof WebSocket === 'undefined') return;
 
-    const desktop = window.matchMedia('(min-width: 1280px)');
     const query = { queryKey: [unreadEndpoint, owner], exact: true };
-    let active = false;
+    let active = true;
     let pendingTicket: AbortController | undefined;
     let socket: WebSocket | undefined;
     let retry: ReturnType<typeof setTimeout>;
@@ -86,24 +99,13 @@ export function useUnreadMessageCount(owner: string, monitor = false) {
       socket = undefined;
       connection?.close();
     };
-    const sync = () => {
-      if (desktop.matches) {
-        if (!active) {
-          active = true;
-          void connect();
-        }
-      } else {
-        stop();
-        setConnectedOwner('');
-      }
-    };
-    desktop.addEventListener('change', sync);
-    sync();
-    return () => {
-      desktop.removeEventListener('change', sync);
-      stop();
-    };
+    void connect();
+    return stop;
   }, [monitor, owner, queryClient]);
 
-  return data?.count ?? 0;
+  return data;
+}
+
+export function useUnreadMessageCount(owner: string, monitor = false) {
+  return useMessageInbox(owner, monitor)?.count ?? 0;
 }

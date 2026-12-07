@@ -27,7 +27,7 @@ export function AuthProviders({ label, returnTo, compact = false }: { label: str
       <p>{label}</p>
       <div className="auth-providers__buttons">
         {(compact ? [providers[2], providers[1], providers[0]] : providers).map(([key, name]) => (
-          <a className="auth-provider" key={key} href={withAuthReturnTo(`/api/auth/${key}`, returnTo)}
+          <a className="auth-provider" key={key} href={withAuthReturnTo(`/api/auth/${key}${key === 'facebook' ? '' : '?surface=web'}`, returnTo)}
             aria-label={t(`auth_continue_${key}`, name)} data-testid={`social-login-${key}`}>
             <picture>
               {!compact && <source media="(max-width: 767px)" srcSet={`/icons/auth-web/${key}-mobile.svg`} />}

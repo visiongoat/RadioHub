@@ -13,11 +13,12 @@ interface MobileNavigationProps {
   isAuthenticated: boolean;
   authLoading: boolean;
   onAddStation: () => void;
+  onRequestStation?: () => void;
   onSearch?: () => void;
 }
 
 /** Loaded on demand. Dialog owns focus, background scroll and Escape dismissal. */
-export default function MobileNavigation({ open, onOpenChange, triggerRef, isAuthenticated, authLoading, onAddStation, onSearch }: MobileNavigationProps) {
+export default function MobileNavigation({ open, onOpenChange, triggerRef, isAuthenticated, authLoading, onAddStation, onRequestStation, onSearch }: MobileNavigationProps) {
   const { t, language } = useTranslation();
   const { getLocalizedUrl } = useSeoRouting();
   const [location] = useLocation();
@@ -101,6 +102,13 @@ export default function MobileNavigation({ open, onOpenChange, triggerRef, isAut
                 </button>
               )}
               {links.map(renderLink)}
+              {onRequestStation && <button type="button" className="mobile-navigation-item" aria-haspopup="dialog" onClick={() => {
+                handingOffFocus.current = true;
+                onRequestStation();
+              }}>
+                <span className="mobile-navigation-icon" aria-hidden="true"><NavigationGlyph asset="profile/feedback" /></span>
+                <span className={labelClass}>{t('modal_request_station_title', language === 'tr' ? 'İstasyon Talep Et' : 'Request a Station')}</span>
+              </button>}
               <button type="button" aria-haspopup="dialog" onClick={onAddStation} className="mobile-navigation-item">
                 <span className="mobile-navigation-icon" aria-hidden="true">
                   <NavigationGlyph asset="profile/discover" />

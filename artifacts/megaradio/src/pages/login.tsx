@@ -26,6 +26,17 @@ export default function Login({ selectedCountry = 'all' }: { selectedCountry?: s
   });
   const [error, setError] = useState<string | null>(()=>{
     const reason=new URLSearchParams(window.location.search).get('error');
+    const provider = reason?.startsWith('apple_auth_') ? 'Apple' : reason?.startsWith('google_auth_') ? 'Google' : null;
+    if (provider) {
+      const tr = language.startsWith('tr');
+      const de = language.startsWith('de');
+      const cancelled = reason?.endsWith('_cancelled');
+      if (cancelled) return tr ? `${provider} ile giriş iptal edildi.`
+        : de ? `Die Anmeldung mit ${provider} wurde abgebrochen.` : `Sign-in with ${provider} was cancelled.`;
+      return tr ? `${provider} ile giriş tamamlanamadı. Tekrar deneyin.`
+        : de ? `Die Anmeldung mit ${provider} konnte nicht abgeschlossen werden. Bitte versuche es erneut.`
+        : `Sign-in with ${provider} could not be completed. Please try again.`;
+    }
     if(reason==='facebook_account_link_required')return t('auth_existing_account_login','This email already has an account. Please use your existing sign-in method.');
     if(reason?.startsWith('facebook_')&&reason!=='facebook_cancelled')return t('auth_social_error','Facebook sign-in could not be completed. Please try again.');
     return null;

@@ -6,6 +6,7 @@ import { foldForSearch } from '@/utils/search-text';
 import { useQuery } from "@tanstack/react-query";
 import { apiRequest } from '@/lib/queryClient';
 import { AccountNotifications } from './account-notifications';
+import MessagePreviewPanel, { MessagePreviewTrigger } from './message-preview-panel';
 import { useAccountNotifications } from '@/hooks/useAccountNotifications';
 import { useUnreadMessageCount } from '@/hooks/useUnreadMessageCount';
 import { tvPairingLoginReturnTo, withAuthReturnTo } from '@/lib/safe-auth-return';
@@ -18,6 +19,7 @@ import { PublicProfileAvatar } from "@/components/ui/public-profile-avatar";
 const MobileNavigation = lazy(() => import('./mobile-navigation'));
 const QuickSearchDialog = lazy(() => import('./quick-search-dialog'));
 const AddYourStationModal = lazy(() => import('@/components/modals/AddYourStationModal'));
+const RequestStationModal = lazy(() => import('@/components/modals/RequestStationModal'));
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { formatSearchVoteCount } from '@/lib/search-presentation';
 import { getQuickSearchCopy } from '@/lib/quick-search-copy';
@@ -66,6 +68,9 @@ export default function RadioHeader({
   const searchReturnFocusRef = useRef<HTMLElement | null>(null);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [addStationTrigger, setAddStationTrigger] = useState<HTMLButtonElement | null>(null);
+  const [stationRequestOpen, setStationRequestOpen] = useState(false);
+  const stationRequestTrigger = useRef<HTMLElement | null>(null);
+  const [messagePreview, setMessagePreview] = useState<{ owner: string; trigger: HTMLButtonElement } | null>(null);
   const mobileMenuTriggerRef = useRef<HTMLButtonElement>(null);
   const [isMobileDevice, setIsMobileDevice] = useState(false);
   const [isNotificationDropdownOpen, setIsNotificationDropdownOpen] = useState(false);
@@ -262,6 +267,28 @@ export default function RadioHeader({
   const { data: notificationsData } = useAccountNotifications(notificationUserId, 'desktop', 1, true);
   const unreadCount = notificationsData?.unreadCount ?? 0;
   const unreadMessages = useUnreadMessageCount(notificationUserId, true);
+  const messageLabel = profileNavLabel('messages', 'messages');
+  const messageTrigger = messagePreview?.owner === notificationUserId ? messagePreview.trigger : null;
+
+  function toggleMessagePreview(trigger: HTMLButtonElement) {
+    setMessagePreview(messageTrigger === trigger ? null : { owner: notificationUserId, trigger });
+  }
+
+  function closeMessagePreview(restoreFocus = false) {
+    setMessagePreview(null);
+    if (restoreFocus) messageTrigger?.focus({ preventScroll: true });
+  }
+
+  useEffect(() => {
+    if (!messageTrigger) return;
+    function dismiss(event: PointerEvent) {
+      if (event.target instanceof Element && !event.target.closest('[data-message-trigger], [data-message-preview]')) {
+        setMessagePreview(null);
+      }
+    }
+    document.addEventListener('pointerdown', dismiss);
+    return () => document.removeEventListener('pointerdown', dismiss);
+  }, [messageTrigger]);
   useEffect(() => {
     // Marking the last notification as read disables the focused action.
     // Keep keyboard focus in the panel so Escape can still close it.
@@ -301,7 +328,23 @@ export default function RadioHeader({
     setIsMobileMenuOpen(false);
     setCountryAnchor(null);
     setCountrySearchQuery("");
+    setMessagePreview(null);
   }, [location, setCountryAnchor]);
+
+  useEffect(() => { setMessagePreview(null); }, [notificationUserId]);
+
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get('request-station') !== '1') return;
+    url.searchParams.delete('request-station');
+    window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+    setStationRequestOpen(true);
+  }, [location]);
+
+  function openStationRequest(trigger: HTMLElement | null) {
+    stationRequestTrigger.current = trigger;
+    setStationRequestOpen(true);
+  }
 
   // Handle click outside to close country dropdown and notification dropdown
   useEffect(() => {
@@ -873,14 +916,22 @@ export default function RadioHeader({
     };
   })() : undefined;
   const countryActiveClass = 'bg-[#2A2A2A]';
+  let headerInsets = '';
+  if (profileLayout) {
+    headerInsets = 'lg:max-w-none lg:px-[30px]';
+  } else if (isAuthenticated) {
+    headerInsets = 'min-[1512px]:!px-[103px]';
+  } else if (currentPath === '/radios') {
+    // The All Radios grid keeps its 1206px width at desktop sizes.
+    headerInsets = 'xl:!max-w-[1206px] xl:!px-0';
+  }
 
   return (
     <>
       <nav className="fixed left-0 right-0 top-[var(--app-recommendation-inset,0px)] z-40 w-full text-white md:top-0">
         <div className="flex w-full items-center justify-center bg-black">
-          {/* Profile chrome spans the viewport; public pages retain the centered container. */}
           {/* CRITICAL: Desktop nav shows at xl(1280px) to prevent overflow on tablet */}
-          <div className={`container ${profileLayout ? 'lg:max-w-none lg:px-[30px]' : 'min-[1512px]:!px-[103px]'} relative flex items-center justify-between max-sm:!px-5 xl:justify-start xl:gap-4 min-[1400px]:gap-5 h-[70px] md:h-[80px] lg:h-[90px] xl:h-[105px]`}>
+          <div className={`container ${headerInsets} relative flex items-center justify-between max-sm:!px-5 xl:justify-start xl:gap-4 min-[1400px]:gap-5 h-[70px] md:h-[80px] lg:h-[90px] xl:h-[105px]`}>
             
             <div className="flex shrink-0 items-center gap-[9px] xl:gap-0">
               {/* Mobile Menu Toggle - hidden on desktop (xl+) */}
@@ -908,9 +959,10 @@ export default function RadioHeader({
 
             <div className="ms-auto hidden min-w-0 items-center gap-4 xl:flex min-[1400px]:gap-[30px] [&>.nav-item]:min-w-0 [&>.nav-item]:truncate [&>.nav-item]:px-0 [&>.nav-item]:text-sm min-[1400px]:[&>.nav-item]:text-[15px]">
               <Link href={getLocalizedUrl("/genres")} title={t('nav_genres', 'Genres')} className="nav-item" aria-current={genresActive ? 'page' : undefined}>{t('nav_genres', 'Genres')}</Link>
-              <Link href={getLocalizedUrl('/request-station')} className="nav-item" aria-current={currentPath === '/request-station' ? 'page' : undefined}>
-                {t('modal_request_station_title', currentLanguage === 'tr' ? 'Radyo iste' : 'Request a Station')}
-              </Link>
+              <button type="button" className="nav-item" aria-haspopup="dialog" aria-expanded={stationRequestOpen}
+                onClick={event => openStationRequest(event.currentTarget)}>
+                {t('modal_request_station_title', currentLanguage === 'tr' ? 'İstasyon Talep Et' : 'Request a Station')}
+              </button>
               <button type="button" className="nav-item" aria-haspopup="dialog" aria-expanded={Boolean(addStationTrigger)} onClick={event => setAddStationTrigger(event.currentTarget)}>
                 {t('nav_add_your_station', currentLanguage === 'tr' ? 'Radyonu Ekle' : 'Add Your Radio')}
               </button>
@@ -925,6 +977,8 @@ export default function RadioHeader({
               {/* Mobile and tablet account controls */}
               {!authLoading && isAuthenticated && (
                 <div className="flex h-[45px] items-center gap-[17px] xl:hidden">
+                  {notificationUserId && <MessagePreviewTrigger count={unreadMessages} label={messageLabel} open={Boolean(messageTrigger)}
+                    onClick={toggleMessagePreview} />}
                   {/* 2. Notification Icon - Layout: 24x24, Icon: 24x24, Dot: 8x8 */}
                   <button
                     ref={notificationButtonRef}
@@ -993,7 +1047,7 @@ export default function RadioHeader({
                 </div>
               )}
               
-              {/* Mobile and tablet guest country control */}
+              {/* Guest controls in the compact header */}
               {!authLoading && !isAuthenticated && (
                 <>
                   {/* Country Selector - Layout: 34x34, border-radius: 4px, bg: #2F2F2F, border: 1px #2F2F2F */}
@@ -1027,7 +1081,17 @@ export default function RadioHeader({
                       <div className="w-6 h-6 rounded-full bg-gray-600 animate-pulse" />
                     )}
                   </button>
-                  
+                  <Link href={withAuthReturnTo(getLocalizedUrl('/login'), loginReturnTo)}
+                    className="ms-1 inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-md px-2 text-sm font-medium text-white hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#FF4199] xl:hidden"
+                    aria-label={t('nav_login', 'Log in')} data-testid="compact-header-login">
+                    <User aria-hidden="true" size={20} />
+                    <span className="hidden sm:inline">{t('nav_login', 'Log in')}</span>
+                  </Link>
+                  <Link href={withAuthReturnTo(getLocalizedUrl('/signup'), loginReturnTo)}
+                    className="hidden min-h-11 items-center whitespace-nowrap rounded-full bg-[#D82C80] px-4 text-sm font-medium text-white hover:bg-[#C32470] focus-visible:outline focus-visible:outline-2 focus-visible:outline-white md:inline-flex xl:hidden"
+                    data-testid="compact-header-signup">
+                    {t('nav_signup', 'Sign Up')}
+                  </Link>
                   </>
               )}
               
@@ -1113,18 +1177,8 @@ export default function RadioHeader({
                   {/* 4. Vertical Divider */}
                   <div className="hidden xl:block w-[2px] h-[33px] bg-[#222222] rounded-sm" />
 
-                  <Link href={getLocalizedUrl('/profile/messages')} data-testid="link-desktop-messages"
-                    className="relative hidden size-[38px] shrink-0 items-center justify-center rounded-[5px] bg-[#1D1D1D] transition-colors hover:bg-[#2A2A2A] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#FF4199] xl:flex"
-                    aria-label={profileNavLabel('messages', 'messages')}
-                    aria-current={currentPath.startsWith('/profile/messages') ? 'page' : undefined}
-                    aria-describedby={unreadMessages > 0 ? 'header-unread-messages' : undefined}
-                    title={profileNavLabel('messages', 'messages')}>
-                    <img src="/icons/header/messages.svg" width={24} height={24} alt="" />
-                    {unreadMessages > 0 && <>
-                      <span className="absolute bottom-2 right-1.5 size-2 rounded-full bg-[#F45F5F]" aria-hidden="true" data-testid="messages-unread-indicator" />
-                      <span id="header-unread-messages" className="sr-only">{t('unread_messages', currentLanguage === 'tr' ? 'Okunmamış mesajlar' : 'Unread messages')} ({unreadMessages})</span>
-                    </>}
-                  </Link>
+                  {notificationUserId && <MessagePreviewTrigger desktop count={unreadMessages} label={messageLabel} open={Boolean(messageTrigger)}
+                    onClick={toggleMessagePreview} />}
 
                   {/* 5. User Section - Username + Avatar - Desktop only (xl+) */}
                   <Link 
@@ -1225,6 +1279,11 @@ export default function RadioHeader({
         </div>
       </nav>
       {addStationTrigger && <Suspense fallback={null}><AddYourStationModal isOpen returnFocusTo={addStationTrigger} onClose={() => setAddStationTrigger(null)} /></Suspense>}
+      {stationRequestOpen && <Suspense fallback={null}><RequestStationModal returnFocusTo={stationRequestTrigger.current} onClose={() => setStationRequestOpen(false)} /></Suspense>}
+      {messageTrigger && notificationUserId && createPortal(
+        <MessagePreviewPanel key={notificationUserId} owner={notificationUserId} trigger={messageTrigger} onClose={closeMessagePreview} />,
+        document.body,
+      )}
 
       {isMobileMenuOpen && (
         <Suspense fallback={null}>
@@ -1234,7 +1293,8 @@ export default function RadioHeader({
               setIsMobileMenuOpen(false);
               requestAnimationFrame(() => openSearch(undefined, mobileMenuTriggerRef.current));
             } : undefined}
-            onAddStation={() => { setIsMobileMenuOpen(false); setAddStationTrigger(mobileMenuTriggerRef.current); }} />
+            onAddStation={() => { setIsMobileMenuOpen(false); setAddStationTrigger(mobileMenuTriggerRef.current); }}
+            onRequestStation={() => { setIsMobileMenuOpen(false); openStationRequest(mobileMenuTriggerRef.current); }} />
         </Suspense>
       )}
 
@@ -1698,14 +1758,19 @@ export default function RadioHeader({
       })()}
 
       {isNotificationDropdownOpen && notificationUserId && (() => {
-        const rect = lastNotificationTriggerRef.current?.getBoundingClientRect();
-        const width = Math.min(window.innerWidth - 24, 372);
-        const left = Math.max(12, Math.min((rect?.right ?? window.innerWidth) - width, window.innerWidth - width - 12));
+        const trigger = lastNotificationTriggerRef.current;
+        const rect = trigger?.getBoundingClientRect();
+        const width = Math.min(window.innerWidth - 24, 331);
+        const preferredLeft = rect && trigger === notificationButtonDesktopRef.current
+          ? rect.left - 80
+          : (rect?.right ?? window.innerWidth) - width;
+        const left = Math.max(12, Math.min(preferredLeft, window.innerWidth - width - 12));
+        const top = trigger?.closest('nav')?.getBoundingClientRect().bottom ?? (rect?.bottom ?? 0) + 10;
         return createPortal(
           <div ref={notificationDropdownRef} data-notification-dropdown role="dialog" tabIndex={-1}
             aria-label={t('notifications_title', currentLanguage === 'tr' ? 'Bildirimler' : 'Notifications')}
-            className="fixed z-50 flex max-h-[min(460px,calc(100dvh-105px))] flex-col overflow-hidden rounded-lg border border-[#454545] bg-[#101010] shadow-2xl"
-            style={{ width, left, top: (rect?.bottom ?? 0) + 10 }}
+            className="fixed z-50 flex flex-col overflow-hidden rounded-[4px] border border-[#4d4d4d] bg-black font-ubuntu shadow-xl"
+            style={{ width, left, top, maxHeight: `min(380px, calc(100dvh - ${top + 12}px))` }}
             onKeyDown={buildDropdownKeyHandler(notificationDropdownRef, closeNotificationDropdownAndRestoreFocus)}
             data-testid="notification-dropdown">
             <AccountNotifications key={notificationUserId} owner={notificationUserId} onNavigate={closeNotificationDropdownAndRestoreFocus} />

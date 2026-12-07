@@ -1,0 +1,146 @@
+.feedback-page {
+  background: #0e0e0e;
+  color: #fff;
+  font-family: Ubuntu, system-ui, sans-serif;
+}
+
+.feedback-page__title {
+  background: #151515;
+}
+
+.feedback-page__title h1 {
+  display: flex;
+  align-items: center;
+  min-height: 56px;
+  padding-block: 10px;
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.14;
+}
+
+.feedback-page__body {
+  width: min(calc(100% - 40px), 332px);
+  margin-inline: auto;
+  padding-block: 32px 48px;
+}
+
+.feedback-page__body h2 {
+  margin-bottom: 28px;
+  font-size: 24px;
+  line-height: 1.16;
+  font-weight: 700;
+  text-align: center;
+}
+
+.feedback-page__form {
+  display: grid;
+  gap: 16px;
+  width: min(100%, 310px);
+  margin-inline: auto;
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 1.15;
+}
+
+.feedback-page__email {
+  position: relative;
+}
+
+.feedback-page__email img {
+  position: absolute;
+  inset-inline-start: 10px;
+  top: 50%;
+  translate: 0 -50%;
+  pointer-events: none;
+}
+
+.feedback-page__form :is(input, textarea, button) {
+  width: 100%;
+  border-radius: 5px;
+  min-height: 48px;
+}
+
+.feedback-page__form :is(input, textarea) {
+  background: #454545;
+}
+
+.feedback-page__form :is(input, textarea)::placeholder {
+  color: #b8b8b8;
+  opacity: 1;
+}
+
+.feedback-page__form input {
+  height: 48px;
+  padding-block: 12px;
+  padding-inline: 47px 12px;
+}
+
+.feedback-page__form textarea {
+  min-height: 180px;
+  padding: 18px;
+  resize: vertical;
+}
+
+.feedback-page__form button {
+  background: #d82c80;
+  padding: 10px 12px;
+}
+
+.feedback-page__form button:hover:enabled {
+  background: #c32470;
+}
+
+.feedback-page__form button:disabled {
+  opacity: 0.65;
+}
+
+.feedback-page__form :is(input, textarea, button):focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 3px;
+}
+
+.feedback-page__result {
+  min-height: 23px;
+  margin-top: 7px;
+  text-align: center;
+  color: #7ad664;
+  overflow-wrap: anywhere;
+}
+
+.feedback-page__result [role='alert'] {
+  color: #ff829f;
+}
+
+@media (min-width: 768px) {
+  .feedback-page__title h1 {
+    min-height: 100px;
+    font-size: 36px;
+  }
+
+  .feedback-page__body {
+    padding-block: 54px 80px;
+  }
+
+  .feedback-page__body h2 {
+    min-height: 74px;
+    margin-bottom: 54px;
+    font-size: 32px;
+    line-height: 37px;
+  }
+
+  .feedback-page__form {
+    gap: 25px;
+    font-size: 20px;
+    line-height: 23px;
+  }
+
+  .feedback-page__form :is(input, button) {
+    min-height: 60px;
+  }
+
+  .feedback-page__form input { height: 60px; }
+
+  .feedback-page__form textarea {
+    min-height: 243px;
+  }
+}

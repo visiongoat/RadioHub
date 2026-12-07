@@ -32,7 +32,7 @@ interface AccountNotificationPage {
   notifications: AccountNotification[];
   unreadCount: number;
   categoryCounts?: Partial<Record<AccountNotificationFilter, number>>;
-  pagination?: { pages: number };
+  pagination?: { pages?: number; totalPages?: number };
 }
 
 const endpoint = '/api/user/notifications';
