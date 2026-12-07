@@ -4,6 +4,7 @@ import {rateLimit} from 'express-rate-limit';
 import {getPostgresPool} from '../postgres-runtime';
 import {chatService} from '../services/chat-service';
 import {logger} from '../utils/logger';
+import { pgOpenMessagePreview } from '../data/chat-message-preview';
 export const inboxActions=['archive','unarchive','mute','unmute','unread','read','clear','delete'] as const;
 export function inboxInput(body:any){
  if(!body||!['direct','group'].includes(body.kind)||typeof body.targetId!=='string'||!/^[a-f0-9]{24}$/.test(body.targetId)||!inboxActions.includes(body.action))throw Object.assign(Error('Invalid inbox action'),{status:400});
@@ -12,6 +13,25 @@ export function inboxInput(body:any){
 export function registerChatInboxRoutes(app:Express,auth:RequestHandler){
  const limit=rateLimit({windowMs:60000,max:40,keyGenerator:(req:any)=>req.session?.user?.userId||req.session?.userId||'unauthenticated',standardHeaders:true,legacyHeaders:false});
  const actor=(req:any)=>req.session?.user?.userId||req.session?.userId;
+ app.post('/api/messages/inbox-preview', auth, limit, async (req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  const userId = actor(req);
+  if (!userId) return void res.sendStatus(401);
+  if (!req.is('application/json')) return void res.sendStatus(415);
+  try {
+   const { messages, receipts } = await pgOpenMessagePreview(userId);
+   await CacheManager.clearByPattern(`notifications:postgres:${userId}:`).catch(() => {});
+   chatService.notifyUnreadMessagesChanged(userId);
+   chatService.sendToUser(userId, { type: 'chat:inbox-updated', action: 'read' });
+   for (const { partnerId, messageIds } of receipts) {
+    chatService.sendToUser(partnerId, { type: 'chat:read', byUserId: userId, messageIds });
+   }
+   res.json({ messages });
+  } catch (error) {
+   logger.error('Message preview failed', error);
+   res.status(500).json({ error: 'Unable to open messages' });
+  }
+ });
  app.get('/api/messages/inbox-state',auth,async(req,res)=>{res.setHeader('Cache-Control','private, no-store');try{const id=actor(req);if(!id)return void res.sendStatus(401);res.json({states:(await getPostgresPool().query('SELECT kind,target_id AS "targetId",archived,muted,marked_unread AS "markedUnread",deleted FROM chat_inbox_state WHERE user_id=$1',[id])).rows});}catch(error){logger.error('Inbox read failed',error);res.status(500).json({error:'Unable to load inbox preferences'});}});
  app.post('/api/messages/inbox-state',auth,limit,async(req,res)=>{
   res.setHeader('Cache-Control','private, no-store');let db:any;

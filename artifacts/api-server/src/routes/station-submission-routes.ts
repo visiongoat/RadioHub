@@ -3,7 +3,7 @@ import type { Express } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import multer from 'multer';
 import sharp from 'sharp';
-import { stationSubmissionInput } from '@workspace/api-zod';
+import { stationRequestInput, stationSubmissionInput } from '@workspace/api-zod';
 import { pgSaveFeedback } from '../data/postgres-content-store';
 import { deleteFromS3, uploadToS3 } from '../services/s3-storage';
 import { logger } from '../utils/logger';
@@ -25,6 +25,22 @@ export function registerStationSubmissionRoutes(app: Express) {
     standardHeaders: true,
     legacyHeaders: false,
     message: { success: false, error: 'Too many submissions. Please try again later.' },
+  });
+
+  app.post('/api/station-requests', limiter, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (!req.is('application/json')) return void res.status(415).json({ success: false });
+    const parsed = stationRequestInput.safeParse(req.body);
+    if (!parsed.success) return void res.status(400).json({ success: false });
+    const { name, stream_url, country, description } = parsed.data;
+    const message = [`Station URL: ${stream_url}`, country && `Country: ${country}`, description].filter(Boolean).join('\n');
+    try {
+      await pgSaveFeedback(null, { type: 'general', subject: `Station request: ${name}`, message, status: 'open' });
+      res.status(201).json({ success: true });
+    } catch (error) {
+      logger.error('[station-requests] Submission persistence failed');
+      res.status(503).json({ success: false });
+    }
   });
 
   app.post('/api/station-submissions', (_req, res, next) => {

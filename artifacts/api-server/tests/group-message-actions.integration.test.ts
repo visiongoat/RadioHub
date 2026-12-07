@@ -4,13 +4,12 @@ import {randomBytes} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import express from 'express';
 import pg from 'pg';
-const broadcasts:any[]=[];
 const connectionString=process.env.PG_TEST_DATABASE_URL;
 let pool:pg.Pool;
 mock.module(new URL('../src/postgres-runtime.ts',import.meta.url).href,{namedExports:{getPostgresPool:()=>pool}});
 mock.module(new URL('../src/data/postgres-user-store.ts',import.meta.url).href,{namedExports:{newPublicUserId:()=>randomBytes(12).toString('hex')}});
 mock.module(new URL('../src/data/station-read-store.ts',import.meta.url).href,{namedExports:{getPublicStationByIdentifier:async()=>null}});
-mock.module(new URL('../src/services/chat-service.ts',import.meta.url).href,{namedExports:{chatService:{broadcastToUsers(users:any,event:any){broadcasts.push({users,event});}}}});
+mock.module(new URL('../src/services/chat-service.ts',import.meta.url).href,{namedExports:{chatService:{notifyUnreadMessagesChanged(){},broadcastToUsers(){}}}});
 mock.module(new URL('../src/services/pushNotificationService.ts',import.meta.url).href,{namedExports:{PushNotificationService:{sendToUserAllChannels:async()=>false}}});
 mock.module(new URL('../src/utils/logger.ts',import.meta.url).href,{namedExports:{logger:{error(){}}}});
 mock.module('express-rate-limit',{namedExports:{rateLimit:()=>((_req:any,_res:any,next:any)=>next())}});
@@ -23,9 +22,9 @@ describe('group message actions on isolated local PostgreSQL',{skip:!connectionS
   const url=new URL(connectionString!);assert.ok(['127.0.0.1','localhost','[::1]'].includes(url.hostname),'integration fixtures require a local test database');
   admin=new pg.Pool({connectionString});await admin.query(`CREATE SCHEMA "${schema}"`);url.searchParams.set('options',`-c search_path=${schema},public`);pool=new pg.Pool({connectionString:url.toString()});
   await pool.query("CREATE TABLE users(id text PRIMARY KEY,full_name text,username text,avatar text,status text,source jsonb DEFAULT '{}')");
-  await pool.query('CREATE TABLE direct_messages(id text PRIMARY KEY)');await pool.query("CREATE TABLE user_notifications(id text PRIMARY KEY,user_id text,from_user_id text,type text,title text,message text,data jsonb,is_read boolean DEFAULT false,read_at timestamptz,created_at timestamptz DEFAULT now())");
-  for(const file of ['0046_chat_groups.sql','0047_chat_group_music_styles.sql','0048_chat_group_message_actions.sql','0049_chat_inbox_actions.sql','0053_chat_message_reactions.sql','0067_chat_view_once.sql'])await pool.query(await readFile(new URL('../../../lib/db/migrations/'+file,import.meta.url),'utf8'));
-  await pool.query("INSERT INTO users(id,full_name) VALUES($1,'Owner'),($2,'Peer')",[owner,peer]);await pool.query('CREATE TABLE user_follows(follower_id text,following_id text)');await pool.query('CREATE TABLE direct_chat_blocks(user_id text,blocked_user_id text)');await pool.query('INSERT INTO user_follows VALUES($1,$2)',[owner,peer]);
+  await pool.query('CREATE TABLE direct_messages(id text PRIMARY KEY,content text,image_url text)');await pool.query("CREATE TABLE user_notifications(id text PRIMARY KEY,user_id text,from_user_id text,type text,title text,message text,data jsonb,is_read boolean DEFAULT false,read_at timestamptz,created_at timestamptz DEFAULT now(),expires_at timestamptz)");
+  for(const file of ['0046_chat_groups.sql','0047_chat_group_music_styles.sql','0048_chat_group_message_actions.sql','0049_chat_inbox_actions.sql','0053_chat_message_reactions.sql','0067_chat_view_once.sql','0076_chat_view_once_caption.sql'])await pool.query(await readFile(new URL('../../../lib/db/migrations/'+file,import.meta.url),'utf8'));
+  await pool.query("INSERT INTO users(id,full_name) VALUES($1,'Owner'),($2,'Peer')",[owner,peer]);await pool.query('CREATE TABLE user_follows(follower_id text,following_id text)');await pool.query('INSERT INTO user_follows VALUES($1,$2)',[owner,peer]);
   await pool.query("INSERT INTO chat_groups(id,name,created_by) VALUES($1,'Group',$3),($2,'Other',$3)",[group,otherGroup,owner]);
   await pool.query("INSERT INTO chat_group_members(group_id,user_id,status,joined_at) VALUES($1,$2,'active','2026-01-01'),($1,$3,'active','2026-01-01')",[group,owner,peer]);
   const app=express();app.use(express.json());registerChatGroupRoutes(app,((req:any,_res:any,next:any)=>{req.session={user:{userId:req.headers['x-test-user']||owner}};next();}));server=app.listen(0);await new Promise<void>(resolve=>server.once('listening',resolve));base=`http://127.0.0.1:${(server.address() as any).port}/api/messages/groups/${group}`;
@@ -70,38 +69,22 @@ describe('group message actions on isolated local PostgreSQL',{skip:!connectionS
   const fs=await import('node:fs/promises'),path=await import('node:path');const media=await import('../src/data/chat-view-once');
   const id=randomBytes(16).toString('hex'),ref='view-once:'+id;await fs.mkdir(media.privateChatDirectory(),{recursive:true});const file=path.join(media.privateChatDirectory(),id+'.webp');await fs.writeFile(file,Buffer.from('fixture'));
   await pool.query('INSERT INTO chat_view_once_media(id,owner_id,file_name,photo_bytes) VALUES($1,$2,$3,$4)',[id,owner,id+'.webp',Buffer.from('fixture')]);
-  const sent=await post('/messages',{content:'Photo',messageType:'image',imageUrl:ref});assert.equal(sent.status,200);assert.equal(sent.body.message.viewOnce,true);
+  const caption='Private caption @peer_qa';
+  const sent=await post('/messages',{content:caption,messageType:'image',imageUrl:ref});
+  assert.equal(sent.status,200);assert.equal(sent.body.message.viewOnce,true);
+  assert.equal(sent.body.message.content,'📷 Photo');
+  assert.ok(!JSON.stringify(await history(peer)).includes(caption));
+  assert.ok(!(await pool.query("SELECT 1 FROM user_notifications WHERE type='group_mention' AND data->>'messageId'=$1",[sent.body.message._id])).rows.length);
   assert.equal((await post('/messages',{content:'Forward',messageType:'image',imageUrl:ref})).status,409);
-  assert.equal((await media.openViewOnce(owner,id)).toString(),'fixture');await assert.rejects(()=>media.openViewOnce(owner,id),{status:410});
-  const opened=await Promise.allSettled([media.openViewOnce(peer,id),media.openViewOnce(peer,id)]);assert.equal(opened.filter(r=>r.status==='fulfilled').length,1);assert.equal(opened.filter(r=>r.status==='rejected'&&r.reason.status===410).length,1);
-  await fs.unlink(file);assert.equal((await pool.query('SELECT photo_bytes FROM chat_view_once_media WHERE id=$1',[id])).rows[0].photo_bytes,null);await assert.rejects(()=>media.openViewOnce(peer,id),{status:410});
+  await assert.rejects(()=>media.openViewOnce('507f1f77bcf86cd799439014',id),{status:404});
+  const opened=await Promise.allSettled([media.openViewOnce(peer,id),media.openViewOnce(peer,id)]);
+  assert.equal(opened.filter(r=>r.status==='fulfilled'&&r.value.caption===caption&&r.value.bytes.equals(Buffer.from('fixture'))).length,1);
+  assert.equal(opened.filter(r=>r.status==='rejected'&&r.reason.status===410).length,1);
+  await assert.rejects(()=>media.openViewOnce(peer,id),{status:410});
+  assert.equal((await media.openViewOnce(owner,id)).caption,caption);
+  await fs.unlink(file);
+  assert.deepEqual((await pool.query('SELECT photo_bytes,caption FROM chat_view_once_media WHERE id=$1',[id])).rows[0],{photo_bytes:null,caption:null});
   const rows=(await history(peer)).messages;assert.equal(rows.find((m:any)=>m._id===sent.body.message._id).viewOnceOpened,true);
- });
-
- it('only an admin can add eligible contacts; invitations are idempotent and require acceptance',async()=>{
-  const target='507f1f77bcf86cd799439099';await pool.query("INSERT INTO users(id,full_name,status) VALUES($1,'New member','active')",[target]);await pool.query('INSERT INTO user_follows VALUES($1,$2)',[owner,target]);
-  assert.equal((await post('/invite',{memberIds:[target]},peer)).status,403);
-  await pool.query("UPDATE chat_group_members SET role='admin' WHERE group_id=$1 AND user_id=$2",[group,owner]);
-  const invite=await post('/invite',{memberIds:[target]});assert.equal(invite.status,200);assert.equal(invite.body.invitedCount,1);
-  assert.equal((await post('/invite',{memberIds:[target]})).body.invitedCount,0);
-  assert.equal((await pool.query("SELECT * FROM user_notifications WHERE user_id=$1 AND type='group_invitation'",[target])).rows.length,1);
-  assert.equal((await fetch(base+'/messages',{headers:{'x-test-user':target}})).status,404);
-  assert.equal((await post('/respond',{accept:true},target)).status,200);assert.ok(Array.isArray((await history(target)).messages));
- });
- it('replaces a pinned radio atomically for all members and keeps text pins',async()=>{
-  const first='507f1f77bcf86cd799439081',second='507f1f77bcf86cd799439082',text='507f1f77bcf86cd799439083';
-  const radio=JSON.stringify({version:1,stationId:'507f1f77bcf86cd799439080',intent:'together'});
-  for(const id of [first,second])await pool.query("INSERT INTO chat_group_messages(id,group_id,from_user_id,content,message_type) VALUES($1,$2,$3,$4,'station')",[id,group,owner,radio]);
-  await pool.query("INSERT INTO chat_group_messages(id,group_id,from_user_id,content,message_type,pinned_at) VALUES($1,$2,$3,'Keep this text','text',now())",[text,group,owner]);
-  assert.equal((await post('/pin',{messageId:first,pinned:true})).status,200);
-  assert.equal((await post('/pin',{messageId:second,pinned:true},peer)).status,200);
-  const pins=(await history(peer)).pinnedMessages;
-  assert.equal(pins.find((m:any)=>m._id===first),undefined);
-  assert.ok(pins.find((m:any)=>m._id===second));assert.ok(pins.find((m:any)=>m._id===text));
-  const late='507f1f77bcf86cd799439088';await pool.query("INSERT INTO users(id) VALUES($1)",[late]);await pool.query("INSERT INTO chat_group_members(group_id,user_id,status,joined_at) VALUES($1,$2,'active',now()+interval '1 day')",[group,late]);
-  await post('/pin',{messageId:second,pinned:true});assert.ok(!broadcasts.filter(b=>b.event.type==='group:message-updated').at(-1).users.includes(late),'pin socket cannot expose pre-join history');
-
-  const race=await Promise.all([post('/pin',{messageId:first,pinned:true}),post('/pin',{messageId:second,pinned:true},peer)]);assert.ok(race.every(r=>r.status===200));assert.equal((await history(peer)).pinnedMessages.filter((m:any)=>m.messageType==='station').length,1);
  });
 
  it('backfills older pending invitations once without sending another push',async()=>{

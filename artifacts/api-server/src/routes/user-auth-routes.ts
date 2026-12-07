@@ -2,6 +2,7 @@ import { registerFacebookAuthRoutes } from './facebook-auth-routes';
 import { desktopOAuthFailure, finishDesktopOAuth, isDesktopOAuthReturn, readDesktopOAuth, registerDesktopAuthRoutes } from './desktop-auth-routes';
 import {publishStoredNotification} from '../services/notification-events';
 import {googleIdentity, canLinkGoogleAccount} from '../auth/google-identity-policy';
+import { beginBrowserOAuth, browserOAuthAttempt, browserOAuthFailure, consumeBrowserOAuth, finishBrowserOAuth, isBrowserOAuthState, retryAppleFormInBrowser } from '../auth/browser-oauth';
 import { pgListeningTotalMinutes } from '../data/postgres-listening-store';
 import { subscriptionAccess } from '@workspace/db-shared/subscription-access';
 import type { Express } from "express";
@@ -16,7 +17,7 @@ import { parseProfileSocial } from '@workspace/seo-shared/profile-social-links';
 import { needsGeneratedHandle } from '../utils/user-handle';
 import { invalidateCommunityProfiles } from '../services/community-profiles';
 import { SEO_LANGUAGES } from '@workspace/seo-shared/seo-config';
-import { googleOAuthCallbackUrl, safeOAuthReturnTo, resolveGoogleOAuthReturnTo, buildRedirectWithToken, buildOAuthFailureRedirect, buildGoogleSessionRedirect } from '../auth/oauth-redirect';
+import { appleOAuthCallbackUrl, googleOAuthCallbackUrl, safeOAuthReturnTo, resolveGoogleOAuthReturnTo, buildRedirectWithToken, buildOAuthFailureRedirect, buildGoogleSessionRedirect } from '../auth/oauth-redirect';
 // 2026-05-13 hotfix: `deps` (built in routes.ts) does NOT export CacheKeys
 // or CacheManager — three sites in this file used to do
 // `const { CacheKeys, CacheManager } = deps;` which threw at runtime
@@ -452,6 +453,16 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
         // Only relative paths starting with '/' are accepted to prevent open redirects.
         const rawReturnTo = req.query.returnTo as string | undefined;
         const returnTo = safeOAuthReturnTo(rawReturnTo);
+        if (req.query.surface === 'web' && !isDesktopOAuthReturn(returnTo)) {
+            try {
+                const lang = extractLanguageFromReferer('https://themegaradio.com' + (returnTo || '/'))
+                    || extractLanguageFromReferer(req.headers.referer || '') || 'en';
+                const attempt = await beginBrowserOAuth(req, 'google', lang);
+                return void passport.authenticate('google', { scope: ['profile', 'email'], state: attempt.state })(req, res, next);
+            } catch {
+                return void browserOAuthFailure(res, 'google', browserOAuthAttempt(req, 'google'));
+            }
+        }
         if (returnTo && req.session) {
             (req.session as any).oauthReturnTo = returnTo;
             logger.log('🔀 Saved OAuth returnTo:', returnTo);
@@ -503,7 +514,7 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
             res.status(500).json({ error: 'Authentication setup error' });
         }
     });
-    registerFacebookAuthRoutes(app, { generateAuthToken });
+    registerFacebookAuthRoutes(app,{generateAuthToken});
     app.get("/api/auth/apple", async (req, res) => {
         const { getSocialAuthStatus } = deps;
         const status = getSocialAuthStatus();
@@ -518,6 +529,22 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
         // an attacker can pivot the post-login redirect to an external host.
         const rawReturnTo = req.query.returnTo as string | undefined;
         const returnTo = safeOAuthReturnTo(rawReturnTo);
+        if (req.query.surface === 'web' && !isDesktopOAuthReturn(returnTo)) {
+            try {
+                const lang = extractLanguageFromReferer('https://themegaradio.com' + (returnTo || '/'))
+                    || extractLanguageFromReferer(req.headers.referer || '') || 'en';
+                const attempt = await beginBrowserOAuth(req, 'apple', lang);
+                const params = new URLSearchParams({
+                    client_id: process.env.APPLE_SERVICE_ID || process.env.APPLE_CLIENT_ID || '',
+                    redirect_uri: appleOAuthCallbackUrl(),
+                    response_type: 'code id_token', response_mode: 'form_post', scope: 'name email',
+                    state: attempt.state, nonce: attempt.state,
+                });
+                return void res.redirect(`https://appleid.apple.com/auth/authorize?${params}`);
+            } catch {
+                return void browserOAuthFailure(res, 'apple', browserOAuthAttempt(req, 'apple'));
+            }
+        }
         if (returnTo && req.session) {
             (req.session as any).oauthReturnTo = returnTo;
         }
@@ -528,7 +555,7 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
         }
         const clientId = process.env.APPLE_SERVICE_ID || process.env.APPLE_CLIENT_ID || '';
         const frontendUrl = process.env.FRONTEND_URL || 'https://themegaradio.com';
-        const redirectUri = process.env.APPLE_CALLBACK_URL || `${frontendUrl}/api/auth/apple/callback`;
+        const redirectUri = appleOAuthCallbackUrl();
         const crypto = await import('crypto');
         const state = crypto.randomBytes(16).toString('hex');
         if (req.session) {
@@ -555,7 +582,26 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
         logger.log('🍎 Apple OAuth redirect to:', appleAuthUrl);
         res.redirect(appleAuthUrl);
     });
-    app.get("/api/auth/google/callback", (req, res, next) => {
+    app.get("/api/auth/google/callback", async (req, res, next) => {
+        const browser = browserOAuthAttempt(req, 'google');
+        if (isBrowserOAuthState(req.query.state) || (browser && !req.query.state)) {
+            try {
+                const attempt = await consumeBrowserOAuth(req, 'google', req.query.state);
+                if (!attempt) return void browserOAuthFailure(res, 'google', browser);
+                if (req.query.error) return void browserOAuthFailure(res, 'google', attempt, req.query.error === 'access_denied' ? 'cancelled' : 'failed');
+                return void passport.authenticate('google', { session: false }, async (error: unknown, user: any) => {
+                    if (error || !user) return void browserOAuthFailure(res, 'google', attempt);
+                    try {
+                        await finishBrowserOAuth(req, res, user, attempt);
+                        void logAuthEvent(req, { method: 'google', event: 'browser_session_created', ok: true });
+                    } catch {
+                        browserOAuthFailure(res, 'google', attempt);
+                    }
+                })(req, res, next);
+            } catch {
+                return void browserOAuthFailure(res, 'google', browser);
+            }
+        }
         const savedLang = (req.session as any)?.oauthReturnLang || '';
         const langPrefix = savedLang ? `/${savedLang}` : '';
         const frontendBase = process.env.FRONTEND_URL || '';
@@ -582,8 +628,8 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
                 return void fail('google_auth_cancelled');
             }
             void logAuthEvent(req, { method: 'google', event: 'profile_resolved', ok: true, email: user.email, userId: user._id?.toString() });
-            if (desktop) return void await finishDesktopOAuth(req, res, desktop, user._id.toString());
             try {
+                if (desktop) return void await finishDesktopOAuth(req, res, desktop, user._id.toString());
                 const token = await generateAuthToken(user._id.toString(), 'web');
                 logger.log(`✅ Google OAuth token generated for: ${user.email} userId=${user._id} tokenIssued=true`);
                 void logAuthEvent(req, { method: 'google', event: 'token_issued', ok: true, email: user.email, userId: user._id?.toString(), message: `tokenLen=${token.length}` });
@@ -632,16 +678,25 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
         })(req, res, next);
     });
     app.post("/api/auth/apple/callback", async (req, res) => {
+        const browser = browserOAuthAttempt(req, 'apple');
+        const browserState = isBrowserOAuthState(req.body?.state);
+        const browserFlow = browserState || Boolean(browser && !req.body?.state);
+        if (browserState && !browser && retryAppleFormInBrowser(res, req.body)) return;
+        const attempt = browserFlow
+            ? await consumeBrowserOAuth(req, 'apple', req.body?.state).catch(() => undefined)
+            : undefined;
+        if (browserFlow && !attempt) return void browserOAuthFailure(res, 'apple', browser);
         const frontendBase = process.env.FRONTEND_URL || '';
         const savedLang = (req.session as any)?.oauthReturnLang || '';
         const langPrefix = savedLang ? `/${savedLang}` : '';
         const returnTo = safeOAuthReturnTo((req.session as any)?.oauthReturnTo);
-        const desktop = readDesktopOAuth(req, 'apple', returnTo);
-        if (isDesktopOAuthReturn(returnTo) && !desktop) return void res.status(400).send('Desktop sign-in expired. Please try again.');
+        const desktop = attempt ? undefined : readDesktopOAuth(req, 'apple', returnTo);
+        if (!attempt && isDesktopOAuthReturn(returnTo) && !desktop) return void res.status(400).send('Desktop sign-in expired. Please try again.');
         if (desktop && (!req.body?.state || req.body.state !== (req.session as any)?.appleOAuthState)) {
             return void res.status(400).send('Desktop sign-in state is invalid.');
         }
-        const fail = () => desktop ? desktopOAuthFailure(req, res, desktop)
+        const fail = () => attempt ? browserOAuthFailure(res, 'apple', attempt, req.body?.error === 'user_cancelled_authorize' ? 'cancelled' : 'failed')
+            : desktop ? desktopOAuthFailure(req, res, desktop)
             : res.redirect(buildOAuthFailureRedirect(frontendBase, returnTo, savedLang, 'apple_auth_failed'));
         void logAuthEvent(req, { method: 'apple', event: 'callback_received', ok: true, message: `lang=${savedLang || '(none)'} hasCode=${!!req.body?.code} hasIdToken=${!!req.body?.id_token}` });
         try {
@@ -651,8 +706,8 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
                 void logAuthEvent(req, { method: 'apple', event: 'missing_credentials', ok: false, message: 'no code and no id_token in body' });
                 return void fail();
             }
-            const savedState = (req.session as any)?.appleOAuthState;
-            delete (req.session as any).appleOAuthState;
+            const savedState = attempt ? attempt.state : (req.session as any)?.appleOAuthState;
+            if (!attempt && req.session) delete (req.session as any).appleOAuthState;
             if (!state || !savedState || state !== savedState) {
                 logger.error('🍎 Apple OAuth state mismatch or missing', { state: !!state, savedState: !!savedState });
                 void logAuthEvent(req, { method: 'apple', event: 'state_mismatch', ok: false, message: `state=${!!state} savedState=${!!savedState}` });
@@ -680,7 +735,7 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
                 try {
                     const clientSecret = await generateAppleClientSecret();
                     const clientId = process.env.APPLE_SERVICE_ID || process.env.APPLE_CLIENT_ID || '';
-                    const redirectUri = process.env.APPLE_CALLBACK_URL || `${frontendBase}/api/auth/apple/callback`;
+                    const redirectUri = appleOAuthCallbackUrl();
                     const tokenResponse = await fetch('https://appleid.apple.com/auth/token', {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -712,7 +767,7 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
                     return void fail();
                 }
             }
-            if (!applePayload || !applePayload.sub) {
+            if (!applePayload?.sub || (attempt && applePayload.nonce !== attempt.state)) {
                 void logAuthEvent(req, { method: 'apple', event: 'invalid_payload', ok: false, message: 'no sub in apple payload' });
                 return void fail();
             }
@@ -772,8 +827,13 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
                     logger.log(`✅ New Apple user created: "${userSlug}" (${appleEmail || 'no email'})`);
                 }
             }
-            if (desktop) return void await finishDesktopOAuth(req, res, desktop, String(user._id));
             try {
+                if (desktop) return void await finishDesktopOAuth(req, res, desktop, String(user._id));
+                if (attempt) {
+                    await finishBrowserOAuth(req, res, user, attempt);
+                    void logAuthEvent(req, { method: 'apple', event: 'browser_session_created', ok: true });
+                    return;
+                }
                 const token = await generateAuthToken((user as any)._id.toString(), 'web');
                 logger.log('✅ Apple OAuth token generated for:', (user as any).email);
                 void logAuthEvent(req, { method: 'apple', event: 'token_issued', ok: true, email: (user as any).email, userId: (user as any)._id?.toString(), message: `tokenLen=${token.length}` });

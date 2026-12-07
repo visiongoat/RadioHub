@@ -1,46 +1,34 @@
 import { after, before, beforeEach, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash, createHmac } from 'node:crypto';
+import { createHmac } from 'node:crypto';
 import express from 'express';
+import session from 'express-session';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
-const user = { _id: '507f1f77bcf86cd799439011', email: 'oauth-test@example.test', role: 'user', appleId: 'apple-fixture', status: 'active' };
-const testSessions = new Map<string, any>();
-const handoffs = new Map<string, { user_id: string; challenge: string }>();
+const user = { _id: '507f1f77bcf86cd799439011', email: 'oauth-test@example.test', role: 'user', appleId: 'apple-fixture' };
 const noop = async () => undefined;
 const cache = { get: noop, set: noop, del: noop, clearByPattern: noop };
 mock.module('../src/cache', { defaultExport: cache, namedExports: { CacheKeys: { userSocial: () => 'fixture' } } });
-mock.module('../src/postgres-runtime', { namedExports: { getPostgresPool: () => ({ query: async (sql: string, parameters: string[] = []) => {
-  if (sql.startsWith('DELETE FROM oauth_mobile_handoffs WHERE expires_at')) return { rows: [] };
-  if (sql.startsWith('INSERT INTO oauth_mobile_handoffs')) {
-    handoffs.set(parameters[0], { user_id: parameters[1], challenge: parameters[2] });
-    return { rows: [] };
-  }
-  if (sql.includes('RETURNING user_id')) {
-    const code = handoffs.get(parameters[0]);
-    if (code?.challenge !== parameters[1]) return { rows: [] };
-    handoffs.delete(parameters[0]);
-    return { rows: [code] };
-  }
-  throw new Error('Unexpected OAuth query');
-} }) } });
+mock.module('../src/postgres-runtime', { namedExports: { getPostgresPool: () => { throw new Error('No database allowed in OAuth route tests'); } } });
 mock.module('../src/utils/logger', { namedExports: { logger: { log() {}, error() {}, warn() {} } } });
 mock.module('../src/auth/auth-event-logger', { namedExports: { logAuthEvent: noop } });
 mock.module('../src/data/postgres-api-access-store', { namedExports: { pgListAuthEvents: noop } });
 mock.module('../src/data/auth-token-store', { namedExports: { deleteUserAuthTokens: noop, findActiveAuthToken: noop, revokeAuthToken: noop } });
 mock.module('../src/data/postgres-user-store', { namedExports: {
   userStore: 'postgres', newPublicUserId: () => user._id,
-  pgCreateUser: noop, pgDeleteUser: noop, pgFindUserByEmail: noop, pgFindUserById: async () => user,
+  pgCreateUser: noop, pgDeleteUser: noop, pgFindUserByEmail: noop, pgFindUserById: noop,
   pgFindUserByIdentity: async () => ({ ...user }), pgFindUserByResetToken: noop, pgResetUserPassword: noop,
   pgListUsers: noop, pgRecentUserActivity: noop, pgUpdateUser: noop, pgUserManagementDetail: noop,
   pgUserManagementStats: noop, pgUserSocialByEmail: noop, pgUserFollowState: noop, pgUserSlugExists: noop,
 } });
 mock.module('../src/services/user-engagement-service', { namedExports: { engagementStore: 'postgres', UserEngagementService: class {} } });
 mock.module('../src/services/community-profiles', { namedExports: { invalidateCommunityProfiles: noop } });
-mock.module('../src/data/postgres-engagement-store', { namedExports: { pgFollowPage: noop, pgIsFollowing: noop } });
+mock.module('../src/data/postgres-engagement-store', { namedExports: { pgFollowPage: noop, pgIsFollowing: noop, pgVisibleUserFavoriteCount: noop } });
 mock.module('../src/data/postgres-notification-store', { namedExports: { notificationStore: 'postgres', pgCreateNotification: noop } });
-mock.module('jose', { namedExports: { createRemoteJWKSet: () => ({}), jwtVerify: async () => ({ payload: { sub: 'apple-fixture', email: user.email } }) } });
+mock.module('jose', { namedExports: { createRemoteJWKSet: () => ({}), jwtVerify: async (token: string) => ({
+  payload: { sub: 'apple-fixture', email: user.email, nonce: token.split(':')[1] },
+}) } });
 
 const oldFrontend = process.env.FRONTEND_URL;
 const oldSecret = process.env.SESSION_SECRET;
@@ -58,31 +46,31 @@ before(async () => {
   const { registerUserAuthRoutes } = await import('../src/routes/user-auth-routes');
   const app = express();
   app.use(express.json());
+  app.use(express.urlencoded({ extended: false }));
+  const browserSession = session({ secret, resave: false, saveUninitialized: false, cookie: { sameSite: 'lax' } });
   app.use((req: any, _res, next) => {
+    if (req.headers['x-fixture-browser']) return browserSession(req, _res, () => {
+      req.login = (_user: any, done: any) => req.session.regenerate(done);
+      next();
+    });
     req.session = lastSession = {
       oauthReturnTo: req.headers['x-fixture-return'], oauthReturnLang: 'de', appleOAuthState: 'valid-state',
       save: (done: any) => done(), destroy: (done: any) => done(),
     };
-    const sessionKey = req.headers['x-desktop-fixture'];
-    if (sessionKey) {
-      if (!testSessions.has(sessionKey)) testSessions.set(sessionKey, lastSession);
-      req.session = lastSession = testSessions.get(sessionKey);
-    }
     req.login = (_user: any, done: any) => done();
     next();
   });
+  app.get('/fixture/session', (req, res) => res.json({ userId: req.session.user?.userId || null }));
   const auth = (_req: any, _res: any, next: any) => next();
   registerUserAuthRoutes(app, {
     requireAuth: auth, requireAdmin: auth,
-    generateAuthToken: async (_id: string, type: string) => {
-      if (tokenFailure) throw new Error('fixture token failure');
-      return type === 'desktop' ? 'fixture-desktop-token' : 'fixture-token';
-    },
+    generateAuthToken: async () => { if (tokenFailure) throw new Error('fixture token failure'); return 'fixture-token'; },
     getSocialAuthStatus: () => ({ google: true, apple: true }),
-    passport: { authenticate: (_provider: string, _options: any, callback: any) => async (req: any, res: any) => {
+    passport: { authenticate: (_provider: string, options: any, callback: any) => async (req: any, res: any) => {
       if (!callback) {
-        if (req.headers['x-desktop-fixture']) return res.redirect('https://accounts.google.com/?state=' + encodeURIComponent(_options.state));
-        return res.status(200).end();
+        return options.state?.startsWith('web.')
+          ? res.redirect('https://accounts.example/authorize?state=' + options.state)
+          : res.status(200).end();
       }
       await callback(mode === 'error' ? new Error('fixture provider error') : null, mode === 'success' ? user : null);
     } },
@@ -92,8 +80,8 @@ before(async () => {
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 });
 after(async () => {
-  server.closeAllConnections();
-  await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
+  server?.closeAllConnections();
+  if (server) await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
   if (oldFrontend === undefined) delete process.env.FRONTEND_URL; else process.env.FRONTEND_URL = oldFrontend;
   if (oldSecret === undefined) delete process.env.SESSION_SECRET; else process.env.SESSION_SECRET = oldSecret;
   if (oldCallback === undefined) delete process.env.GOOGLE_CALLBACK_URL; else process.env.GOOGLE_CALLBACK_URL = oldCallback;
@@ -184,47 +172,64 @@ test('real token redirects from both providers cannot escape origin through a le
   }
 });
 
-test('Apple and Google desktop sign-in return a short-lived code and exchange it for a desktop session', async () => {
-  const added = ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'APPLE_SERVICE_ID', 'APPLE_TEAM_ID', 'APPLE_KEY_ID', 'APPLE_PRIVATE_KEY'] as const;
-  const previous = added.map(key => process.env[key]);
-  try {
-    for (const key of added) process.env[key] = 'fixture';
-    for (const provider of ['apple', 'google']) {
-      const headers = { 'x-desktop-fixture': provider, 'Content-Type': 'application/json' };
-      const verifier = 'v'.repeat(43);
-      const state = 's'.repeat(43);
-      const redirect = 'http://127.0.0.1:49271/desktop-auth/callback';
-      const query = new URLSearchParams({
-        provider, state, redirect_uri: redirect, code_challenge: createHash('sha256').update(verifier).digest('base64url'),
-      });
-      const fetchLocal = (path: string, body?: unknown, sessionHeaders = headers) => fetch(base + path, {
-        redirect: 'manual', headers: sessionHeaders, method: body ? 'POST' : 'GET', body: body && JSON.stringify(body),
-      });
-      const start = await fetchLocal('/api/auth/desktop/start?' + query);
-      assert.equal(start.status, 303);
-      const auth = await fetchLocal(start.headers.get('location')!);
-      assert.equal(auth.status, 302);
-      const providerState = new URL(auth.headers.get('location')!).searchParams.get('state');
-      assert.ok(providerState);
-      const callback = provider === 'apple'
-        ? await fetchLocal('/api/auth/apple/callback', { id_token: 'fixture-id', state: providerState })
-        : await fetchLocal('/api/auth/google/callback?state=' + encodeURIComponent(providerState));
-      assert.equal(callback.status, 303);
-      const target = new URL(callback.headers.get('location')!);
-      assert.equal(target.origin + target.pathname, redirect);
-      assert.equal(target.searchParams.get('desktop_state'), state);
-      assert.equal(target.searchParams.has('auth_token'), false);
-      const code = target.searchParams.get('desktop_code');
-      assert.ok(code);
-      assert.equal(testSessions.get(provider).oauthReturnTo, undefined);
-      const exchange = await fetchLocal('/api/auth/desktop/exchange', { code, codeVerifier: verifier });
-      assert.equal(exchange.status, 200);
-      assert.equal((await exchange.json()).token, 'fixture-desktop-token');
-      assert.equal((await fetchLocal('/api/auth/desktop/exchange', { code, codeVerifier: verifier })).status, 401);
-    }
-  } finally {
-    for (const [index, key] of added.entries()) {
-      if (previous[index] === undefined) delete process.env[key]; else process.env[key] = previous[index];
-    }
-  }
+async function browser(path: string, cookie?: string, form?: Record<string, string>) {
+  return fetch(base + path, {
+    method: form ? 'POST' : 'GET',
+    redirect: 'manual',
+    headers: {
+      'x-fixture-browser': '1',
+      ...(cookie && { cookie }),
+      ...(form && { 'content-type': 'application/x-www-form-urlencoded' }),
+    },
+    body: form ? new URLSearchParams(form) : undefined,
+  });
+}
+
+test('browser Google verifies state and establishes a web cookie before navigating to the original page', async () => {
+  const start = await browser('/api/auth/google?surface=web&returnTo=' + encodeURIComponent('/tr/istasyon/metro?x=1&y=2#player'));
+  const state = new URL(start.headers.get('location')!).searchParams.get('state')!;
+  const cookie = start.headers.get('set-cookie')!.split(';')[0];
+  const callback = '/api/auth/google/callback?code=fixture&state=' + state;
+  assert.equal((await browser(callback)).status, 303);
+  assert.equal((await browser(callback.replace(/.$/, state.endsWith('A') ? 'B' : 'A'), cookie)).status, 303);
+  const complete = await browser(callback, cookie);
+  assert.equal(complete.status, 200);
+  const html = await complete.text();
+  assert.match(html, /href="\/tr\/istasyon\/metro\?x=1&amp;y=2#player"/);
+  assert.doesNotMatch(html, /auth_token|fixture-token/);
+  assert.match(complete.headers.get('cache-control')!, /no-store/);
+  const sessionCookie = complete.headers.get('set-cookie')!;
+  assert.match(sessionCookie, /HttpOnly; SameSite=Lax/);
+  assert.notEqual(sessionCookie.split(';')[0], cookie);
+  assert.deepEqual(await (await browser('/fixture/session', sessionCookie.split(';')[0])).json(), { userId: user._id });
+  assert.equal((await browser(callback, sessionCookie.split(';')[0])).status, 303);
+});
+
+test('Apple retries a cross-site form once, then requires the initiating browser and provider nonce', async () => {
+  const start = await browser('/api/auth/apple?surface=web&returnTo=%2Ftr');
+  const params = new URL(start.headers.get('location')!).searchParams;
+  const state = params.get('state')!;
+  assert.equal(params.get('nonce'), state);
+  assert.equal(params.get('response_mode'), 'form_post');
+  const cookie = start.headers.get('set-cookie')!.split(';')[0];
+  const form = { state, id_token: 'fixture:' + state };
+  const bridge = await browser('/api/auth/apple/callback', undefined, form);
+  assert.equal(bridge.status, 200);
+  assert.match(await bridge.text(), /name="browser_retry" value="1"/);
+  assert.match(bridge.headers.get('content-security-policy')!, /form-action 'self'/);
+  const noSession = await browser('/api/auth/apple/callback', undefined, { ...form, browser_retry: '1' });
+  assert.equal(noSession.status, 303);
+  assert.match(noSession.headers.get('location')!, /apple_auth_failed/);
+  const complete = await browser('/api/auth/apple/callback', cookie, { ...form, browser_retry: '1' });
+  assert.equal(complete.status, 200);
+  assert.match(await complete.text(), /href="\/tr"/);
+  assert.deepEqual(await (await browser('/fixture/session', complete.headers.get('set-cookie')!.split(';')[0])).json(), { userId: user._id });
+
+  const another = await browser('/api/auth/apple?surface=web&returnTo=%2Ftr');
+  const newState = new URL(another.headers.get('location')!).searchParams.get('state')!;
+  const wrongNonce = await browser('/api/auth/apple/callback', another.headers.get('set-cookie')!.split(';')[0], {
+    state: newState, id_token: 'fixture:other_nonce',
+  });
+  assert.equal(wrongNonce.status, 303);
+  assert.match(wrongNonce.headers.get('location')!, /apple_auth_failed/);
 });
