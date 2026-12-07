@@ -12,3 +12,7 @@ export const stationSubmissionInput = z.object({
   country: singleLine(100).optional(),
   state: singleLine(120).optional(),
 }).strict();
+
+export const stationRequestInput = stationSubmissionInput.pick({ name: true, stream_url: true, country: true }).extend({
+  description: z.string().trim().max(2000).refine(value => !value.includes('\0'), 'Invalid description').optional(),
+});
