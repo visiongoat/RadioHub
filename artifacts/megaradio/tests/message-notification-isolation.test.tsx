@@ -1,5 +1,5 @@
 import React from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import MessagesPage from '../src/pages/messages';
@@ -15,7 +15,9 @@ vi.mock('@/lib/chat-copy', async (importOriginal) => {
   return { getChatCopy: () => original.getChatCopy('en') };
 });
 vi.mock('@/hooks/use-toast', () => ({useToast:() => ({toast:state.toast})}));
-vi.mock('wouter', () => ({useLocation:() => ['/de/profile/notifications',state.navigate]}));
+vi.mock('wouter', async importOriginal => ({ ...await importOriginal<typeof import('wouter')>(),
+  useLocation:() => ['/de/profile/notifications',state.navigate],
+}));
 vi.mock('@/hooks/usePushNotifications', () => ({usePushNotifications:() => ({isSupported:true,isSubscribed:true,permission:'granted',isLoading:false,
   subscribe:vi.fn(),unsubscribe:vi.fn(),requestPermission:vi.fn(),sendTestNotification:vi.fn()})}));
 const A='aaaaaaaaaaaaaaaaaaaaaaaa', B='bbbbbbbbbbbbbbbbbbbbbbbb', C='cccccccccccccccccccccccc';
@@ -37,6 +39,7 @@ function mount(child: React.ReactNode) {
 }
 beforeEach(() => {
   state.user={_id:A,notificationSettings:undefined}; state.navigate.mockReset();state.toast.mockReset();
+  sessionStorage.clear();
   client=new QueryClient({defaultOptions:{queries:{retry:false},mutations:{retry:1}}});
   fetchMock=vi.fn(async (url: string) => defaults(String(url))); vi.stubGlobal('fetch',fetchMock);
   Element.prototype.scrollIntoView=vi.fn();
@@ -44,35 +47,57 @@ beforeEach(() => {
 });
 afterEach(() => {cleanup();client.clear();vi.unstubAllGlobals();});
 
+it('opens a group inside mobile web messages and uses the same composer', async () => {
+  window.history.replaceState({}, '', `/de/profile/messages?group=${C}`);
+  fetchMock.mockImplementation(async (url: string, options?: RequestInit) => {
+    if (url === `/api/messages/groups/${C}`) return json({ group: { name: 'Radio Group' } });
+    if (url === `/api/messages/groups/${C}/messages`) {
+      if (options?.method === 'POST') return json({ success: true });
+      return json({ messages: [{ ...chatMessage(), groupId: C }], hasMore: false });
+    }
+    return defaults(url);
+  });
+  mount(<MessagesPage />);
+  await screen.findByText('Existing message');
+  const composer = screen.getByTestId('chat-composer');
+  const { getByRole } = within(composer);
+  expect(getByRole('button', { name: 'GIF' })).toBeVisible();
+  fireEvent.change(await screen.findByRole('textbox', { name: 'Message Radio Group' }), { target: { value: 'Group reply' } });
+  fireEvent.click(getByRole('button', { name: 'Send message' }));
+  await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(`/api/messages/groups/${C}/messages`, expect.objectContaining({
+    method: 'POST', body: JSON.stringify({ content: 'Group reply', messageType: 'text' }),
+  })));
+});
+
 it('uploads a selected image as multipart, retains it after failed send, and never uploads unsupported files', async () => {
   fetchMock.mockImplementation(async (url:string) => url==='/api/messages/upload-image' ? json({imageUrl:'/uploads/chat/test.png'}) : url==='/api/messages/send' ? json({},500) : defaults(url));
   const view=mount(<MessagesPage/>); fireEvent.click(await screen.findByText('Bob'));
-  await screen.findByPlaceholderText('Message Bob');
+  await screen.findByRole('textbox',{name:'Message Bob'});
   const picker=view.container.querySelector('input[type="file"]')!;
   fireEvent.change(picker,{target:{files:[new File(['not an image'],'a.svg',{type:'image/svg+xml'})]}});
   expect(await screen.findByRole('alert')).toHaveTextContent('JPG, PNG, GIF oder WebP');
   expect(fetchMock.mock.calls.some(([url])=>url==='/api/messages/upload-image')).toBe(false);
   fireEvent.change(picker,{target:{files:[new File(['test image'],'a.png',{type:'image/png'})]}});
-  await screen.findByAltText('Preview'); fireEvent.click(screen.getByRole('button',{name:'Send message'}));
+  await screen.findByAltText('Photo preview'); fireEvent.click(screen.getByRole('button',{name:'Send message'}));
   expect(await screen.findByRole('alert')).toHaveTextContent('konnte nicht bestätigt werden');
   const upload=fetchMock.mock.calls.find(([url])=>url==='/api/messages/upload-image')!;
   expect(upload[1].body).toBeInstanceOf(FormData);
   expect(upload[1].body.get('image').name).toBe('a.png');
   const send=fetchMock.mock.calls.find(([url])=>url==='/api/messages/send')!;
   expect(JSON.parse(send[1].body)).toMatchObject({toUserId:B,messageType:'image',imageUrl:'/uploads/chat/test.png'});
-  expect(screen.getByAltText('Preview')).toBeInTheDocument();
+  expect(screen.getByAltText('Photo preview')).toBeInTheDocument();
 });
 
 it('does not send an uploaded image into a conversation opened while upload was pending', async () => {
   let finish!: (response:Response)=>void;
   fetchMock.mockImplementation(async (url:string)=>url==='/api/messages/upload-image' ? new Promise<Response>(resolve=>{finish=resolve;}) : defaults(url));
-  const view=mount(<MessagesPage/>);fireEvent.click(await screen.findByText('Bob')); await screen.findByPlaceholderText('Message Bob');
+  const view=mount(<MessagesPage/>);fireEvent.click(await screen.findByText('Bob')); await screen.findByRole('textbox',{name:'Message Bob'});
   fireEvent.change(view.container.querySelector('input[type="file"]')!,{target:{files:[new File(['test'],'a.png',{type:'image/png'})]}});
-  await screen.findByAltText('Preview'); fireEvent.click(screen.getByRole('button',{name:'Send message'}));
+  await screen.findByAltText('Photo preview'); fireEvent.click(screen.getByRole('button',{name:'Send message'}));
   await waitFor(()=>expect(finish).toBeTypeOf('function'));
-  fireEvent.click(screen.getByText('Carol')); fireEvent.change(await screen.findByPlaceholderText('Message Carol'),{target:{value:'Carol draft'}});
+  fireEvent.click(screen.getByText('Carol')); fireEvent.change(await screen.findByRole('textbox',{name:'Message Carol'}),{target:{value:'Carol draft'}});
   await act(async()=>finish(json({imageUrl:'/uploads/chat/test.png'})));
-  expect(screen.getByPlaceholderText('Message Carol')).toHaveValue('Carol draft');
+  expect(screen.getByRole('textbox',{name:'Message Carol'})).toHaveValue('Carol draft');
   expect(fetchMock.mock.calls.some(([url])=>url==='/api/messages/send')).toBe(false);
 });
 
@@ -81,14 +106,14 @@ it('captures recipient and prevents late send success from clearing the next con
   fetchMock.mockImplementation(async (url:string,options?:RequestInit) => url==='/api/messages/send' ? new Promise<Response>(resolve=>{finish=resolve;}) : defaults(url));
   mount(<MessagesPage/>);
   fireEvent.click(await screen.findByText('Bob'));
-  const input=await screen.findByPlaceholderText('Message Bob');
+  const input=await screen.findByRole('textbox',{name:'Message Bob'});
   fireEvent.change(input,{target:{value:'For Bob'}});
   fireEvent.click(screen.getByRole('button',{name:'Send message'}));
   await waitFor(()=>expect(finish).toBeTypeOf('function'));
   fireEvent.click(screen.getByText('Carol'));
-  fireEvent.change(await screen.findByPlaceholderText('Message Carol'),{target:{value:'Carol draft'}});
+  fireEvent.change(await screen.findByRole('textbox',{name:'Message Carol'}),{target:{value:'Carol draft'}});
   await act(async()=>finish(json({success:true})));
-  expect(screen.getByPlaceholderText('Message Carol')).toHaveValue('Carol draft');
+  expect(screen.getByRole('textbox',{name:'Message Carol'})).toHaveValue('Carol draft');
   const calls=fetchMock.mock.calls.filter(([url])=>url==='/api/messages/send');
   expect(calls).toHaveLength(1);expect(JSON.parse(calls[0][1].body)).toMatchObject({toUserId:B,content:'For Bob'});
 });
@@ -96,11 +121,11 @@ it('captures recipient and prevents late send success from clearing the next con
 it('failed sends are not automatically retried and keep the draft with a visible error',async () => {
   fetchMock.mockImplementation(async (url:string)=>url==='/api/messages/send'?json({},500):defaults(url));
   mount(<MessagesPage/>);fireEvent.click(await screen.findByText('Bob'));
-  fireEvent.change(await screen.findByPlaceholderText('Message Bob'),{target:{value:'Keep this draft'}});
+  fireEvent.change(await screen.findByRole('textbox',{name:'Message Bob'}),{target:{value:'Keep this draft'}});
   act(()=>{fireEvent.click(screen.getByRole('button',{name:'Send message'}));fireEvent.click(screen.getByRole('button',{name:'Send message'}));});
   expect(await screen.findByRole('alert')).toHaveTextContent('konnte nicht bestätigt werden');
   expect(fetchMock.mock.calls.filter(([url])=>url==='/api/messages/send')).toHaveLength(1);
-  expect(screen.getByPlaceholderText('Message Bob')).toHaveValue('Keep this draft');
+  expect(screen.getByRole('textbox',{name:'Message Bob'})).toHaveValue('Keep this draft');
 });
 
 it('account changes reset conversation state and cannot display previous account cache',async () => {
@@ -202,14 +227,14 @@ it('an image upload finishing after a conversation switch never sends to the new
   let finishUpload!: (response:Response)=>void;
   fetchMock.mockImplementation(async (url:string)=>url==='/api/messages/upload-image'?new Promise<Response>(resolve=>{finishUpload=resolve;}):defaults(url));
   const view=mount(<MessagesPage/>);fireEvent.click(await screen.findByText('Bob'));
-  await screen.findByPlaceholderText('Message Bob');
+  await screen.findByRole('textbox',{name:'Message Bob'});
   fireEvent.change(view.container.querySelector('input[type=file]')!,{target:{files:[new File(['image'],'photo.png',{type:'image/png'})]}});
-  await screen.findByAltText('Preview');fireEvent.click(screen.getByRole('button',{name:'Send message'}));
+  await screen.findByAltText('Photo preview');fireEvent.click(screen.getByRole('button',{name:'Send message'}));
   await waitFor(()=>expect(finishUpload).toBeTypeOf('function'));
-  fireEvent.click(screen.getByText('Carol'));await screen.findByPlaceholderText('Message Carol');
+  fireEvent.click(screen.getByText('Carol'));await screen.findByRole('textbox',{name:'Message Carol'});
   await act(async()=>finishUpload(json({imageUrl:'/uploads/chat/test.png'})));
   expect(fetchMock.mock.calls.some(([url])=>url==='/api/messages/send')).toBe(false);
-  expect(screen.queryByAltText('Preview')).not.toBeInTheDocument();
+  expect(screen.queryByAltText('Photo preview')).not.toBeInTheDocument();
 });
 
 it('notification setting HTTP failure rolls back and preferences reset on account change',async () => {

@@ -429,3 +429,20 @@
     font-size: 20px;
   }
 }
+
+.requestDialog .dialogScroller { min-height: min(762px, calc(var(--station-dialog-height) - 2px)); }
+.requestDialog .actions { justify-content: center; }
+.requestDialog .cancel { border: 1px solid #8d8d8d; }
+.requestDialog .send { background: #d82c80; }
+.requestDialog .send:hover:enabled { background: #c32470; }
+.requestDialog .actions button:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+.requestDialog .requestDescription {
+  height: 133px;
+  padding: 14px 15px;
+  resize: vertical;
+}
+
+@media (max-width: 639px) {
+  .requestDialog .dialogScroller { min-height: 0; }
+  .requestDialog .requestDescription { height: 104px; }
+}

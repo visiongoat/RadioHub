@@ -63,6 +63,7 @@ import { AdminRoute } from "@/components/auth/AdminRoute";
 import { AdminPageErrorBoundary } from '@/components/admin/AdminPageErrorBoundary';
 import { useGlobalPlayer } from "@/hooks/useGlobalPlayer.shell";
 import { LazyGlobalPlayerProvider } from "@/hooks/LazyGlobalPlayerProvider";
+import { WebChatDockProvider } from '@/components/layout/web-chat-dock';
 
 // Import Suspense for lazy loading boundaries
 import { Suspense, lazy } from "react";
@@ -339,7 +340,7 @@ export function PublicRouter({ selectedCountry, onCountryChange }: { selectedCou
     if (pathToUse === '/premium') return <LazyRoutes.PremiumPage />;
     if (pathToUse === '/trending') return <LazyRoutes.TrendingStations />;
     if (pathToUse === '/test-user') return <div className="min-h-screen bg-[#0E0E0E] text-white flex items-center justify-center"><h1 className="text-2xl">Test Route Works!</h1></div>;
-    if (pathToUse === '/request-station') return <LazyRoutes.RequestStation />;
+    if (pathToUse === '/request-station') return <Redirect to={`${getLocalizedUrl('/')}?request-station=1`} replace />;
     if (pathToUse === '/recommendations') return <LazyRoutes.RecommendationsPage selectedCountry={selectedCountry} onCountryChange={onCountryChange} />;
     if (pathToUse === '/privacy-policy' || pathToUse === '/pages/privacy-policy') return <LazyRoutes.PrivacyPolicy />;
     if (pathToUse === '/notifications') return <LazyRoutes.NotificationSettings />;
@@ -1306,7 +1307,7 @@ function App() {
             <TooltipProvider>
               <LazyToaster />
               <StructuredData />
-              <Router />
+              <WebChatDockProvider><Router /></WebChatDockProvider>
             </TooltipProvider>
           </LazyGlobalPlayerProvider>
         </ThemeProvider>

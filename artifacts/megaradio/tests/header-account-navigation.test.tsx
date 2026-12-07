@@ -7,10 +7,14 @@ import { Router, useLocation, useSearch } from 'wouter';
 import { memoryLocation } from 'wouter/memory-location';
 import { translateUrl } from '@workspace/seo-shared/url-translations';
 
-vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: { _id: 'listener', fullName: 'Listener' }, isAuthenticated: true, isLoading: false }) }));
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({
+  user: fixture.signedIn ? { _id: 'listener', fullName: 'Listener' } : null,
+  isAuthenticated: fixture.signedIn,
+  isLoading: false,
+}) }));
 vi.mock('@/hooks/useGlobalPlayer', () => ({ useGlobalPlayer: () => ({ playStation: vi.fn() }) }));
 vi.mock('@/hooks/usePremiumStatus', () => ({ usePremiumStatus: () => ({ isPremium: false }) }));
-const fixture = vi.hoisted(() => ({ translations: {} as Record<string, string> }));
+const fixture = vi.hoisted(() => ({ signedIn: true, translations: {} as Record<string, string> }));
 vi.mock('@/hooks/useTranslation', () => ({ useTranslation: () => ({
   t: (_key: string, fallback?: string) => fallback ?? _key,
   setLanguage: vi.fn(), localeTranslations: fixture.translations,
@@ -21,6 +25,7 @@ import RadioHeader from '@/components/layout/radio-header';
 
 let client: QueryClient;
 beforeEach(() => {
+  fixture.signedIn = true;
   fixture.translations = { messages: 'Messages', nav_logout: 'Logout' };
   vi.stubGlobal('innerWidth', 390);
   client = new QueryClient({ defaultOptions: { queries: {
@@ -48,6 +53,18 @@ function mount(language: string) {
     <CurrentRoute />
   </Router></QueryClientProvider>);
 }
+
+it('removes both message triggers when the user signs out', () => {
+  mount('en');
+  expect(screen.getByTestId('button-mobile-messages')).toBeInTheDocument();
+  expect(screen.getByTestId('button-desktop-messages')).toBeInTheDocument();
+  cleanup();
+  fixture.signedIn = false;
+  mount('en');
+  expect(screen.queryByTestId('button-mobile-messages')).not.toBeInTheDocument();
+  expect(screen.queryByTestId('button-desktop-messages')).not.toBeInTheDocument();
+  expect(screen.queryByTestId('message-preview')).not.toBeInTheDocument();
+});
 
 it.each([
   ['en', 'Messages', 'Logout'],

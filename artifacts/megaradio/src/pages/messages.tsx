@@ -1,7 +1,8 @@
 import { ChatRadioMessage } from '@/components/chat-radio-message';
 import { Fragment, useState, useEffect, useLayoutEffect, useRef, useCallback } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Search, Circle, CheckCheck, Users, MessageCircle, ArrowLeft, ImagePlus, X } from "lucide-react";
+import { Search, Circle, CheckCheck, Users, MessageCircle, ArrowLeft, ArrowDown, Camera, ImagePlus, X } from "lucide-react";
+import { Link, useLocation, useSearch } from 'wouter';
 
 import { useAuth } from "@/hooks/useAuth";
 import { apiRequest, oauthBearerHeader, resolveApiUrl } from "@/lib/queryClient";
@@ -10,8 +11,10 @@ import { useChatViewport } from '@/hooks/use-chat-viewport';
 import { getChatCopy } from '@/lib/chat-copy';
 import { PublicProfileAvatar } from '@/components/ui/public-profile-avatar';
 import { ChatMediaPicker, GifPicture, MessageGif } from '@/components/chat-media-picker';
+import { ChatPhotoCapture, ChatViewOncePhoto } from '@/components/chat-photo';
 import { getChatMediaCopy } from '@/lib/chat-media-copy';
 import { gifReference, recordGifShare, type ChatGif } from '@/lib/chat-gifs';
+import type { InboxMessagePreview } from '@/hooks/useUnreadMessageCount';
 import './messages.css';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -42,6 +45,10 @@ interface Message {
   content: string;
   messageType?: 'text' | 'image' | 'emoji' | 'gif' | 'audio' | 'station';
   imageUrl?: string;
+  sender?: UserInfo;
+  groupId?: string;
+  viewOnce?: boolean;
+  viewOnceOpened?: boolean;
   deletedAt?: string|null;
   read: boolean;
   createdAt: string;
@@ -49,6 +56,7 @@ interface Message {
 
 interface WsEvent {
   participants?: string[];
+  groupId?: string;
   entries?: {userId:string;messageId:string;expiresAt:number}[];
   type: string;
   messageId?: string; scope?: 'self'|'everyone'; toUserId?:string; deletedAt?: string|null;
@@ -163,6 +171,12 @@ function Bubble({ msg, isOwn, isLast, language, peerExpiresAt }: { msg: Message;
     );
   }
 
+  if (msg.imageUrl?.startsWith('view-once:')) {
+    return <div className={`chat-message-row flex ${isOwn ? 'justify-end' : 'justify-start'}`}>
+      <ChatViewOncePhoto reference={msg.imageUrl} opened={Boolean(msg.viewOnceOpened)} language={language} />
+    </div>;
+  }
+
   if (isImage || (msg.messageType === 'gif' && msg.imageUrl)) {
     return (
       <div className={`flex ${isOwn ? "justify-end" : "justify-start"} chat-message-row`}>
@@ -227,15 +241,38 @@ function TypingIndicator() {
 
 export default function MessagesPage() {
   const { user } = useAuth();
-  const myId = String((user as any)?._id || (user as any)?.id || '');
-  return <MessagesSession key={myId} myId={myId} />;
+  const myId = String(user?._id || (user as { id?: string } | null)?.id || '');
+  const group = new URLSearchParams(useSearch()).get('group');
+  const [pathname] = useLocation();
+  const groupPage = group && /^[a-f0-9]{24}$/i.test(group) ? { id: group.toLowerCase(), backHref: pathname } : undefined;
+  return <MessagesSession key={`${myId}:${groupPage?.id ?? ''}`} myId={myId} groupPage={groupPage} />;
+}
+
+export function DockConversation({ owner, target, visible }: { owner: string; target: InboxMessagePreview; visible: boolean }) {
+  return <MessagesSession myId={owner} dock={{ target, visible }} />;
 }
 
 async function messageJson(url: string, signal?: AbortSignal) {
   return (await apiRequest('GET', url, { signal, headers: oauthBearerHeader() })).json();
 }
 
-function MessagesSession({ myId }: { myId: string }) {
+function readDraft(key: string) {
+  try { return key ? sessionStorage.getItem(key) || '' : ''; } catch { return ''; }
+}
+
+function writeDraft(key: string, value: string) {
+  if (!key) return;
+  try {
+    if (value) sessionStorage.setItem(key, value);
+    else sessionStorage.removeItem(key);
+  } catch { /* The composer also works when browser storage is unavailable. */ }
+}
+
+function MessagesSession({ myId, dock, groupPage }: {
+  myId: string;
+  dock?: { target: InboxMessagePreview; visible: boolean };
+  groupPage?: { id: string; backHref: string };
+}) {
   const { t, language, localeTranslations } = useTranslation();
   const copy = getChatCopy(language);
   const englishLabels = new Set(Object.values(getChatCopy('en')));
@@ -248,9 +285,17 @@ function MessagesSession({ myId }: { myId: string }) {
   const chatViewportRef = useChatViewport();
   const qc = useQueryClient();
 
-  const [activeId, setActiveId] = useState<string | null>(null);
-  const [mobileView, setMobileView] = useState<'list' | 'chat'>('list');
+  const isGroup = Boolean(groupPage) || dock?.target.kind === 'group';
+  const showsConversationList = !dock && !groupPage;
+  const visible = dock?.visible ?? true;
+  const conversationPrefix = isGroup ? '/api/messages/groups' : '/api/messages/conversation';
+  const conversationPath = (id: string) => `${conversationPrefix}/${id}${isGroup ? '/messages' : ''}`;
+  const [activeId, setActiveId] = useState<string | null>(dock?.target.targetId ?? groupPage?.id ?? null);
+  const [mobileView, setMobileView] = useState<'list' | 'chat'>(dock || groupPage ? 'chat' : 'list');
   const [input, setInput] = useState("");
+  const [awayFromLatest, setAwayFromLatest] = useState(false);
+  const draftKeyFor = (id: string) => myId ? `megaradio:chat-draft:${myId}:${isGroup ? 'group' : 'direct'}:${id}` : '';
+  const draftKey = activeId ? draftKeyFor(activeId) : '';
   const [searchQ, setSearchQ] = useState("");
   const [searchRes, setSearchRes] = useState<UserInfo[]>([]);
   const [searching, setSearching] = useState(false);
@@ -261,9 +306,13 @@ function MessagesSession({ myId }: { myId: string }) {
   const [tab, setTab] = useState<"chats" | "contacts">("chats");
   const mediaCopy = getChatMediaCopy(language);
   const [selectedGif, setSelectedGif] = useState<ChatGif | null>(null);
-  const [showEmoji, setShowEmoji] = useState(false);
+  const [showGif, setShowGif] = useState(false);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [imageFile, setImageFile] = useState<File | null>(null);
+  const [photoOnce, setPhotoOnce] = useState(false);
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const cameraButton = useRef<HTMLButtonElement>(null);
+  const tr = language === 'tr';
   const [uploadingImage, setUploadingImage] = useState(false);
   const [sendError, setSendError] = useState('');
   const [olderMessages, setOlderMessages] = useState<Message[]>([]);
@@ -281,32 +330,38 @@ function MessagesSession({ myId }: { myId: string }) {
   const prependScrollRef = useRef<{ height: number; top: number } | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const emojiButtonRef = useRef<HTMLButtonElement>(null);
+  const gifButtonRef = useRef<HTMLButtonElement>(null);
   const typingTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const searchTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const hbInterval = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
   const activeIdRef = useRef<string | null>(null);
+  const selectedIdRef = useRef<string | null>(null);
+  const imageRevision = useRef(0);
 
   // Use a ref for the latest onWsEvent to avoid stale closures in the WS handler
   const onWsEventRef = useRef<(ev: WsEvent) => void>(() => {});
 
-  activeIdRef.current = activeId;
+  activeIdRef.current = visible ? activeId : null;
+  selectedIdRef.current = activeId;
 
   // Auto-open conversation from ?partner= URL param (e.g. when clicking a message notification)
   useEffect(() => {
+    if (!showsConversationList) return;
     const params = new URLSearchParams(window.location.search);
     const partner = params.get("partner");
     if (partner && /^[a-f0-9]{24}$/i.test(partner)) { setActiveId(partner.toLowerCase()); setMobileView('chat'); }
-  }, []);
+  }, [showsConversationList]);
 
   // When opening a conversation, invalidate notifications (server marks them read on fetch)
   useEffect(() => {
+    imageRevision.current += 1;
     setLocalMsgs([]);
     setOlderMessages([]); setOlderHasMore(null); setLoadingOlder(false);
-    setInput(''); setSendError(''); setImageFile(null); setImagePreview(null); setSelectedGif(null); setShowEmoji(false);
+    setInput(readDraft(draftKey)); setAwayFromLatest(false); setSendError('');
+    setImageFile(null); setImagePreview(null); setPhotoOnce(false); setCameraOpen(false); setSelectedGif(null); setShowGif(false);
     // Tell server which conversation we're viewing so it skips notifications for active chats
     const ws = wsRef.current;
-    if (ws?.readyState === WebSocket.OPEN) {
+    if (!isGroup && ws?.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify({ type: "chat:active", withUserId: activeId || null }));
     }
     if (activeId) {
@@ -314,14 +369,14 @@ function MessagesSession({ myId }: { myId: string }) {
       return () => clearTimeout(timer);
     }
     return undefined;
-  }, [activeId, qc]);
+  }, [activeId, draftKey, isGroup, qc]);
 
   // ─── Queries ───────────────────────────────────────────────────────────────
 
   const { data: convsData, isLoading: convsLoading, isError: convsError } = useQuery<{ conversations: Conversation[] }>({
     queryKey: ["/api/messages/conversations", myId],
     queryFn: ({ signal }) => messageJson('/api/messages/conversations', signal),
-    enabled: !!myId,
+    enabled: !!myId && showsConversationList,
     staleTime: 0,
     refetchInterval: wsOk ? 30_000 : 8_000,
     retry: 1,
@@ -330,9 +385,16 @@ function MessagesSession({ myId }: { myId: string }) {
   const { data: contactsData, isLoading: contactsLoading, isError: contactsError } = useQuery<{ contacts: UserInfo[] }>({
     queryKey: ["/api/messages/contacts", myId],
     queryFn: ({ signal }) => messageJson('/api/messages/contacts', signal),
-    enabled: !!myId,
+    enabled: !!myId && showsConversationList,
     refetchInterval: 60_000,
     retry: 1,
+  });
+
+  const { data: groupData } = useQuery<{ group: { name: string; avatar?: string } }>({
+    queryKey: ['/api/messages/groups/identity', myId, groupPage?.id],
+    queryFn: ({ signal }) => messageJson(`/api/messages/groups/${groupPage!.id}`, signal),
+    enabled: !!myId && !!groupPage,
+    staleTime: 30_000,
   });
 
   const { data: chatData, isLoading: chatLoading, isError: chatError } = useQuery<{
@@ -341,9 +403,9 @@ function MessagesSession({ myId }: { myId: string }) {
     partner: UserInfo | null;
     hasMore: boolean;
   }>({
-    queryKey: ["/api/messages/conversation", myId, activeId],
-    queryFn: ({ signal }) => messageJson(`/api/messages/conversation/${activeId}`, signal),
-    enabled: !!myId && !!activeId,
+    queryKey: [conversationPrefix, myId, activeId],
+    queryFn: ({ signal }) => messageJson(conversationPath(activeId!), signal),
+    enabled: !!myId && !!activeId && visible,
     staleTime: 0,
     refetchInterval: wsOk ? false : 5_000,
     retry: 1,
@@ -364,8 +426,10 @@ function MessagesSession({ myId }: { myId: string }) {
   const messages = (() => {
     const unique = new Map<string, Message>();
     for (const message of [...olderMessages, ...localMsgs, ...dbMsgs]) {
-      if ((message.fromUserId === myId && message.toUserId === activeId) ||
-          (message.toUserId === myId && message.fromUserId === activeId)) unique.set(message._id, message);
+      const belongs = isGroup ? message.groupId === activeId
+        : (message.fromUserId === myId && message.toUserId === activeId) ||
+          (message.toUserId === myId && message.fromUserId === activeId);
+      if (belongs) unique.set(message._id, message);
     }
     return [...unique.values()].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime() || a._id.localeCompare(b._id));
   })();
@@ -381,9 +445,9 @@ function MessagesSession({ myId }: { myId: string }) {
       case "chat:message": {
         if (!ev.message) break;
         const m = ev.message;
-        const inActive =
+        const inActive = !isGroup && (
           (m.fromUserId === activeIdRef.current && m.toUserId === myId) ||
-          (m.fromUserId === myId && m.toUserId === activeIdRef.current);
+          (m.fromUserId === myId && m.toUserId === activeIdRef.current));
 
         if (inActive) {
           setLocalMsgs(prev => (prev.find(x => x._id === m._id) ? prev : [...prev, m]));
@@ -401,6 +465,25 @@ function MessagesSession({ myId }: { myId: string }) {
         qc.invalidateQueries({ queryKey: ["/api/user/notifications"] });
         break;
       }
+
+      case 'group:typing':
+        if (isGroup && ev.groupId === activeIdRef.current && ev.fromUserId && ev.fromUserId !== myId) {
+          const sender = ev.fromUserId;
+          setTyping(previous => new Set([...previous, sender]));
+          setTimeout(() => setTyping(previous => {
+            const next = new Set(previous);
+            next.delete(sender);
+            return next;
+          }), 3200);
+        }
+        break;
+
+      case 'group:updated':
+      case 'group:message-updated':
+        if (isGroup && ev.groupId && ev.groupId === activeIdRef.current) {
+          void qc.invalidateQueries({ queryKey: [conversationPrefix, myId, ev.groupId] });
+        }
+        break;
 
       case "notification:new_message":
         qc.invalidateQueries({ queryKey: ["/api/user/notifications"] });
@@ -437,7 +520,7 @@ function MessagesSession({ myId }: { myId: string }) {
         });
         break;
     }
-  }, [myId, qc]);
+  }, [myId, qc, isGroup, conversationPrefix]);
 
   // Keep ref in sync with latest callback (avoids stale closures in WS handler)
   useEffect(() => { onWsEventRef.current = onWsEvent; }, [onWsEvent]);
@@ -445,7 +528,7 @@ function MessagesSession({ myId }: { myId: string }) {
   // ─── WebSocket ─────────────────────────────────────────────────────────────
 
   useEffect(() => {
-    if (!myId) return;
+    if (!myId || !visible) return;
     let destroyed = false;
     let ws: WebSocket;
     let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
@@ -457,7 +540,7 @@ function MessagesSession({ myId }: { myId: string }) {
         const res = await apiRequest('GET', '/api/messages/ws-ticket', { headers: oauthBearerHeader() });
         if (!res.ok || destroyed) return;
         const { ticket } = await res.json();
-        if (destroyed) return;
+        if (destroyed || !ticket) return;
 
         const proto = window.location.protocol === "https:" ? "wss" : "ws";
         ws = new WebSocket(`${proto}://${window.location.host}/ws/chat?ticket=${ticket}`);
@@ -471,15 +554,16 @@ function MessagesSession({ myId }: { myId: string }) {
             if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "chat:ping" }));
           }, 25_000);
           // Tell server which conversation we're already viewing (in case WS reconnected)
-          if (activeIdRef.current) {
+          if (!isGroup && activeIdRef.current) {
             ws.send(JSON.stringify({ type: "chat:active", withUserId: activeIdRef.current }));
           }
         };
 
         ws.onclose = () => {
+          if (destroyed) return;
           setWsOk(false);
           clearInterval(hbInterval.current);
-          if (!destroyed) reconnectTimer = setTimeout(connect, 3_500);
+          reconnectTimer = setTimeout(connect, 3_500);
         };
 
         ws.onerror = () => ws.close();
@@ -498,7 +582,7 @@ function MessagesSession({ myId }: { myId: string }) {
       clearInterval(hbInterval.current);
       wsRef.current?.close();
     };
-  }, [myId]);
+  }, [myId, visible, isGroup]);
 
   const sendWs = useCallback((payload: object) => {
     const ws = wsRef.current;
@@ -509,28 +593,34 @@ function MessagesSession({ myId }: { myId: string }) {
 
   const emitTyping = () => {
     if (!activeId) return;
-    sendWs({ type: "chat:typing", toUserId: activeId });
+    if (isGroup) sendWs({ type: 'group:typing', groupId: activeId });
+    else sendWs({ type: 'chat:typing', toUserId: activeId });
     clearTimeout(typingTimer.current);
   };
 
   // ─── Send mutation ─────────────────────────────────────────────────────────
 
   const sendMut = useMutation({
-    mutationFn: (data: { toUserId: string; content: string; messageType: 'text' | 'image' | 'emoji' | 'gif'; imageUrl?: string; gif?: ChatGif }) =>
-      apiRequest("POST", "/api/messages/send", { body: { toUserId: data.toUserId, content: data.content, messageType: data.messageType, imageUrl: data.imageUrl }, headers: oauthBearerHeader() }),
+    mutationFn: ({ toUserId, content, messageType, imageUrl }: { toUserId: string; content: string; messageType: 'text' | 'image' | 'emoji' | 'gif'; imageUrl?: string; gif?: ChatGif; draft?: string }) =>
+      apiRequest('POST', isGroup ? conversationPath(toUserId) : '/api/messages/send', {
+        body: { ...(!isGroup && { toUserId }), content, messageType, imageUrl }, headers: oauthBearerHeader(),
+      }),
     retry: false,
     onSuccess: (_response, data) => {
-      if (mountedRef.current && activeIdRef.current === data.toUserId) {
-        setInput(current => current.trim() === data.content ? '' : current);
+      const sentDraft = data.draft ?? data.content;
+      const sentKey = draftKeyFor(data.toUserId);
+      if (readDraft(sentKey).trim() === sentDraft) writeDraft(sentKey, '');
+      if (mountedRef.current && selectedIdRef.current === data.toUserId) {
+        setInput(current => current.trim() === sentDraft ? '' : current);
         if (data.messageType === 'gif') setSelectedGif(current => current?.slug === data.gif?.slug ? null : current);
         if (data.messageType === 'image') cancelImage();
       }
       if (data.gif) void recordGifShare(data.gif);
-      qc.invalidateQueries({ queryKey: ["/api/messages/conversation", myId, data.toUserId] });
+      qc.invalidateQueries({ queryKey: [conversationPrefix, myId, data.toUserId] });
       qc.invalidateQueries({ queryKey: ["/api/messages/conversations", myId] });
     },
     onError: (_err, data) => {
-      if (mountedRef.current && activeIdRef.current === data.toUserId)
+      if (mountedRef.current && selectedIdRef.current === data.toUserId)
         setSendError(mediaCopy.sendFailed);
     },
     onSettled: () => { busyRef.current = false; },
@@ -552,6 +642,7 @@ function MessagesSession({ myId }: { myId: string }) {
       // Never scroll the document/header: only the conversation owns scrolling.
       element.scrollTop = element.scrollHeight;
       nearBottomRef.current = true;
+      setAwayFromLatest(false);
     }
     lastScrollRef.current = { partner: activeId || '', message: last?._id || '' };
   }, [activeId, messages.length, messages[messages.length - 1]?._id, typing.size, myId, mobileView]);
@@ -611,51 +702,60 @@ function MessagesSession({ myId }: { myId: string }) {
     sendMut.mutate({ toUserId: activeId, content: t, messageType: 'text' as const });
   };
 
-  const doSendEmoji = (emoji: string) => {
-    if (!activeId || busyRef.current) return;
-    busyRef.current = true; setSendError('');
-    sendMut.mutate({ toUserId: activeId, content: emoji, messageType: 'emoji' as const });
-    setShowEmoji(false);
+  const handleImageSelect = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (file) selectImage(file);
   };
 
-  const handleImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    e.target.value = '';
+  function selectImage(file: File) {
     if (!['image/jpeg', 'image/png', 'image/gif', 'image/webp'].includes(file.type)) { setSendError(mediaCopy.format); return; }
     if (file.size > 5 * 1024 * 1024) { setSendError(mediaCopy.size); return; }
-    setSendError(''); setSelectedGif(null); setShowEmoji(false);
-    setImageFile(file);
-    const partnerId = activeIdRef.current;
+    setSendError(''); setSelectedGif(null); setShowGif(false);
+    setPhotoOnce(false); setImageFile(file); setImagePreview(null);
+    const revision = ++imageRevision.current;
+    const partnerId = selectedIdRef.current;
     const reader = new FileReader();
-    reader.onload = (ev) => { if (mountedRef.current && activeIdRef.current === partnerId) setImagePreview(ev.target?.result as string); };
+    reader.onload = () => {
+      if (mountedRef.current && imageRevision.current === revision && selectedIdRef.current === partnerId && typeof reader.result === 'string') {
+        setImagePreview(reader.result);
+      }
+    };
     reader.readAsDataURL(file);
-  };
+  }
 
-  const cancelImage = () => { setImageFile(null); setImagePreview(null); if (fileInputRef.current) fileInputRef.current.value = ''; };
+  const cancelImage = () => {
+    imageRevision.current += 1;
+    setImageFile(null); setImagePreview(null); setPhotoOnce(false);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
 
   const doSendImage = async () => {
     if (!imageFile || !activeId || busyRef.current) return;
     const toUserId = activeId;
+    const draft = input.trim();
+    const uploadPath = photoOnce ? '/api/messages/upload-view-once' : '/api/messages/upload-image';
     busyRef.current = true; setSendError('');
     setUploadingImage(true);
     try {
       const formData = new FormData();
       formData.append('image', imageFile);
-      const uploadRes = await fetch(resolveApiUrl('/api/messages/upload-image'), { method: 'POST', body: formData, credentials: 'include', headers: oauthBearerHeader() });
+      if (photoOnce && draft) formData.append('caption', draft);
+      const uploadRes = await fetch(resolveApiUrl(uploadPath), { method: 'POST', body: formData, credentials: 'include', headers: oauthBearerHeader() });
       if (!uploadRes.ok) throw new Error(uploadRes.status === 413 ? mediaCopy.size : uploadRes.status === 400 ? mediaCopy.format : mediaCopy.upload);
       const { imageUrl } = await uploadRes.json();
-      if (typeof imageUrl !== 'string' || !/^\/uploads\/chat\/[a-z0-9_-]+\.(?:jpe?g|png|gif|webp)$/i.test(imageUrl)) throw new Error(mediaCopy.upload);
-      if (!mountedRef.current || activeIdRef.current !== toUserId) { busyRef.current = false; setUploadingImage(false); return; }
-      sendMut.mutate({ toUserId, content: '📷 Photo', messageType: 'image' as const, imageUrl });
+      const acceptedUrl = photoOnce ? /^view-once:[a-f0-9]{32}$/ : /^\/uploads\/chat\/[a-z0-9_-]+\.(?:jpe?g|png|gif|webp)$/i;
+      if (typeof imageUrl !== 'string' || !acceptedUrl.test(imageUrl)) throw new Error(mediaCopy.upload);
+      if (!mountedRef.current || selectedIdRef.current !== toUserId) { busyRef.current = false; setUploadingImage(false); return; }
+      sendMut.mutate({ toUserId, content: photoOnce ? '📷 Photo' : draft || '📷 Photo', draft, messageType: 'image', imageUrl });
     } catch (error) {
       busyRef.current = false;
-      if (mountedRef.current && activeIdRef.current === toUserId) setSendError(error instanceof Error && [mediaCopy.size, mediaCopy.format].includes(error.message) ? error.message : mediaCopy.upload);
+      if (mountedRef.current && selectedIdRef.current === toUserId) setSendError(error instanceof Error && [mediaCopy.size, mediaCopy.format].includes(error.message) ? error.message : mediaCopy.upload);
     }
     setUploadingImage(false);
   };
 
-  const closeMediaPicker = () => { setShowEmoji(false); emojiButtonRef.current?.focus({ preventScroll: true }); };
+  const closeMediaPicker = () => { setShowGif(false); gifButtonRef.current?.focus({ preventScroll: true }); };
   const selectGif = (gif: ChatGif) => { cancelImage(); setSendError(''); setSelectedGif(gif); closeMediaPicker(); };
   const doSendGif = () => {
     if (!selectedGif || !activeId || busyRef.current) return;
@@ -677,7 +777,7 @@ function MessagesSession({ myId }: { myId: string }) {
     const partnerId = activeId;
     setLoadingOlder(true); setSendError('');
     try {
-      const page = await messageJson(`/api/messages/conversation/${partnerId}?before=${messages[0]._id}`);
+      const page = await messageJson(`${conversationPath(partnerId)}?before=${messages[0]._id}`);
       if (mountedRef.current && activeIdRef.current === partnerId) {
         const scroller = messagesRef.current;
         if (scroller) prependScrollRef.current = { height: scroller.scrollHeight, top: scroller.scrollTop };
@@ -688,11 +788,11 @@ function MessagesSession({ myId }: { myId: string }) {
   };
 
   const partnerOnline = partner ? online.has(partner._id) : false;
-  const partnerTyping = activeId ? typing.has(activeId) : false;
+  const partnerTyping = isGroup ? typing.size > 0 : Boolean(activeId && typing.has(activeId));
 
   const enrichedConvs = convs.map(c => ({ ...c, online: c.partner ? online.has(c.partner._id) : false }));
   const enrichedContacts = contacts.map(c => ({ ...c, online: online.has(c._id) }));
-  const activeName = partner?.fullName || partner?.username || "";
+  const activeName = partner?.fullName || partner?.username || dock?.target.name || groupData?.group?.name || '';
 
   // ─── Render ────────────────────────────────────────────────────────────────
 
@@ -707,7 +807,7 @@ function MessagesSession({ myId }: { myId: string }) {
         {/* ── Left: conversation list ──
             Mobile: full-width, hidden when chat is open
             Desktop (md+): Figma’s 289px conversation column  */}
-        <div
+        {showsConversationList && <div
           data-testid="chat-conversations"
           className={`chat-sidebar min-h-0 min-w-0 flex-col flex-shrink-0 ${mobileView === 'list' ? 'flex' : 'hidden'} md:flex w-full md:w-[289px]`}
         >
@@ -822,7 +922,7 @@ function MessagesSession({ myId }: { myId: string }) {
               </>
             )}
           </div>
-        </div>
+        </div>}
 
         {/* ── Right: chat panel ──
             Mobile: full-width, hidden when list is showing
@@ -834,13 +934,15 @@ function MessagesSession({ myId }: { myId: string }) {
           {activeId ? (
             <>
               {/* Chat header */}
-              <div
+              {!dock && <div
                 className="chat-partner-header flex items-center gap-3 flex-shrink-0"
               >
-                {/* Back button — mobile only */}
-                <button
+                {groupPage ? <Link href={groupPage.backHref} className="flex size-11 shrink-0 items-center justify-center rounded-full hover:bg-[#2D2D2D]"
+                  aria-label={chatLabel('messages_back', copy.back)}>
+                  <ArrowLeft size={20} className="text-white rtl:rotate-180" />
+                </Link> : <button
                   onClick={() => {
-                    setMobileView('list'); setShowEmoji(false); inputRef.current?.blur();
+                    setMobileView('list'); setShowGif(false); inputRef.current?.blur();
                     // The hidden mobile conversation must no longer mark incoming messages read.
                     activeIdRef.current = null; setActiveId(null);
                   }}
@@ -848,24 +950,27 @@ function MessagesSession({ myId }: { myId: string }) {
                   aria-label={chatLabel('messages_back', copy.back)}
                 >
                   <ArrowLeft size={20} className="text-white rtl:rotate-180" />
-                </button>
-                <Avatar user={partner ? { ...partner, online: partnerOnline } : null} size={38} />
+                </button>}
+                <Avatar user={groupPage && groupData?.group ? { _id: groupPage.id, username: activeName, avatar: groupData.group.avatar }
+                  : partner ? { ...partner, online: partnerOnline } : null} size={38} />
                 <div className="flex-1 min-w-0">
                   <div className="text-white font-semibold text-base truncate">{activeName}</div>
-                  <div
+                  {(!isGroup || partnerTyping) && <div
                     className="text-xs transition-colors"
                     style={{ color: partnerTyping ? "#FF4199" : partnerOnline ? "#22c55e" : "#6b7280" }}
                   >
                     {partnerTyping ? chatLabel('messages_typing', copy.typing) : partnerOnline ? chatLabel('messages_online', copy.online) : chatLabel('messages_offline', copy.offline)}
-                  </div>
+                  </div>}
                 </div>
-              </div>
+              </div>}
 
               {/* Messages area */}
+              <div className="relative flex min-h-0 flex-1 flex-col">
               <div
                 ref={messagesRef}
                 data-testid="chat-message-scroll"
                 role="log"
+                tabIndex={0}
                 aria-label={chatLabel('messages_title', copy.title)}
                 aria-relevant="additions"
                 onScroll={event => {
@@ -877,6 +982,7 @@ function MessagesSession({ myId }: { myId: string }) {
                   if (typeof ResizeObserver !== 'undefined' &&
                     (previous.height !== node.clientHeight || previous.width !== node.clientWidth)) return;
                   nearBottomRef.current = node.scrollHeight - node.scrollTop - node.clientHeight < 100;
+                  setAwayFromLatest(!nearBottomRef.current);
                 }}
                 className="chat-history flex-1 min-h-0 min-w-0 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]"
               >
@@ -893,39 +999,54 @@ function MessagesSession({ myId }: { myId: string }) {
                   ) : messages.length === 0 ? (
                     <div className="my-auto flex flex-col items-center justify-center gap-3 py-6">
                       <MessageCircle size={32} style={{ color: "#FF4199" }} />
-                      <p className="text-[#A7A7B2] text-sm text-center">{chatLabel('messages_greeting', copy.greeting).replace('{name}', activeName)} 👋</p>
+                      <p className="text-[#A7A7B2] text-sm text-center">{isGroup ? (tr ? 'Henüz mesaj yok.' : 'No messages yet.') : chatLabel('messages_greeting', copy.greeting).replace('{name}', activeName)}</p>
                     </div>
                   ) : (
                     messages.map((m, i) => (
                       <Fragment key={m._id}>
                       {(i === 0 || new Date(m.createdAt).toDateString() !== new Date(messages[i - 1].createdAt).toDateString()) && <div className="flex justify-center py-4"><time dateTime={m.createdAt} className="px-3 py-1 text-[11px] text-[#8C8C8C]">{new Date(m.createdAt).toLocaleDateString(language, { day: 'numeric', month: 'short', year: 'numeric' })}</time></div>}
-                      <Bubble
+                      {isGroup && m.fromUserId !== myId && m.sender && <p className="mb-1 text-xs text-[#a2a2a2]">{m.sender.fullName || m.sender.username}</p>}
+                      {visible && <Bubble
                         msg={m}
                         isOwn={m.fromUserId === myId}
                         isLast={i === messages.length - 1}
                         language={language}
                         peerExpiresAt={Math.max(0,...(chatData?.listening||[]).filter(entry=>entry.userId!==myId&&entry.messageId===m._id).map(entry=>entry.expiresAt))}
-                      />
+                      />}
                       </Fragment>
                     ))
                   )}
                   {partnerTyping && <TypingIndicator />}
                 </div>
               </div>
+              {awayFromLatest && <button type="button"
+                className="absolute bottom-3 end-5 flex size-10 items-center justify-center rounded-full border border-white/15 bg-[#202226] text-white shadow-md hover:bg-[#303238]"
+                aria-label={t('messages_latest', tr ? 'Son mesaja dön' : 'Go to latest message')}
+                onClick={() => {
+                  const node = messagesRef.current;
+                  if (node) { node.scrollTop = node.scrollHeight; node.focus({ preventScroll: true }); }
+                  nearBottomRef.current = true;
+                  setAwayFromLatest(false);
+                }}>
+                <ArrowDown size={18} aria-hidden="true" />
+              </button>}
+              </div>
 
               {/* Image preview */}
               {imagePreview && (
-                <div className="min-h-0 shrink max-h-[30%] overflow-y-auto overscroll-contain px-3 py-2 border-t" style={{ background: "#151515", borderColor: "#222" }}>
-                  <div className="relative inline-block">
-                    <img src={imagePreview} alt="Preview" className="h-24 rounded-xl object-cover" />
-                    <button
-                      onClick={cancelImage}
-                      aria-label={chatLabel('messages_remove_image', copy.removeImage)}
-                      className="absolute -top-2 -right-2 w-8 h-8 rounded-full flex items-center justify-center"
-                      style={{ background: "#FF4199" }}
-                    >
-                      <X size={12} className="text-white" />
+                <div className="chat-photo-preview">
+                  <img src={imagePreview} alt={tr ? 'Fotoğraf önizlemesi' : 'Photo preview'} />
+                  <div className="chat-photo-preview__actions">
+                    <button type="button" onClick={cancelImage} disabled={uploadingImage || sendMut.isPending}
+                      aria-label={chatLabel('messages_remove_image', copy.removeImage)}>
+                      <X size={21} aria-hidden="true" />
                     </button>
+                    {imageFile?.type !== 'image/gif' && <label className="chat-photo-preview__once" title={tr ? 'Tek görüntüleme' : 'View once'}>
+                      <input type="checkbox" checked={photoOnce} disabled={uploadingImage || sendMut.isPending}
+                        aria-label={tr ? 'Tek görüntüleme' : 'View once'}
+                        onChange={event => setPhotoOnce(event.target.checked)} />
+                      <span aria-hidden="true">1</span>
+                    </label>}
                   </div>
                 </div>
               )}
@@ -935,7 +1056,11 @@ function MessagesSession({ myId }: { myId: string }) {
                 <div className="min-w-0 flex-1"><span className="text-xs text-[#aaa]">{mediaCopy.preview}</span><p className="truncate text-sm">{selectedGif.title}</p><span className="text-[10px] text-[#aaa]">Powered by KLIPY</span></div>
                 <button type="button" aria-label={mediaCopy.remove} onClick={() => setSelectedGif(null)} disabled={sendMut.isPending}><X size={18} /></button>
               </div>}
-              {showEmoji && <ChatMediaPicker key={activeId} language={language} disabled={sendMut.isPending || uploadingImage} onEmoji={doSendEmoji} onGif={selectGif} onClose={closeMediaPicker} />}
+              {visible && showGif && <ChatMediaPicker key={activeId} language={language} disabled={sendMut.isPending || uploadingImage}
+                onGif={selectGif} onClose={closeMediaPicker} />}
+              {visible && cameraOpen && <ChatPhotoCapture language={language}
+                onClose={() => { setCameraOpen(false); cameraButton.current?.focus({ preventScroll: true }); }}
+                onCapture={file => { setCameraOpen(false); selectImage(file); inputRef.current?.focus({ preventScroll: true }); }} />}
 
               {sendError && <p role="alert" className="px-3 text-sm text-red-400">{sendError}</p>}
               {/* Input */}
@@ -945,22 +1070,21 @@ function MessagesSession({ myId }: { myId: string }) {
               >
                 <input type="file" ref={fileInputRef} accept="image/jpeg,image/png,image/gif,image/webp" onChange={handleImageSelect} className="hidden" />
                 <button
-                  ref={emojiButtonRef}
-                  onClick={() => setShowEmoji(prev => !prev)}
-                  className="chat-emoji flex-shrink-0 flex items-center justify-center"
-                  title="Emoji"
-                  aria-label="Emoji"
-                  aria-expanded={showEmoji}
+                  ref={gifButtonRef}
+                  onClick={() => setShowGif(prev => !prev)}
+                  className="chat-gif-trigger flex-shrink-0 flex items-center justify-center"
+                  aria-label="GIF"
+                  aria-expanded={showGif}
                 >
-                  <span aria-hidden="true">😀</span>
+                  <span aria-hidden="true">GIF</span>
                 </button>
                 <div className="chat-input-wrap flex-1 min-w-0 flex items-end">
                   <textarea
                     ref={inputRef}
                     value={input}
-                    onChange={e => { setInput(e.target.value); emitTyping(); }}
+                    onChange={e => { setInput(e.target.value); writeDraft(draftKey, e.target.value); emitTyping(); }}
                     onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); selectedGif ? doSendGif() : imagePreview ? doSendImage() : doSend(); } }}
-                    placeholder={chatLabel('messages_message', copy.message).replace('{name}', activeName || '…')}
+                    placeholder={tr ? 'Mesaj yaz…' : 'Write a message…'}
                     aria-label={chatLabel('messages_message', copy.message).replace('{name}', activeName || '…')}
                     maxLength={2000}
                     rows={1}
@@ -975,7 +1099,13 @@ function MessagesSession({ myId }: { myId: string }) {
                     title={chatLabel('messages_image', copy.image)}
                     aria-label={chatLabel('messages_image', copy.image)}
                   >
-                    <ImagePlus size={18} className="text-gray-400" />
+                    <ImagePlus size={18} aria-hidden="true" />
+                  </button>
+                  <button type="button" ref={cameraButton} onClick={() => { setShowGif(false); setCameraOpen(true); }}
+                    className="chat-attachment flex shrink-0 items-center justify-center disabled:opacity-50"
+                    disabled={uploadingImage || sendMut.isPending}
+                    aria-haspopup="dialog" aria-label={tr ? 'Fotoğraf çek' : 'Take a photo'}>
+                    <Camera size={18} aria-hidden="true" />
                   </button>
                   {input.length > 1800 && (
                     <span className="pr-2 text-[10px]" style={{ color: input.length > 1950 ? "#ef4444" : "#6b7280" }}>
@@ -989,7 +1119,7 @@ function MessagesSession({ myId }: { myId: string }) {
                   disabled={uploadingImage || sendMut.isPending || (!selectedGif && !imagePreview && !input.trim())}
                   className="chat-send flex-shrink-0 flex items-center justify-center"
                 >
-                  <img src="/icons/profile/feedback.svg" alt="" aria-hidden="true" className="h-6 w-6 rotate-45 rtl:-scale-x-100" />
+                  <img src="/icons/station-chat/station-chat-send.svg" alt="" className="rtl:-scale-x-100" />
                 </button>
               </div>
             </>

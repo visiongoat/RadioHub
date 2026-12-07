@@ -510,6 +510,21 @@ export async function urlRedirectMiddleware(req: Request, res: Response, next: N
     }
   }
 
+  if ((req.method === 'GET' || req.method === 'HEAD') && segments.length === 2) {
+    const [prefix, route] = segments;
+    const language = SEO_LANGUAGES.some(locale => locale.code === prefix) ? prefix : COUNTRY_TO_LANGUAGE[prefix];
+    if (language) {
+      const configured = (await getDbTranslations()).get(`${language}:request-station`);
+      if ([configured, URL_TRANSLATIONS[language]?.['request-station'], 'request-station'].includes(route)) {
+        const params = new URLSearchParams(queryString);
+        params.set('request-station', '1');
+        segments = [prefix];
+        queryString = `?${params}`;
+        recoveredRouteEncoding = false;
+      }
+    }
+  }
+
   // ---- Final: compare and emit ONE 301 if anything changed ----
   if (recoveredRouteEncoding) segments[1] = encodeURIComponent(segments[1]);
   const newPath = '/' + segments.join('/');
