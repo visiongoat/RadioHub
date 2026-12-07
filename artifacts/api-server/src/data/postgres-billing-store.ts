@@ -2,6 +2,8 @@ import crypto from "node:crypto";
 import type { PoolClient } from "pg";
 import { getPostgresPool } from "../postgres-runtime";
 import { ensurePostgresUser } from "./auth-token-store";
+import { subscriptionAccess } from "@workspace/db-shared/subscription-access";
+import { isAmazonBillingTestAccount, type AmazonProof, type AmazonVerification } from "../services/amazon-iap-verify";
 
 export const billingStore: string = "postgres";
 
@@ -78,6 +80,118 @@ export async function pgUpsertSubscription(userId: string, patch: Record<string,
     }
     delete verifiedPatch.appleSignedProof;
     await writeSubscription(client, userId, current, verifiedPatch);
+  });
+}
+
+export async function pgFindAmazonReceiptOwner(receiptIdentity: string): Promise<string | null> {
+  const result = await getPostgresPool().query(
+    "SELECT user_id FROM payment_events WHERE provider='amazon' AND provider_event_id=$1",
+    [receiptIdentity],
+  );
+  return result.rows[0]?.user_id || null;
+}
+
+export async function pgGetAmazonReceiptProof(userId: string, receiptIdentity: string): Promise<unknown> {
+  const result = await getPostgresPool().query(
+    "SELECT payload->'proof' AS proof FROM payment_events WHERE provider='amazon' AND provider_event_id=$1 AND user_id=$2",
+    [receiptIdentity, userId],
+  );
+  return result.rows[0]?.proof;
+}
+
+type ActiveAmazonReceipt = Extract<AmazonVerification, { kind: "active" }>;
+
+function amazonSubscriptionPatch(receiptIdentity: string, receipt: ActiveAmazonReceipt) {
+  return {
+    platform: "amazon",
+    amazonTestPurchase: receipt.isTest,
+    plan: receipt.plan,
+    productId: receipt.sku,
+    transactionId: receiptIdentity,
+    originalTransactionId: receiptIdentity,
+    purchaseToken: null,
+    receipt: null,
+    isActive: true,
+    isTrial: false,
+    startedAt: receipt.purchaseDate,
+    expiresAt: receipt.expiresAt,
+    renewsAt: receipt.expiresAt,
+    cancelledAt: null,
+    lastVerifiedAt: receipt.checkedAt,
+  };
+}
+
+export async function pgApplyAmazonSubscription(
+  userId: string, receiptIdentity: string, proof: AmazonProof, verified: AmazonVerification,
+): Promise<"active" | "inactive" | "conflict"> {
+  if (verified.kind !== "active" && verified.kind !== "expired") return "inactive";
+  return withLockedSubscription(userId, async (client, current) => {
+    if (verified.kind === "active") {
+      // Keep historical receipt ownership even when a different plan supersedes it.
+      await client.query(`INSERT INTO payment_events
+        (id,provider,provider_event_id,user_id,event_type,status,plan,occurred_at,payload)
+        VALUES ($1,'amazon',$1,$2,'amazon_receipt_claim','verified',$3,$4,'{}')
+        ON CONFLICT (provider,provider_event_id) DO NOTHING`,
+      [receiptIdentity, userId, verified.plan, verified.checkedAt]);
+    }
+    const owner = await client.query(`SELECT user_id, payload FROM payment_events
+      WHERE provider='amazon' AND provider_event_id=$1 FOR UPDATE`, [receiptIdentity]);
+    if (owner.rows[0]?.user_id !== userId) return "conflict";
+    const previous = owner.rows[0].payload;
+    if (verified.kind === "expired" && verified.testOnly && previous.isTest !== true) return "inactive";
+    const previousTime = new Date(previous.checkedAt || 0).getTime();
+    if (previousTime > verified.checkedAt.getTime() ||
+        (previousTime === verified.checkedAt.getTime() && previous.state === "expired")) {
+      return previous.state === "active" ? "active" : "inactive";
+    }
+    const activeDetails = verified.kind === "active"
+      ? { isTest: verified.isTest, sku: verified.sku, expiresAt: verified.expiresAt, purchaseDate: verified.purchaseDate }
+      : { isTest: previous.isTest === true };
+    await client.query(`UPDATE payment_events SET status=$2, payload=$3, plan=COALESCE($4,plan)
+      WHERE provider='amazon' AND provider_event_id=$1`,
+    [receiptIdentity, verified.kind, JSON.stringify({
+      checkedAt: verified.checkedAt, state: verified.kind, proof, ...activeDetails,
+    }), verified.kind === "active" ? verified.plan : null]);
+
+    const same = current.platform === "amazon" && current.originalTransactionId === receiptIdentity;
+    if (verified.kind === "expired") {
+      if (same) {
+        const replacement = await client.query(`SELECT provider_event_id, plan, payload FROM payment_events
+          WHERE provider='amazon' AND event_type='amazon_receipt_claim' AND user_id=$1 AND status='active'
+            AND payload->>'expiresAt' > $2
+            AND ($3 OR COALESCE(payload->>'isTest', 'false') = 'false')
+          ORDER BY (payload->>'isTest' = 'true') ASC, (plan = 'remove_ads') ASC, (payload->>'expiresAt') DESC
+          LIMIT 1`, [userId, verified.checkedAt.toISOString(), isAmazonBillingTestAccount(userId)]);
+        const next = replacement.rows[0];
+        const patch = next ? amazonSubscriptionPatch(next.provider_event_id, {
+          kind: "active",
+          plan: next.plan,
+          sku: next.payload.sku,
+          expiresAt: new Date(next.payload.expiresAt),
+          purchaseDate: new Date(next.payload.purchaseDate),
+          checkedAt: new Date(next.payload.checkedAt),
+          isTest: next.payload.isTest === true,
+        }) : { isActive: false, lastVerifiedAt: verified.checkedAt, cancelledAt: verified.checkedAt };
+        await writeSubscription(client, userId, current, patch);
+      }
+      return "inactive";
+    }
+
+    const currentActive = subscriptionAccess(current).active;
+    const currentPremium = current.plan !== "remove_ads";
+    const incomingPremium = verified.plan !== "remove_ads";
+    // Premium terms differ in duration but unlock the same features. Restoring a
+    // shorter or lower-tier receipt cannot reduce already verified access.
+    const currentIsTest = current.platform === "amazon" && current.amazonTestPurchase === true;
+    const currentIsStronger = current.plan === "premium_lifetime" ||
+      (currentPremium && !incomingPremium) ||
+      (currentPremium === incomingPremium && new Date(current.expiresAt || 0) > verified.expiresAt);
+    const keepCurrent = !same && currentActive &&
+      (currentIsTest === verified.isTest ? currentIsStronger : !currentIsTest);
+    if (!keepCurrent) {
+      await writeSubscription(client, userId, current, amazonSubscriptionPatch(receiptIdentity, verified));
+    }
+    return "active";
   });
 }
 

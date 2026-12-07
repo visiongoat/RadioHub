@@ -1,5 +1,6 @@
 import { adminProfileDiscovery } from '../utils/admin-profile-discovery';
 import { subscriptionAccess } from '@workspace/db-shared/subscription-access';
+import { refreshAmazonSubscription } from '../services/amazon-subscription';
 import { adminSubscriptionPatch } from '../utils/admin-subscription-patch';
 import type { Express } from "express";
 import { socialLinkInput } from '../admin-social-link-input';
@@ -762,7 +763,7 @@ export function registerMiscRoutes(
         return void res.status(401).json({ error: "Not authenticated" });
       const user: any = await pgFindUserById(userId);
       if (!user) return void res.status(404).json({ error: "User not found" });
-      const sub = await pgGetSubscription(userId);
+      const sub = await refreshAmazonSubscription(userId, await pgGetSubscription(userId));
       // Checking access must not erase the original plan or provider history.
       const access = subscriptionAccess(sub);
       res.json({
@@ -802,6 +803,15 @@ export function registerMiscRoutes(
           platform,
           portalEndpoint: "/api/subscription/portal",
           portalMethod: "POST",
+        });
+      }
+      if (platform === "amazon") {
+        return void res.status(409).json({
+          error: "Manage this subscription in Amazon Memberships & Subscriptions.",
+          code: "manage_in_store",
+          actionRequired: "open_store_subscriptions",
+          platform,
+          manageUrl: "https://www.amazon.com/yourmembershipsandsubscriptions",
         });
       }
       const isStoreBilled =
