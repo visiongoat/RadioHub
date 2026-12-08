@@ -500,9 +500,10 @@ export function registerPublicStationRoutes(app: Express, deps: any) {
       limit: parseInt(req.query.limit as string) || 25
     };
     const { page, limit } = safeParams;
+    const exactState = req.query.stateMatch === 'exact';
 
     const webCacheKey = !search && !excludeStationIds
-      ? `stations:list:sort-v2:${country || 'all'}:${state || 'all'}:${genre || 'all'}:${tags || 'all'}:${language || 'all'}:${sort}:${page}:${limit}:${excludeBroken}:${minVotes}:${timePeriod}:${isTV ? 'tv' : 'web'}${compact ? ':cards:v1' : ''}`
+      ? `stations:list:sort-v2:${country || 'all'}:${state || 'all'}:${genre || 'all'}:${tags || 'all'}:${language || 'all'}:${sort}:${page}:${limit}:${excludeBroken}:${minVotes}:${timePeriod}:${isTV ? 'tv' : 'web'}${compact ? ':cards:v1' : ''}${exactState ? ':state-exact' : ''}`
       : null;
 
     // Country-only LKG cache key — last successful payload for this
@@ -519,6 +520,7 @@ export function registerPublicStationRoutes(app: Express, deps: any) {
         return listStationsFromPostgres({
           country: country && country !== 'all' ? (resolveToDbName(country as string) || String(country)) : undefined,
           state: state && state !== 'all' ? String(state) : undefined,
+          exactState,
           genre: genre && genre !== 'all' ? String(genre) : undefined,
           tags: tags && tags !== 'all' ? String(tags) : undefined,
           language: language && language !== 'all' ? String(language) : undefined,

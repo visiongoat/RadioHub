@@ -269,7 +269,7 @@ export function PublicRouter({ selectedCountry, onCountryChange }: { selectedCou
     if (pathToUse === '/signup' || pathToUse === '/auth/signup') return <LazyRoutes.Signup />;
     if (pathToUse === '/forgot-password' || pathToUse === '/auth/forgot-password') return <LazyRoutes.ForgotPassword />;
     if (pathToUse === '/reset-password') return <LazyRoutes.ResetPassword />;
-    if (pathToUse === '/radios') return <LazyRoutes.Radios selectedCountry={selectedCountry} onCountryChange={onCountryChange} />;
+    if (pathToUse === '/radios' || pathToUse === '/stations') return <LazyRoutes.Radios selectedCountry={selectedCountry} onCountryChange={onCountryChange} />;
     if (pathToUse === '/change-password') return <LazyRoutes.ChangePassword />;
     
     // CRITICAL FIX: User profile routing - handle BOTH English and translated paths

@@ -137,6 +137,23 @@ describe('PostgreSQL taxonomy runtime', {skip:!process.env.PG_TEST_DATABASE_URL}
     const city=await cities.PrecomputedCitiesService.computeCitiesForCountry('Germany');assert.equal(city.totalCountryStations,2);assert.equal(city.cities.length,2);
     const result=await genres.PrecomputedGenresService.refreshGenreCounts();assert.equal(result.failures,0);assert.equal(result.countries,1);
   });
+  it('lists every public broadcast city for the selected country, including Sivas', async () => {
+    await catalog.insertMany([
+      station('tr1', { country: 'Türkiye', countryCode: 'TR', state: 'Sivas' }),
+      station('tr2', { country: 'Türkiye', countryCode: 'TR', state: ' sivas ' }),
+      station('tr3', { country: 'Türkiye', countryCode: 'TR', state: 'Şanlıurfa' }),
+      station('tr4', { country: 'Türkiye', countryCode: 'TR', state: '' }),
+      station('tr5', { country: 'Türkiye', countryCode: 'TR', state: 'Sivas Merkez' }),
+      station('de1', { state: 'Hamburg' }),
+    ]);
+    await pool.query("UPDATE stations SET is_list_visible=false,visibility_expires_at=NULL WHERE id='tr3'");
+    const result = await cities.PrecomputedCitiesService.getBroadcastCitiesForCountry('TR');
+    assert.equal(result.totalCountryStations, 4);
+    assert.deepEqual(result.cities.map(({ name, stationCount }) => [name.toLowerCase(), stationCount]), [['sivas', 2], ['sivas merkez', 1]]);
+    const { listStationsFromPostgres } = await import('../src/data/station-read-store');
+    const filtered = await listStationsFromPostgres({ country: 'Türkiye', state: 'Sivas', exactState: true, page: 1, limit: 10 });
+    assert.equal(filtered.pagination.total, 2);
+  });
   it('cold PG failures reject without poisoning caches or replacing the last good whitelist',async()=>{
     await store.mutateOverride({kind:'slug-add',slug:'retained',createdBy:'a',seeded:false});await whitelist.refreshGenreWhitelistFromDb();
     cache.set('precomputed_genres:v5:germany',{marker:'prior'});

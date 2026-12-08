@@ -344,7 +344,9 @@ export function registerRegionsRecommendationsRoutes(app: Express, deps: any) {
 
       const { PrecomputedCitiesService } =
         await import("../services/precomputed-cities");
-      const data = await PrecomputedCitiesService.getCitiesForCountry(country);
+      const data = req.query.scope === 'all'
+        ? await PrecomputedCitiesService.getBroadcastCitiesForCountry(country)
+        : await PrecomputedCitiesService.getCitiesForCountry(country);
 
       res.json({
         success: true,
