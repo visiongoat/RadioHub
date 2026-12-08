@@ -1,5 +1,6 @@
 import {registerTvAtmosphereRoutes} from './routes/tv-atmosphere-routes';
 import {registerStationChatRoutes} from './routes/station-chat-routes';
+import { pruneExpiredStationChatMessages } from './data/station-chat-retention';
 import { ACTIVE_UI_LANGUAGES, isActiveUiLanguage } from '@workspace/seo-shared/seo-config';
 import { registerTvDiagnosticRoutes } from './routes/tv-diagnostics-routes';
 import { registerListeningRoutes } from './routes/listening-routes';
