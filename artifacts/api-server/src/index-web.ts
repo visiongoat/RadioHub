@@ -32,6 +32,7 @@ import { markSeoTemporarilyUnavailable } from './seo/temporary-unavailable';
 import { capturePublicStationDeadline } from './utils/public-station-deadline';
 import { parseSeoCatalogPage } from './seo/catalog-pagination';
 import { sendSeoNotFound } from './seo/send-seo-not-found';
+import { redirectToAppDownload } from './routes/app-download-redirect';
 import { buildPublicSeoRouteMatchers, collectSeoTranslations, decodePublicSeoPath } from './seo/public-route-matchers';
 import { buildPublicRoutePreloads } from './seo/frontend-asset-preloads';
 import { createPublicProfileShareHandler } from './seo/public-profile-share';
@@ -204,6 +205,9 @@ app.get('/*path', (req, res, next) => {
   }
   next();
 });
+
+// App download links bypass locale canonicalization so every device takes one redirect.
+app.get('/app', redirectToAppDownload);
 
 // Country-prefix 301 redirect (Bing DALGA A) - run BEFORE everything else
 app.use(countryPrefixRedirectMiddleware);

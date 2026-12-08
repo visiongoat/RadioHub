@@ -10,6 +10,10 @@ const routeRoots = new Set([
   'tv', 'cast-receiver', 'country', 'blog', 'search', 'llms', 'reset-password',
 ]);
 
+const singlePageRoutes = new Set([
+  'applications', 'about', 'contact', 'feedback', 'privacy-policy', 'terms-and-conditions',
+]);
+
 export function isKnownSpaShellRoute(pathname: string): boolean {
   try {
     const rawPath = new URL(pathname, 'https://themegaradio.com').pathname;
@@ -22,8 +26,9 @@ export function isKnownSpaShellRoute(pathname: string): boolean {
     // promote an encoded separator into a real, but nonexistent, SPA route.
     const { cleanPath } = getLanguageFromPath(rawPath);
     if (cleanPath === '/' || cleanPath === '') return true;
-    const root = cleanPath.split('/').filter(Boolean)[0];
-    return routeRoots.has(root)
-      || (root === prefix && routeRoots.has(GLOBAL_REVERSE_URL_TRANSLATIONS.get(root)?.english || ''));
+    const [root, child] = cleanPath.split('/').filter(Boolean);
+    const englishRoot = root === prefix && !routeRoots.has(root)
+      ? GLOBAL_REVERSE_URL_TRANSLATIONS.get(root)?.english || root : root;
+    return routeRoots.has(englishRoot) && (!child || !singlePageRoutes.has(englishRoot));
   } catch { return false; }
 }

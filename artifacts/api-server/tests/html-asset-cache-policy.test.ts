@@ -7,6 +7,7 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
 import { HTML_CACHE_CONTROL, serveStatic } from '../src/serve-static';
+import { redirectToAppDownload } from '../src/routes/app-download-redirect';
 import { markSeoTemporarilyUnavailable } from '../src/seo/temporary-unavailable';
 
 let fixtureDirectory: string;
@@ -33,6 +34,7 @@ before(async () => {
     next();
   });
   app.get('/sitemap-index.xml', (_req, res) => res.type('application/xml').send('<sitemapindex/>'));
+  app.get('/app', redirectToAppDownload);
   serveStatic(app, fixtureDirectory);
   server = await new Promise<Server>(resolve => {
     const value = app.listen(0, '127.0.0.1', () => resolve(value));
@@ -131,7 +133,7 @@ test('temporary failure status and strict no-store policies survive SPA fallback
 });
 
 test('invented page families are real uncached404s for browsers, crawlers and HEAD', async () => {
-  for (const pathname of ['/en/not-a-real-page', '/not-a-real-page', '/tr/boyle-bir-sayfa-yok']) {
+  for (const pathname of ['/en/not-a-real-page', '/not-a-real-page', '/tr/boyle-bir-sayfa-yok', '/mcp', '/en/applications/unknown', '/tr/uygulamalar/unknown']) {
     for (const method of ['GET', 'HEAD']) {
       const response = await fetch(baseUrl + pathname, { method, headers: { 'User-Agent': method === 'HEAD' ? 'Googlebot' : 'Mozilla/5.0' } });
       assert.equal(response.status, 404, `${method} ${pathname}`);
@@ -153,4 +155,27 @@ test('both production SSR response branches use the same HTML policy', async () 
   assert.match(source, /'Cache-Control': HTML_CACHE_CONTROL,[\s\S]*?'X-SEO-Cache': 'HIT'/);
   assert.match(source, /'Cache-Control': \(stationNotFound \|\| stationDbError\)[\s\S]*?\? 'no-store'[\s\S]*?: HTML_CACHE_CONTROL,[\s\S]*?'X-SEO-Cache': 'MISS'/);
   assert.doesNotMatch(source, /s-maxage=86400, stale-while-revalidate=3600/);
+});
+
+test('the app link redirects per device and cannot cache a device-specific destination', async () => {
+  const apple = 'https://apps.apple.com/app/id6759302561';
+  const android = 'https://play.google.com/store/apps/details?id=com.megaradio';
+  const cases = [
+    { headers: { 'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0) Mobile/15E148 Instagram' }, expected: apple },
+    { headers: { 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) Mobile/15E148 Safari/604.1' }, expected: apple },
+    { headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 15; Pixel 9) Mobile Instagram' }, expected: android },
+    { headers: { 'Sec-CH-UA-Platform': '"Android"' }, expected: android, method: 'HEAD' },
+    { headers: { 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15)', 'Accept-Language': 'tr-TR,de;q=0.8' }, expected: '/tr/uygulamalar' },
+    { headers: { 'User-Agent': 'facebookexternalhit/1.1', 'Accept-Language': 'nl-NL' }, expected: '/en/applications' },
+  ] satisfies Array<{ headers: Record<string, string>; expected: string; method?: string }>;
+
+  for (const { headers, expected, method } of cases) {
+    const response = await fetch(baseUrl + '/app/?next=https://example.invalid/', { headers, method, redirect: 'manual' });
+    assert.equal(response.status, 302);
+    assert.equal(response.headers.get('location'), expected);
+    assert.equal(response.headers.get('cache-control'), 'private, no-store');
+    const vary = response.headers.get('vary')?.toLowerCase().split(/,\s*/);
+    for (const key of ['user-agent', 'sec-ch-ua-platform', 'accept-language']) assert.ok(vary?.includes(key));
+    if (method === 'HEAD') assert.equal(await response.text(), '');
+  }
 });
