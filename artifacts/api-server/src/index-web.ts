@@ -459,6 +459,10 @@ const apiProxy = createProxyMiddleware({
   }
 });
 
+// Chat attachments are written by the API service. Keep existing same-origin
+// message URLs valid when the web and API processes use separate file systems.
+app.get(/^\/uploads\/chat\/[a-z0-9_-]+\.(?:jpe?g|png|gif|webp|m4a|webm|ogg)$/i, apiProxy);
+
 // /admin* is fully client-side (React/Wouter). Serve index.html so that
 // direct navigation to any sub-route (e.g. /admin/stripe-plans) mounts the
 // SPA and lets Wouter handle routing. Keep X-Robots-Tag so crawlers never

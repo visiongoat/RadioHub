@@ -5,7 +5,7 @@ const TOOLBAR = '#ft-floating-toolbar';
 const INLINE_LINK = '.ipr-container, .google-revocation-link-placeholder';
 const FLOATING_CONTROLS = '.ft-reg-button, .ft-reg-bubble';
 
-export function usePlayerViewportClearance(playerRef: RefObject<HTMLDivElement | null>, active: boolean) {
+export function usePlayerViewportClearance(playerRef: RefObject<HTMLDivElement | null>, active: boolean, collapsed: boolean) {
   useLayoutEffect(() => {
     const player = playerRef.current;
     if (!active || !player) return;
@@ -107,5 +107,5 @@ export function usePlayerViewportClearance(playerRef: RefObject<HTMLDivElement |
       html.style.removeProperty('--mini-player-scroll-clearance');
       html.style.removeProperty('--mini-player-page-end-space');
     };
-  }, [playerRef, active]);
+  }, [playerRef, active, collapsed]);
 }
