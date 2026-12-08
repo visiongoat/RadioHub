@@ -1,6 +1,7 @@
 import { publicStationCache as CacheManager } from '../public-station-cache';
 import { pgTaxonomyRuntime } from '../data/postgres-taxonomy-runtime-store';
 import { logger } from '../utils/logger';
+import { resolveToDbName } from '../utils/normalize-country';
 
 interface CityData {
   name: string;
@@ -124,6 +125,25 @@ export class PrecomputedCitiesService {
       if (stale) return stale;
       throw error;
     }
+  }
+
+  static async getBroadcastCitiesForCountry(country: string): Promise<PrecomputedCitiesData> {
+    const countryName = resolveToDbName(country);
+    if (!countryName) return { cities: [], totalCountryStations: 0, computedAt: Date.now(), countryName: country };
+
+    return CacheManager.getOrSetSWR<PrecomputedCitiesData>(
+      `broadcast_cities:all:v1:${countryName.toLowerCase()}`,
+      async () => {
+        const { cities, total } = await pgTaxonomyRuntime().broadcastCities(countryName);
+        return {
+          cities: cities.map(city => ({ ...city, slug: generateSlug(city.name) })),
+          totalCountryStations: total,
+          computedAt: Date.now(),
+          countryName,
+        };
+      },
+      { freshTtl: 3600, staleTtl: 86400 },
+    );
   }
 
   static async warmupCache(): Promise<void> {
