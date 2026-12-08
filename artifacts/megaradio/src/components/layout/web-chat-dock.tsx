@@ -1,4 +1,4 @@
-import { createContext, lazy, Suspense, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, lazy, Suspense, useContext, useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
 import { CircleMinus, CirclePlus, CircleX } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { useMessageInbox, type InboxMessagePreview } from '@/hooks/useUnreadMessageCount';
@@ -21,6 +21,10 @@ export function WebChatDockProvider({ children }: { children: ReactNode }) {
   const [desktop, setDesktop] = useState(() => typeof window !== 'undefined' && window.matchMedia?.('(min-width: 1280px)').matches === true);
   const seen = useRef<{ owner: string; watermark: string } | null>(null);
   const heading = useRef<HTMLButtonElement>(null);
+  const dock = useRef<HTMLElement>(null);
+  const [shift, setShift] = useState(0);
+  const drag = useRef<{ id: number; x: number; shift: number; left: number; width: number } | undefined>(undefined);
+  const suppressClick = useRef(false);
   const current = owner && windowState?.owner === owner ? windowState : null;
   const showHere = desktop && !/^\/(?:profile\/messages|admin|tv|activate)(?:[/?#]|$)/.test(englishPath);
   const tr = language === 'tr';
@@ -37,6 +41,18 @@ export function WebChatDockProvider({ children }: { children: ReactNode }) {
     media.addEventListener('change', update);
     return () => media.removeEventListener('change', update);
   }, []);
+
+  useEffect(() => {
+    function keepDockOnScreen() {
+      const bounds = dock.current?.getBoundingClientRect();
+      if (!bounds?.width) return;
+      const left = bounds.left - shift;
+      const width = document.documentElement.clientWidth;
+      setShift(Math.min(width - 24 - bounds.width - left, Math.max(24 - left, shift)));
+    }
+    window.addEventListener('resize', keepDockOnScreen);
+    return () => window.removeEventListener('resize', keepDockOnScreen);
+  }, [shift]);
 
   useEffect(() => {
     if (!owner || !inbox?.observedAt) return;
@@ -58,14 +74,43 @@ export function WebChatDockProvider({ children }: { children: ReactNode }) {
     if (current) setWindow({ ...current, expanded: !current.expanded, loaded: true });
   }
 
+  function startDrag(event: PointerEvent<HTMLButtonElement>) {
+    suppressClick.current = false;
+    const bounds = dock.current?.getBoundingClientRect();
+    if (!bounds || event.pointerType !== 'mouse' || event.button !== 0) return;
+    drag.current = { id: event.pointerId, x: event.clientX, shift, left: bounds.left - shift, width: bounds.width };
+    event.currentTarget.setPointerCapture(event.pointerId);
+  }
+
+  function moveDrag(event: PointerEvent<HTMLButtonElement>) {
+    const start = drag.current;
+    if (!start || start.id !== event.pointerId) return;
+    const distance = event.clientX - start.x;
+    if (!suppressClick.current && Math.abs(distance) < 6) return;
+    suppressClick.current = true;
+    const right = document.documentElement.clientWidth - 24 - start.width;
+    const left = Math.min(right, Math.max(24, start.left + start.shift + distance));
+    setShift(left - start.left);
+  }
+
+  function endDrag(event: PointerEvent<HTMLButtonElement>) {
+    if (drag.current?.id === event.pointerId) drag.current = undefined;
+  }
+
   return <ChatDockContext.Provider value={{ open }}>
     {children}
-    {current && desktop && <aside hidden={!showHere} className="web-chat-dock" data-testid="web-chat-dock"
+    {current && desktop && <aside ref={dock} hidden={!showHere} className="web-chat-dock" data-testid="web-chat-dock"
+      style={{ '--chat-dock-shift': `${shift}px` } as CSSProperties}
       aria-label={current.message.name}
       data-expanded={current.expanded}>
       <div className="web-chat-dock__header">
         <button type="button" ref={heading} className="web-chat-dock__heading" aria-expanded={current.expanded}
-          aria-controls="web-chat-dock-conversation" onClick={toggle}>
+          aria-controls="web-chat-dock-conversation"
+          onPointerDown={startDrag} onPointerMove={moveDrag} onLostPointerCapture={endDrag}
+          onClick={event => {
+            if (event.detail === 0 || !suppressClick.current) toggle();
+            suppressClick.current = false;
+          }}>
           <PublicProfileAvatar profile={{ avatar: current.message.avatar ?? undefined, profileImageUrl: current.message.profileImageUrl ?? undefined }} name="" size={20} className="size-5 shrink-0" />
           <span className="truncate">{current.message.name}</span>
         </button>

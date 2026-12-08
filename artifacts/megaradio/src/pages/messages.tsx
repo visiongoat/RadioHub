@@ -1,7 +1,7 @@
 import { ChatRadioMessage } from '@/components/chat-radio-message';
 import { Fragment, useState, useEffect, useLayoutEffect, useRef, useCallback } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Search, Circle, CheckCheck, Users, MessageCircle, ArrowLeft, ArrowDown, Camera, ImagePlus, X } from "lucide-react";
+import { Search, Circle, CheckCheck, Users, MessageCircle, ArrowLeft, ArrowDown, Camera, ImagePlus, Smile, X } from "lucide-react";
 import { Link, useLocation, useSearch } from 'wouter';
 
 import { useAuth } from "@/hooks/useAuth";
@@ -306,7 +306,7 @@ function MessagesSession({ myId, dock, groupPage }: {
   const [tab, setTab] = useState<"chats" | "contacts">("chats");
   const mediaCopy = getChatMediaCopy(language);
   const [selectedGif, setSelectedGif] = useState<ChatGif | null>(null);
-  const [showGif, setShowGif] = useState(false);
+  const [mediaPicker, setMediaPicker] = useState<'gif' | 'emoji' | null>(null);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [photoOnce, setPhotoOnce] = useState(false);
@@ -330,6 +330,7 @@ function MessagesSession({ myId, dock, groupPage }: {
   const prependScrollRef = useRef<{ height: number; top: number } | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const emojiButtonRef = useRef<HTMLButtonElement>(null);
   const gifButtonRef = useRef<HTMLButtonElement>(null);
   const typingTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const searchTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -358,7 +359,7 @@ function MessagesSession({ myId, dock, groupPage }: {
     setLocalMsgs([]);
     setOlderMessages([]); setOlderHasMore(null); setLoadingOlder(false);
     setInput(readDraft(draftKey)); setAwayFromLatest(false); setSendError('');
-    setImageFile(null); setImagePreview(null); setPhotoOnce(false); setCameraOpen(false); setSelectedGif(null); setShowGif(false);
+    setImageFile(null); setImagePreview(null); setPhotoOnce(false); setCameraOpen(false); setSelectedGif(null); setMediaPicker(null);
     // Tell server which conversation we're viewing so it skips notifications for active chats
     const ws = wsRef.current;
     if (!isGroup && ws?.readyState === WebSocket.OPEN) {
@@ -711,7 +712,7 @@ function MessagesSession({ myId, dock, groupPage }: {
   function selectImage(file: File) {
     if (!['image/jpeg', 'image/png', 'image/gif', 'image/webp'].includes(file.type)) { setSendError(mediaCopy.format); return; }
     if (file.size > 5 * 1024 * 1024) { setSendError(mediaCopy.size); return; }
-    setSendError(''); setSelectedGif(null); setShowGif(false);
+    setSendError(''); setSelectedGif(null); setMediaPicker(null);
     setPhotoOnce(false); setImageFile(file); setImagePreview(null);
     const revision = ++imageRevision.current;
     const partnerId = selectedIdRef.current;
@@ -755,7 +756,26 @@ function MessagesSession({ myId, dock, groupPage }: {
     setUploadingImage(false);
   };
 
-  const closeMediaPicker = () => { setShowGif(false); gifButtonRef.current?.focus({ preventScroll: true }); };
+  const closeMediaPicker = () => {
+    setMediaPicker(null);
+    (mediaPicker === 'emoji' ? emojiButtonRef : gifButtonRef).current?.focus({ preventScroll: true });
+  };
+  const insertEmoji = (emoji: string) => {
+    const editor = inputRef.current;
+    if (!editor) return;
+    const start = editor.selectionStart;
+    const end = editor.selectionEnd;
+    const next = input.slice(0, start) + emoji + input.slice(end);
+    if (next.length > 2000) return;
+    setInput(next);
+    writeDraft(draftKey, next);
+    emitTyping();
+    setMediaPicker(null);
+    requestAnimationFrame(() => {
+      editor.focus({ preventScroll: true });
+      editor.setSelectionRange(start + emoji.length, start + emoji.length);
+    });
+  };
   const selectGif = (gif: ChatGif) => { cancelImage(); setSendError(''); setSelectedGif(gif); closeMediaPicker(); };
   const doSendGif = () => {
     if (!selectedGif || !activeId || busyRef.current) return;
@@ -942,7 +962,7 @@ function MessagesSession({ myId, dock, groupPage }: {
                   <ArrowLeft size={20} className="text-white rtl:rotate-180" />
                 </Link> : <button
                   onClick={() => {
-                    setMobileView('list'); setShowGif(false); inputRef.current?.blur();
+                    setMobileView('list'); setMediaPicker(null); inputRef.current?.blur();
                     // The hidden mobile conversation must no longer mark incoming messages read.
                     activeIdRef.current = null; setActiveId(null);
                   }}
@@ -1056,8 +1076,8 @@ function MessagesSession({ myId, dock, groupPage }: {
                 <div className="min-w-0 flex-1"><span className="text-xs text-[#aaa]">{mediaCopy.preview}</span><p className="truncate text-sm">{selectedGif.title}</p><span className="text-[10px] text-[#aaa]">Powered by KLIPY</span></div>
                 <button type="button" aria-label={mediaCopy.remove} onClick={() => setSelectedGif(null)} disabled={sendMut.isPending}><X size={18} /></button>
               </div>}
-              {visible && showGif && <ChatMediaPicker key={activeId} language={language} disabled={sendMut.isPending || uploadingImage}
-                onGif={selectGif} onClose={closeMediaPicker} />}
+              {visible && mediaPicker && <ChatMediaPicker key={`${activeId}:${mediaPicker}`} language={language} disabled={sendMut.isPending || uploadingImage}
+                onEmoji={mediaPicker === 'emoji' ? insertEmoji : undefined} onGif={selectGif} onClose={closeMediaPicker} />}
               {visible && cameraOpen && <ChatPhotoCapture language={language}
                 onClose={() => { setCameraOpen(false); cameraButton.current?.focus({ preventScroll: true }); }}
                 onCapture={file => { setCameraOpen(false); selectImage(file); inputRef.current?.focus({ preventScroll: true }); }} />}
@@ -1069,15 +1089,16 @@ function MessagesSession({ myId, dock, groupPage }: {
                 className="chat-composer flex-shrink-0 min-w-0 flex items-end"
               >
                 <input type="file" ref={fileInputRef} accept="image/jpeg,image/png,image/gif,image/webp" onChange={handleImageSelect} className="hidden" />
-                <button
-                  ref={gifButtonRef}
-                  onClick={() => setShowGif(prev => !prev)}
+                {dock ? <button type="button" ref={emojiButtonRef}
+                  onClick={() => setMediaPicker(previous => previous === 'emoji' ? null : 'emoji')}
                   className="chat-gif-trigger flex-shrink-0 flex items-center justify-center"
-                  aria-label="GIF"
-                  aria-expanded={showGif}
-                >
+                  aria-label={t('messages_emoji', tr ? 'Emoji ekle' : 'Add emoji')} aria-expanded={mediaPicker === 'emoji'}>
+                  <Smile size={22} strokeWidth={1.75} aria-hidden="true" />
+                </button> : <button type="button" ref={gifButtonRef}
+                  onClick={() => setMediaPicker(previous => previous === 'gif' ? null : 'gif')}
+                  className="chat-gif-trigger flex-shrink-0 flex items-center justify-center" aria-label="GIF" aria-expanded={mediaPicker === 'gif'}>
                   <span aria-hidden="true">GIF</span>
-                </button>
+                </button>}
                 <div className="chat-input-wrap flex-1 min-w-0 flex items-end">
                   <textarea
                     ref={inputRef}
@@ -1092,7 +1113,13 @@ function MessagesSession({ myId, dock, groupPage }: {
                     style={{ border: 0, padding: '0 12px', appearance: 'none', boxShadow: 'none', minHeight: 24 }}
                     className="block flex-1 min-w-0 w-full resize-none px-3 bg-transparent text-white text-base leading-6 placeholder:text-[#9696A3] outline-none max-h-28 overflow-y-auto"
                   />
-                  <button
+                  {dock && <button type="button" ref={gifButtonRef}
+                    onClick={() => setMediaPicker(previous => previous === 'gif' ? null : 'gif')}
+                    className="chat-gif-trigger chat-dock-gif flex-shrink-0 flex items-center justify-center"
+                    aria-label="GIF" aria-expanded={mediaPicker === 'gif'}>
+                    <span aria-hidden="true">GIF</span>
+                  </button>}
+                  <button type="button"
                     onClick={() => fileInputRef.current?.click()}
                     disabled={uploadingImage || sendMut.isPending}
                     className="chat-attachment flex-shrink-0 flex items-center justify-center disabled:opacity-50"
@@ -1101,12 +1128,12 @@ function MessagesSession({ myId, dock, groupPage }: {
                   >
                     <ImagePlus size={18} aria-hidden="true" />
                   </button>
-                  <button type="button" ref={cameraButton} onClick={() => { setShowGif(false); setCameraOpen(true); }}
+                  {!dock && <button type="button" ref={cameraButton} onClick={() => { setMediaPicker(null); setCameraOpen(true); }}
                     className="chat-attachment flex shrink-0 items-center justify-center disabled:opacity-50"
                     disabled={uploadingImage || sendMut.isPending}
                     aria-haspopup="dialog" aria-label={tr ? 'Fotoğraf çek' : 'Take a photo'}>
                     <Camera size={18} aria-hidden="true" />
-                  </button>
+                  </button>}
                   {input.length > 1800 && (
                     <span className="pr-2 text-[10px]" style={{ color: input.length > 1950 ? "#ef4444" : "#6b7280" }}>
                       {2000 - input.length}

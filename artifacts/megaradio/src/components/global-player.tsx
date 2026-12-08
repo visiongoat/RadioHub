@@ -37,7 +37,7 @@ export default function GlobalPlayer({ docked = false }: { docked?: boolean } = 
   // Hide mini-player on station detail page (it has its own player)
   const isStationDetailPage = englishPath.startsWith('/station/') || englishPath.startsWith('/stations/');
   const playerRef = useRef<HTMLDivElement>(null);
-  usePlayerViewportClearance(playerRef, !docked && !!currentStation && !isStationDetailPage);
+  usePlayerViewportClearance(playerRef, !docked && !!currentStation && !isStationDetailPage, collapsed && !hasError);
   const isBrowsingCatalog = englishPath === '/' || /^\/(?:radios|genres)(?:\/|$)/.test(englishPath);
   const { isOpen: showSignupPrompt, dismiss: dismissSignupPrompt } = useSignupPrompt({
     eligible: isBrowsingCatalog && !isAuthenticated && !authLoading && !authError

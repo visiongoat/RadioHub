@@ -4,6 +4,7 @@
   z-index: 45;
   inset-inline-end: max(24px, calc((100% - 1206px) / 2));
   bottom: var(--chat-dock-bottom);
+  transform: translateX(var(--chat-dock-shift, 0px));
   width: 402px;
   max-width: calc(100vw - 48px);
   color: #fff;
@@ -33,6 +34,8 @@
   font-size: 14px;
   font-weight: 500;
   text-align: start;
+  cursor: ew-resize;
+  user-select: none;
 }
 
 .web-chat-dock__icon {
@@ -68,3 +71,4 @@
 .web-chat-dock .chat-message-row { margin-bottom: 12px; }
 .web-chat-dock .chat-bubble { padding: 9px 13px; }
 .web-chat-dock .chat-composer { padding: 10px 12px; background: #030609; }
+.web-chat-dock .chat-dock-gif { width: 43px; }
