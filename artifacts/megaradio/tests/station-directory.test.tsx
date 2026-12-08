@@ -210,13 +210,14 @@ describe('server-backed station directory with real QueryClient and Wouter', () 
     expect(client.getQueryData(['/api/seo/page-data', '/de/sender/z', 'en'])).toBeUndefined();
   });
 
-  it('shares the exact reversed-path predicate for DE hub, A-Z and station details; /radios stays generic', async () => {
+  it('opens the country-filtered radio list at the hub and keeps A-Z leaf and station detail routes', async () => {
     const cases = [
       ['/sender', true], ['/sender/z', true], ['/sender/0-9', true], ['/sender/z-fm', false],
       ['/station/z', true], ['/stations/z', true], ['/stations/zz', false], ['/stations/a/extra', false], ['/radios', false],
     ] as const;
     for (const [route, directory] of cases) expect(isStationDirectoryPath(reverseTranslateUrl(route, 'de')), route).toBe(directory);
-    seedSsr('/de/sender'); showPage(); await expectDirectory('/de/sender');
+    seedSsr('/de/sender'); showPage(); await screen.findByText('Generic radios: Türkiye');
+    expect(screen.queryByRole('navigation', { name: 'de A-Z' })).not.toBeInTheDocument();
     visit('/de/sender/z'); await expectDirectory('/de/sender/z');
     visit('/de/sender/z-fm'); await screen.findByText('Station detail');
     visit('/de/radios'); await screen.findByText('Generic radios: Türkiye');

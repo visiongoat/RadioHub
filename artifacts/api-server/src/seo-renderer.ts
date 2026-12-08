@@ -3310,10 +3310,7 @@ export class SeoRenderer {
           const totalPages = (additionalData?.catalogTotalPages as number) || 1;
           const stationsBase = buildLocalizedUrl('/stations', language, undefined, urlTranslations);
           const genresHref = buildLocalizedUrl('/genres', language, undefined, urlTranslations);
-          // A-Z index (Task #11): letter pages get a letter-suffixed H1 and
-          // paginate under their own base URL; the hub and every letter page
-          // render the same 27-link A-Z rail so crawlers reach the full
-          // catalogue from any of them.
+          // Letter pages share the A-Z rail and paginate under their own URL.
           const azLetterKey = (additionalData?.azLetter as string | undefined) || '';
           const azH1 = azLetterKey
             ? `${h1Text || 'Radio Stations'} — ${azDisplayLabel(azLetterKey)}`
@@ -3321,7 +3318,7 @@ export class SeoRenderer {
           const paginationBase = azLetterKey
             ? buildLocalizedUrl(`/stations/${azLetterKey}`, language, undefined, urlTranslations)
             : stationsBase;
-          const azNav = `
+          const azNav = azLetterKey ? `
             <nav class="az-index" aria-label="${this.escapeHtml(getLocalizedText('stations_az_nav', 'Radio stations A to Z'))}">
               <ul>
                 ${AZ_INDEX_KEYS.map((k) => {
@@ -3331,7 +3328,7 @@ export class SeoRenderer {
                   return `<li><a href="${href}">${label}</a></li>`;
                 }).join('')}
               </ul>
-            </nav>`;
+            </nav>` : '';
           content = `
           <main>
             <h1>${this.escapeHtml(azH1)}</h1>

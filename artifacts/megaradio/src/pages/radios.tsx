@@ -2,37 +2,55 @@ import { useState, useEffect, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { fetchStationCardList } from '@/lib/station-card-list-request';
 import { stationQueryFreshness } from '@/lib/station-query-policy';
-import { useLocation } from 'wouter';
 import StationCard from '@/components/ui/station-card';
 import CatalogStationItems from '@/components/ads/CatalogStationItems';
 import { useGlobalPlayer } from '@/hooks/useGlobalPlayer';
 import { useTranslation } from '@/hooks/useTranslation';
-import { Swiper, SwiperSlide } from 'swiper/react';
-import { FreeMode } from 'swiper/modules';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import arrowLeftIcon from '@assets/arrow-left.png';
 import arrowRightIcon from '@assets/arrow-right.png';
-import 'swiper/css';
-import 'swiper/css/free-mode';
 
 interface RadiosPageProps {
   selectedCountry?: string;
   onCountryChange?: (country: string) => void;
 }
 
-export default function RadiosPage({ selectedCountry = 'all', onCountryChange }: RadiosPageProps) {
-  const [location, setLocation] = useLocation();
+export default function RadiosPage({ selectedCountry = 'all' }: RadiosPageProps) {
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
-  const sliderRef = useRef<any>(null);
+  const cityScrollRef = useRef<HTMLDivElement>(null);
   
   // Parse URL parameters like GitHub example (?state=Wien&page=1)
   const urlParams = new URLSearchParams(window.location.search);
   const [page, setPage] = useState<number>(parseInt(urlParams.get('page') || '1'));
   const [sort, setSort] = useState<string>(urlParams.get('sort') || 'votes');
-  const [selectedCity, setSelectedCity] = useState<string | null>(urlParams.get('state'));
+  const [cityFilter, setCityFilter] = useState(() => ({
+    country: selectedCountry,
+    name: urlParams.get('state'),
+    exact: urlParams.get('stateMatch') === 'exact',
+  }));
+  const selectedCity = cityFilter.country === selectedCountry ? cityFilter.name : null;
+  const exactState = Boolean(selectedCity && cityFilter.exact);
   const { playStation, currentStation, isPlaying, stopStation } = useGlobalPlayer();
   const { t } = useTranslation();
+
+  const selectCity = (name: string | null) => {
+    setCityFilter({ country: selectedCountry, name, exact: selectedCountry !== 'all' });
+    setPage(1);
+  };
+
+  const scrollCities = (direction: -1 | 1) => {
+    const rail = cityScrollRef.current;
+    rail?.scrollBy({ left: direction * Math.floor(rail.clientWidth * 0.75), behavior: 'smooth' });
+  };
+
+  useEffect(() => {
+    cityScrollRef.current?.scrollTo({ left: 0 });
+    if (cityFilter.country !== selectedCountry) {
+      setCityFilter({ country: selectedCountry, name: null, exact: false });
+      setPage(1);
+    }
+  }, [selectedCountry, cityFilter.country]);
 
   // Helper function to get sort title
   const getSortTitle = (sortValue: string) => {
@@ -68,9 +86,9 @@ export default function RadiosPage({ selectedCountry = 'all', onCountryChange }:
     stopStation();
   };
 
-  // Fetch broadcast cities for the slider - ULTRA-FAST: Uses precomputed 7-day cache
+  // Country lists use the same public catalog scope as the station grid.
   const { data: cities = [], isLoading: citiesLoading } = useQuery({
-    queryKey: ['/api/cities/precomputed', selectedCountry],
+    queryKey: ['/api/cities/precomputed', selectedCountry, 'all-broadcast-cities'],
     queryFn: async () => {
       if (selectedCountry === 'all') {
         // Fetch global popular cities for global view
@@ -80,20 +98,19 @@ export default function RadiosPage({ selectedCountry = 'all', onCountryChange }:
         return result.data?.cities || [];
       }
       
-      // Use precomputed cities endpoint - instant response from 7-day cache
-      const response = await fetch(`/api/cities/precomputed?country=${encodeURIComponent(selectedCountry)}`);
+      const response = await fetch(`/api/cities/precomputed?country=${encodeURIComponent(selectedCountry)}&scope=all`);
       if (!response.ok) throw new Error('Failed to fetch cities');
       const result = await response.json();
       return result.data?.cities || [];
     },
-    staleTime: 1000 * 60 * 60 * 24, // 24 hours - precomputed cache is 7 days
+    staleTime: 1000 * 60 * 60,
     gcTime: 1000 * 60 * 60 * 24 * 7, // 7 days garbage collection
   });
 
   // Fetch stations - ULTRA-FAST: Use precomputed cache for Trending (votes) sort
   // Cache is sorted by hasLogo (logolu önce) + votes (yüksekten düşüğe)
   const { data: stationsData, isLoading: stationsLoading } = useQuery({
-    queryKey: ['/api/stations', selectedCountry, page, sort, selectedCity],
+    queryKey: ['/api/stations', selectedCountry, page, sort, selectedCity, exactState],
     queryFn: async () => {
       // Use precomputed endpoint when: 
       // 1. No city filter (city filter requires live query)
@@ -128,6 +145,7 @@ export default function RadiosPage({ selectedCountry = 'all', onCountryChange }:
       }
       if (selectedCity) {
         params.append('state', selectedCity);
+        if (exactState) params.set('stateMatch', 'exact');
       }
       params.append('page', page.toString());
       params.append('limit', '33');
@@ -146,6 +164,7 @@ export default function RadiosPage({ selectedCountry = 'all', onCountryChange }:
   useEffect(() => {
     const params = new URLSearchParams();
     if (selectedCity) params.set('state', selectedCity);
+    if (exactState) params.set('stateMatch', 'exact');
     if (page > 1) params.set('page', page.toString());
     if (sort !== 'votes') params.set('sort', sort);
     
@@ -153,12 +172,7 @@ export default function RadiosPage({ selectedCountry = 'all', onCountryChange }:
     const currentPath = window.location.pathname;
     const newUrl = `${currentPath}${params.toString() ? '?' + params.toString() : ''}`;
     window.history.replaceState({}, '', newUrl);
-  }, [selectedCity, page, sort]);
-  
-  // Reset page when state changes (exactly like GitHub example)
-  useEffect(() => {
-    setPage(1);
-  }, [selectedCity]);
+  }, [selectedCity, exactState, page, sort]);
 
 
 
@@ -323,52 +337,42 @@ export default function RadiosPage({ selectedCountry = 'all', onCountryChange }:
             
             {/* Cities content */}
             {!citiesLoading && cities.length > 0 && (
-              <div className="flex-1 overflow-hidden">
-                <Swiper
-                  ref={sliderRef}
-                  modules={[FreeMode]}
-                  freeMode={true}
-                  spaceBetween={10}
-                  breakpoints={{
-                    320: { slidesPerView: 2 },
-                    480: { slidesPerView: 3 },
-                    640: { slidesPerView: 4 },
-                    768: { slidesPerView: 5 },
-                    1024: { slidesPerView: 6 },
-                  }}
-                  className="w-full"
+              <div
+                ref={cityScrollRef}
+                className="flex min-w-0 flex-1 items-center gap-[10px] overflow-x-auto overscroll-x-contain scrollbar-hide"
+                role="region"
+                aria-label={t('broadcast_cities')}
+                tabIndex={0}
+              >
+                <button
+                  onClick={() => selectCity(null)}
+                  aria-pressed={!selectedCity}
+                  className={`h-[36px] px-[10px] flex shrink-0 items-center gap-[6px] cursor-pointer select-none rounded-[10px] whitespace-nowrap ${
+                    !selectedCity ? 'bg-[#FF4199]' : 'bg-[#1C1C1C] border border-[#2F2F2F] hover:bg-[#2a2a2a]'
+                  }`}
+                  style={{ fontFamily: "'Ubuntu', sans-serif", fontWeight: 500, fontSize: '14px', lineHeight: '100%' }}
                 >
-                  <SwiperSlide className="!w-auto !flex-shrink-0">
-                    <button
-                      onClick={() => setSelectedCity(null)}
-                      className={`h-[36px] px-[10px] flex items-center gap-[6px] cursor-pointer select-none rounded-[10px] whitespace-nowrap ${
-                        !selectedCity ? 'bg-[#FF4199]' : 'bg-[#1C1C1C] border border-[#2F2F2F] hover:bg-[#2a2a2a]'
-                      }`}
-                      style={{ fontFamily: "'Ubuntu', sans-serif", fontWeight: 500, fontSize: '14px', lineHeight: '100%' }}
-                    >
-                      <span className="text-white">{t('all')}</span>
-                    </button>
-                  </SwiperSlide>
-                  {cities.map((city: any) => (
-                    <SwiperSlide key={city.name} className="!w-auto !flex-shrink-0">
-                      <button
-                        onClick={() => setSelectedCity(city.name)}
-                        className={`h-[36px] px-[10px] flex items-center gap-[6px] cursor-pointer select-none rounded-[10px] whitespace-nowrap ${
-                          selectedCity === city.name ? 'bg-[#FF4199]' : 'bg-[#1C1C1C] border border-[#2F2F2F] hover:bg-[#2a2a2a]'
-                        }`}
-                        style={{ fontFamily: "'Ubuntu', sans-serif", fontWeight: 500, fontSize: '14px', lineHeight: '100%' }}
-                      >
-                        <span className="text-white">{city.name}</span>
-                        {city.stationCount > 1 && (
-                          <span className="text-[14px] text-[#838383]">{city.stationCount}</span>
-                        )}
-                        {city.country && selectedCountry === 'all' && (
-                          <span className="text-[14px] text-[#838383]">({city.country})</span>
-                        )}
-                      </button>
-                    </SwiperSlide>
-                  ))}
-                </Swiper>
+                  <span className="text-white">{t('all')}</span>
+                </button>
+                {cities.map((city: any) => (
+                  <button
+                    key={`${city.country || selectedCountry}:${city.name}`}
+                    onClick={() => selectCity(city.name)}
+                    aria-pressed={selectedCity === city.name}
+                    className={`h-[36px] px-[10px] flex shrink-0 items-center gap-[6px] cursor-pointer select-none rounded-[10px] whitespace-nowrap ${
+                      selectedCity === city.name ? 'bg-[#FF4199]' : 'bg-[#1C1C1C] border border-[#2F2F2F] hover:bg-[#2a2a2a]'
+                    }`}
+                    style={{ fontFamily: "'Ubuntu', sans-serif", fontWeight: 500, fontSize: '14px', lineHeight: '100%' }}
+                  >
+                    <span className="text-white">{city.name}</span>
+                    {city.stationCount > 1 && (
+                      <span className="text-[14px] text-[#838383]">{city.stationCount}</span>
+                    )}
+                    {city.country && selectedCountry === 'all' && (
+                      <span className="text-[14px] text-[#838383]">({city.country})</span>
+                    )}
+                  </button>
+                ))}
               </div>
             )}
             
@@ -382,10 +386,10 @@ export default function RadiosPage({ selectedCountry = 'all', onCountryChange }:
             {/* Navigation arrows */}
             {!citiesLoading && cities.length > 0 && (
               <div className="md:flex gap-4 hidden">
-                <button onClick={() => sliderRef.current?.swiper?.slidePrev()}>
+                <button type="button" aria-label={t('previous', 'Previous')} onClick={() => scrollCities(-1)}>
                   <ChevronLeft className="text-white size-6" />
                 </button>
-                <button onClick={() => sliderRef.current?.swiper?.slideNext()}>
+                <button type="button" aria-label={t('next', 'Next')} onClick={() => scrollCities(1)}>
                   <ChevronRight className="text-white size-6" />
                 </button>
               </div>
@@ -420,9 +424,10 @@ export default function RadiosPage({ selectedCountry = 'all', onCountryChange }:
           )}
           
           {!citiesLoading && cities.length > 0 && (
-            <div className="flex items-center gap-2 overflow-x-auto scrollbar-hide">
+            <div className="flex items-center gap-2 overflow-x-auto overscroll-x-contain scrollbar-hide" role="region" aria-label={t('broadcast_cities')}>
               <button
-                onClick={() => setSelectedCity(null)}
+                onClick={() => selectCity(null)}
+                aria-pressed={!selectedCity}
                 className={`h-[32px] px-3 flex items-center gap-1 flex-shrink-0 rounded-[8px] whitespace-nowrap ${
                   !selectedCity ? 'bg-[#FF4199]' : 'bg-[#2F2F2F]'
                 }`}
@@ -430,10 +435,11 @@ export default function RadiosPage({ selectedCountry = 'all', onCountryChange }:
               >
                 <span className="text-white">{t('all')}</span>
               </button>
-              {cities.slice(0, 10).map((city: any) => (
+              {cities.map((city: any) => (
                 <button
-                  key={city.name}
-                  onClick={() => setSelectedCity(city.name)}
+                  key={`${city.country || selectedCountry}:${city.name}`}
+                  onClick={() => selectCity(city.name)}
+                  aria-pressed={selectedCity === city.name}
                   className={`h-[32px] px-3 flex items-center gap-1 flex-shrink-0 rounded-[8px] whitespace-nowrap ${
                     selectedCity === city.name ? 'bg-[#FF4199]' : 'bg-[#2F2F2F]'
                   }`}

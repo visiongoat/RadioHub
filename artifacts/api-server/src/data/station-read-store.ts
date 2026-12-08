@@ -218,7 +218,7 @@ export async function getRandomCountryStationFromPostgres(country: string): Prom
 }
 
 export interface PostgresStationListOptions {
-  country?: string; state?: string; genre?: string; tags?: string; language?: string;
+  country?: string; state?: string; exactState?: boolean; genre?: string; tags?: string; language?: string;
   search?: string; sort?: string; excludeBroken?: boolean; excludeIds?: string[];
   minVotes?: number; createdAfter?: Date; page: number; limit: number;
   hasLogo?: boolean; codec?: string; minBitrate?: number;
@@ -243,7 +243,9 @@ export async function listStationsFromPostgres(options: PostgresStationListOptio
   if (options.country) conditions.push(`lower(country)=lower(${bind(options.country)})`);
   if (options.state) {
     const names = /^(wien|vienna)$/i.test(options.state) ? ['Wien', 'Vienna'] : [options.state];
-    conditions.push(`state ILIKE ANY(${bind(names.map(containsPattern))}::text[])`);
+    conditions.push(options.exactState
+      ? `lower(btrim(state)) IN (SELECT lower(btrim(value)) FROM unnest(${bind(names)}::text[]) AS names(value))`
+      : `state ILIKE ANY(${bind(names.map(containsPattern))}::text[])`);
   }
   if (options.tags) conditions.push(`tags_raw ILIKE ${bind(containsPattern(options.tags))}`);
   if (options.genre) {

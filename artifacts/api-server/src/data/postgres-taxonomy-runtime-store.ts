@@ -3,6 +3,7 @@ import type { Pool, PoolClient } from 'pg';
 import { getPostgresPool } from '../postgres-runtime';
 import { SAFE_GENRE_SLUG_RE } from '../seo/genre-slug';
 import { GENRE_WHITELIST_SEED } from '../seo/genre-whitelist-seed';
+import { stationVisibilitySql } from '../utils/station-visibility';
 
 const newId = () => randomBytes(12).toString('hex');
 // Match legacy tag counts exactly: lowercase genre, comma-split/trim tags,
@@ -80,6 +81,23 @@ export class PostgresTaxonomyRuntimeStore {
     ), counts AS (SELECT city,count(*)::int count FROM buckets WHERE city IS NOT NULL GROUP BY city)
     SELECT (SELECT count(*)::int FROM scoped) total,c.city,c.count FROM (VALUES(1)) anchor(n) LEFT JOIN counts c ON true`,[countries,cities]);
     return {total:Number(rows[0]?.total??0),counts:new Map(rows.filter(r=>r.city!=null).map(r=>[r.city,Number(r.count)]))};
+  }
+
+  async broadcastCities(country: string): Promise<{total: number; cities: Array<{name: string; stationCount: number}>}> {
+    const { rows } = await this.pool.query(`WITH scoped AS MATERIALIZED (
+      SELECT NULLIF(btrim(s.state), '') AS name FROM stations s
+      WHERE lower(s.country)=lower($1) AND ${stationVisibilitySql('s')}
+    ), counts AS (
+      SELECT min(name) AS name, count(*)::int AS "stationCount"
+      FROM scoped WHERE name IS NOT NULL AND lower(name) <> 'all'
+      GROUP BY CASE WHEN lower(name) IN ('wien', 'vienna') THEN 'wien' ELSE lower(name) END
+    )
+    SELECT (SELECT count(*)::int FROM scoped) AS total, counts.* FROM (VALUES (1)) anchor(n)
+    LEFT JOIN counts ON true ORDER BY "stationCount" DESC, lower(name), name`, [country]);
+    return {
+      total: Number(rows[0]?.total ?? 0),
+      cities: rows.filter(row => row.name !== null).map(row => ({ name: row.name, stationCount: row.stationCount })),
+    };
   }
 
   async overrides(): Promise<any[]> {
