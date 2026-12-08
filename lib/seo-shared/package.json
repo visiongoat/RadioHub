@@ -7,6 +7,7 @@
     "transliteration": "^2.6.1"
   },
   "exports": {
+    "./app-store-listings": "./src/app-store-listings.ts",
     "./blog": "./src/blog/index.ts",
     "./blog-manifest": "./src/blog/manifest.ts",
     "./blog-html": "./src/blog/html.ts",

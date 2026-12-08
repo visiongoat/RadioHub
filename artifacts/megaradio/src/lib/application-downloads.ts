@@ -1,7 +1,6 @@
 export type StorePlatform = 'ios' | 'tvos' | 'macos' | 'android' | 'androidtv' | 'windows';
 
-export const APPLE_APP_LISTING = 'https://apps.apple.com/app/id6759302561';
-export const ANDROID_APP_LISTING = 'https://play.google.com/store/apps/details?id=com.megaradio';
+export { APPLE_APP_LISTING, ANDROID_APP_LISTING } from '@workspace/seo-shared/app-store-listings';
 
 /** Only the matching platform's configured app listing is a download target.
  * Missing Apple listings must not fall back to Android, a marketing home page,
