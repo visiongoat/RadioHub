@@ -1,3 +1,4 @@
+import { stationChatRetention } from '../data/station-chat-retention';
 import { getStationCountryIdentity } from "@workspace/seo-shared/seo-config";
 import { getPostgresPool } from "../postgres-runtime";
 import { stationVisibilitySql } from "../utils/station-visibility";
@@ -8,7 +9,7 @@ const ranks = new Map<
 // Eligibility follows the room's retained history, independently of live presence.
 // Approval/public-profile rules below apply separately to public Home snippets.
 const retainedMessageSql = (alias: string) => `${alias}.deleted_at IS NULL
-  AND ${alias}.created_at>now()-interval '24 hours'
+  AND ${alias}.created_at>now()-${stationChatRetention}
   AND NOT EXISTS(SELECT 1 FROM station_chat_reports r WHERE r.message_id=${alias}.id AND r.status<>'dismissed')
   AND NOT EXISTS(SELECT 1 FROM station_chat_sanctions n WHERE n.user_id=${alias}.user_id AND n.expires_at>now())`;
 let rankPool: unknown;
@@ -127,7 +128,7 @@ export async function activeStationRooms(country: string, actor: string) {
      FROM station_chat_messages m JOIN station_chat_home_previews p ON p.message_id=m.id AND p.decision='approved' AND p.reviewed_content=m.content
      JOIN users u ON u.id=m.user_id AND u.is_public_profile
           AND COALESCE(u.status,'active') NOT IN ('inactive','suspended','banned','deleted')
-     WHERE m.station_id=s.id AND m.deleted_at IS NULL AND m.created_at>now()-interval '24 hours'
+     WHERE m.station_id=s.id AND m.deleted_at IS NULL AND m.created_at>now()-${stationChatRetention}
      AND NOT EXISTS(SELECT 1 FROM station_chat_reports r WHERE r.message_id=m.id AND r.status<>'dismissed')
      AND NOT EXISTS(SELECT 1 FROM station_chat_blocks b WHERE (b.user_id=$2 AND b.blocked_user_id=m.user_id) OR (b.user_id=m.user_id AND b.blocked_user_id=$2))
      AND NOT EXISTS(SELECT 1 FROM direct_chat_blocks b WHERE (b.user_id=$2 AND b.blocked_user_id=m.user_id) OR (b.user_id=m.user_id AND b.blocked_user_id=$2))

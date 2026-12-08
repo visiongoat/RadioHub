@@ -186,17 +186,19 @@ describe(
         false,
       );
     });
-    test("page cursor respects station and 24-hour window; empty rooms are valid", async () => {
+    test("retains 47-hour messages and automatically removes expired history", async () => {
+      const recent = "cc".repeat(12), expired = "cd".repeat(12);
       await f.pool.query(
-        "INSERT INTO station_chat_messages(id,station_id,user_id,client_id,content,created_at) VALUES($1,$2,$3,$4,'old',now()-interval '25 hours')",
-        ["cc".repeat(12), station, alice, randomUUID()],
+        `INSERT INTO station_chat_messages(id,station_id,user_id,client_id,content,created_at)
+         VALUES($1,$2,$3,$4,'recent',now()-interval '47 hours'),($5,$2,$3,$6,'expired',now()-interval '48 hours 1 second')`,
+        [recent, station, alice, randomUUID(), expired, randomUUID()],
       );
-      assert.equal(
-        (await runtime.roomPage(station, alice)).messages.some(
-          (x) => x.content === "old",
-        ),
-        false,
-      );
+      const page = await runtime.roomPage(station, alice);
+      assert.equal(page.messages.some(row => row._id === recent), true);
+      assert.equal(page.messages.some(row => row._id === expired), false);
+      const { pruneExpiredStationChatMessages } = await import('../src/data/station-chat-retention');
+      await pruneExpiredStationChatMessages();
+      assert.deepEqual((await f.pool.query('SELECT id FROM station_chat_messages WHERE id=ANY($1)', [[recent, expired]])).rows, [{ id: recent }]);
       assert.deepEqual(await runtime.roomPage(other, ""), {
         messages: [],
         hasMore: false,

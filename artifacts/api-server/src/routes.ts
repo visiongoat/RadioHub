@@ -1,5 +1,6 @@
 import {registerTvAtmosphereRoutes} from './routes/tv-atmosphere-routes';
 import {registerStationChatRoutes} from './routes/station-chat-routes';
+import { pruneExpiredStationChatMessages } from './data/station-chat-retention';
 import { ACTIVE_UI_LANGUAGES, isActiveUiLanguage } from '@workspace/seo-shared/seo-config';
 import { registerTvDiagnosticRoutes } from './routes/tv-diagnostics-routes';
 import { registerListeningRoutes } from './routes/listening-routes';
@@ -796,6 +797,11 @@ export async function registerRoutes(app: Express, options?: RegisterRoutesOptio
   registerSilentPushRoutes(app, deps);
   registerMessagesRoutes(app, chatWss, deps);
   registerStationChatRoutes(app, requireAuth, requireAdmin);
+  const stationChatCleanup = setInterval(() => {
+    void pruneExpiredStationChatMessages().catch(error => logger.error('Station chat retention cleanup failed:', error));
+  }, 60_000);
+  stationChatCleanup.unref();
+  server.once('close', () => clearInterval(stationChatCleanup));
   registerStripeSubscriptionRoutes(app, deps);
   registerStripePlanAdminRoutes(app, deps);
   registerSalesAnalyticsRoutes(app, deps);
