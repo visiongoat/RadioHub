@@ -1,3 +1,4 @@
+import { stationChatRetention } from '../data/station-chat-retention';
 import {messageContextSQL,messageContextRows} from '../data/chat-message-context';
 import {enqueueHomePreview} from './station-chat-home-moderation';
 import {hydrateRoomMentions,notifyRoomMentions} from './station-chat-mentions';
@@ -56,14 +57,14 @@ export async function roomPage(
 ) {
   const db = getPostgresPool();
   if(aroundMessageId){
-    const eligible=`m.station_id=$1 AND m.created_at>now()-interval '24 hours' AND m.deleted_at IS NULL AND NOT EXISTS(SELECT 1 FROM station_chat_blocks b WHERE b.user_id=$2 AND b.blocked_user_id=m.user_id)`;
+    const eligible=`m.station_id=$1 AND m.created_at>now()-${stationChatRetention} AND m.deleted_at IS NULL AND NOT EXISTS(SELECT 1 FROM station_chat_blocks b WHERE b.user_id=$2 AND b.blocked_user_id=m.user_id)`;
     const result=await db.query(messageContextSQL('station_chat_messages',messageSQL,eligible,'$3'),[station,actor,aroundMessageId]);
     const context=messageContextRows(result.rows,aroundMessageId);
     return {...context,messages:await hydrateRoomMentions(context.messages)};
   }
   const rows = (
     await db.query(
-      `${messageSQL} WHERE m.station_id=$1 AND m.created_at>now()-interval '24 hours' AND m.deleted_at IS NULL AND NOT EXISTS(SELECT 1 FROM station_chat_blocks b WHERE b.user_id=$2 AND b.blocked_user_id=m.user_id) AND ($3='' OR (m.created_at,m.id)<(SELECT created_at,id FROM station_chat_messages WHERE id=$3 AND station_id=$1)) ORDER BY m.created_at DESC,m.id DESC LIMIT 51`,
+      `${messageSQL} WHERE m.station_id=$1 AND m.created_at>now()-${stationChatRetention} AND m.deleted_at IS NULL AND NOT EXISTS(SELECT 1 FROM station_chat_blocks b WHERE b.user_id=$2 AND b.blocked_user_id=m.user_id) AND ($3='' OR (m.created_at,m.id)<(SELECT created_at,id FROM station_chat_messages WHERE id=$3 AND station_id=$1)) ORDER BY m.created_at DESC,m.id DESC LIMIT 51`,
       [station, actor, before || ""],
     )
   ).rows;
@@ -378,9 +379,6 @@ export class StationChatHub {
       if (++this.tickCount % 20 === 0) {
         await getPostgresPool().query(
           "DELETE FROM station_chat_sessions WHERE token_hash IN(SELECT token_hash FROM station_chat_sessions WHERE expires_at<now() LIMIT 1000)",
-        );
-        await getPostgresPool().query(
-          "DELETE FROM station_chat_messages WHERE id IN(SELECT id FROM station_chat_messages WHERE created_at<now()-interval '24 hours' ORDER BY created_at LIMIT 1000)",
         );
       }
     } catch {

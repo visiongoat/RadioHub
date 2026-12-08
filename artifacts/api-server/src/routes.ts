@@ -796,6 +796,11 @@ export async function registerRoutes(app: Express, options?: RegisterRoutesOptio
   registerSilentPushRoutes(app, deps);
   registerMessagesRoutes(app, chatWss, deps);
   registerStationChatRoutes(app, requireAuth, requireAdmin);
+  const stationChatCleanup = setInterval(() => {
+    void pruneExpiredStationChatMessages().catch(error => logger.error('Station chat retention cleanup failed:', error));
+  }, 60_000);
+  stationChatCleanup.unref();
+  server.once('close', () => clearInterval(stationChatCleanup));
   registerStripeSubscriptionRoutes(app, deps);
   registerStripePlanAdminRoutes(app, deps);
   registerSalesAnalyticsRoutes(app, deps);

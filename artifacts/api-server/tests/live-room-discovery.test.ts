@@ -69,7 +69,7 @@ describe(
       const { closePostgres } = await import("../src/postgres-runtime");
       await closePostgres();
     });
-    test("retained 11-minute and 23-hour conversations remain discoverable without presence", async () => {
+    test("retained 11-minute and 47-hour conversations remain discoverable without presence", async () => {
       const { activeStationRooms } = await import("../src/services/station-chat-home");
       const quiet = "e".repeat(24), oldMessage = "f".repeat(24);
       await f.pool.query(`INSERT INTO stations(id,station_uuid,name,slug,url,country,country_code,is_list_visible) VALUES($1,$1,'FR quiet','fr-quiet','https://radio.test/fr','France','FR',true)`, [quiet]);
@@ -85,7 +85,7 @@ describe(
       assert.equal(room.participantCount,1);
       assert.deepEqual(room.messages, [], "a real room does not bypass fail-closed snippet moderation");
       await f.pool.query(`INSERT INTO station_chat_home_previews(message_id,decision,display_name,reviewed_content) VALUES($1,'approved','Alice','Retained conversation')`, [oldMessage]);
-      await f.pool.query(`UPDATE station_chat_messages SET created_at=now()-interval '23 hours' WHERE id=$1`, [oldMessage]);
+      await f.pool.query(`UPDATE station_chat_messages SET created_at=now()-interval '47 hours' WHERE id=$1`, [oldMessage]);
       room = (await activeStationRooms("FR", "")).rooms[0];
       assert.equal(room.count, 0);
       assert.equal(room.messages[0].content, "Retained conversation");
@@ -95,7 +95,7 @@ describe(
       assert.equal((await activeStationRooms("FR", "")).rooms[0].count, 1, "current presence is read independently of cached rank");
       await f.pool.query("DELETE FROM station_chat_sessions WHERE station_id=$1", [quiet]);
       assert.equal((await activeStationRooms("FR", "")).rooms[0].count, 0);
-      await f.pool.query(`UPDATE station_chat_messages SET created_at=now()-interval '25 hours' WHERE id=$1`, [oldMessage]);
+      await f.pool.query(`UPDATE station_chat_messages SET created_at=now()-interval '49 hours' WHERE id=$1`, [oldMessage]);
       assert.equal((await activeStationRooms("FR", "")).rooms.length, 0, "expired history is rechecked even during rank cache lifetime");
       assert.equal((await activeStationRooms("", "")).rooms.some(room => room.station._id === quiet), false);
       const { roomPage, sendRoomMessage } = await import("../src/services/station-live-chat");

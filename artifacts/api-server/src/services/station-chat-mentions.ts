@@ -1,3 +1,4 @@
+import { stationChatRetention } from '../data/station-chat-retention';
 import {getPostgresPool} from '../postgres-runtime';
 import {pgCreateNotification} from '../data/postgres-notification-store';
 import CacheManager from '../cache';
@@ -33,7 +34,7 @@ export async function notifyRoomMentions(message:any):Promise<void>{
  const names=mentionedUsernames(mentionText(message));if(!names.length)return;
  const db=getPostgresPool();
  const targetSQL=`SELECT u.id,u.username FROM users u WHERE lower(u.username)=ANY($1::text[]) AND u.id<>$2 AND u.status='active'
-  AND EXISTS(SELECT 1 FROM station_chat_messages m WHERE m.station_id=$3 AND m.user_id=u.id AND m.created_at>now()-interval '24 hours')
+  AND EXISTS(SELECT 1 FROM station_chat_messages m WHERE m.station_id=$3 AND m.user_id=u.id AND m.created_at>now()-${stationChatRetention})
   AND NOT EXISTS(SELECT 1 FROM station_chat_blocks b WHERE (b.user_id=u.id AND b.blocked_user_id=$2) OR (b.user_id=$2 AND b.blocked_user_id=u.id))
   AND NOT EXISTS(SELECT 1 FROM direct_chat_blocks b WHERE (b.user_id=u.id AND b.blocked_user_id=$2) OR (b.user_id=$2 AND b.blocked_user_id=u.id)) LIMIT 8`;
  const {rows}=await db.query(targetSQL,[names,message.userId,message.stationId]);

@@ -1,3 +1,4 @@
+import { stationChatRetention } from './station-chat-retention';
 export const CHAT_REACTIONS = new Set(['👍','❤️','😂','😮','😢','🙏','♫']);
 export function validChatReaction(emoji:unknown):emoji is string|null{return emoji===null||typeof emoji==='string'&&CHAT_REACTIONS.has(emoji);}
 /** Idempotent set/remove (not a toggle). The actor and display identity are server-owned.
@@ -8,7 +9,7 @@ export async function setChatReaction(db:{query:Function},kind:'direct'|'group'|
  const scope={
   direct:'(m.from_user_id=$2 OR m.to_user_id=$2)',
   group:"m.group_id=$4 AND EXISTS(SELECT 1 FROM chat_group_members member WHERE member.group_id=m.group_id AND member.user_id=$2 AND member.status='active' AND m.created_at>=member.joined_at)",
-  station:`m.station_id=$4 AND m.created_at>now()-interval '24 hours'
+  station:`m.station_id=$4 AND m.created_at>now()-${stationChatRetention}
     AND EXISTS(SELECT 1 FROM station_chat_sessions s WHERE s.user_id=$2 AND s.station_id=m.station_id AND s.connected AND s.expires_at>now())
     AND NOT EXISTS(SELECT 1 FROM station_chat_sanctions s WHERE s.user_id=$2 AND s.expires_at>now())
     AND NOT EXISTS(SELECT 1 FROM station_chat_blocks b WHERE (b.user_id=$2 AND b.blocked_user_id=m.user_id) OR (b.user_id=m.user_id AND b.blocked_user_id=$2))`,

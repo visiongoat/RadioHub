@@ -1,3 +1,4 @@
+import { stationChatRetentionHours } from '../data/station-chat-retention';
 import {setChatReaction,validChatReaction} from '../data/chat-reactions';
 import {activeStationRooms} from '../services/station-chat-home';
 import {stationRoomSummaries,summaryStationIds} from '../services/station-room-summaries';
@@ -96,7 +97,7 @@ export function registerStationChatRoutes(
           user || "guest:" + ticketHash(guest),
         ],
       );
-      return { ticket: token, reactionsEnabled: true, ...(await roomPage(req.params.station, user)) };
+      return { ticket: token, reactionsEnabled: true, retentionHours: stationChatRetentionHours, ...(await roomPage(req.params.station, user)) };
     },
   );
   route(
@@ -109,12 +110,13 @@ export function registerStationChatRoutes(
         throw Object.assign(Error("INVALID_CONTEXT"), { status: 400 });
       if (req.query.before !== undefined && !roomId(req.query.before))
         throw Object.assign(Error("INVALID_CURSOR"), { status: 400 });
-      return roomPage(
+      const page = await roomPage(
         req.params.station,
         actor(req),
         req.query.before as string,
         req.query.aroundMessageId as string,
       );
+      return { ...page, retentionHours: stationChatRetentionHours };
     },
   );
   route(

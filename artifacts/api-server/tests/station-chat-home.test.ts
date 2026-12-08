@@ -23,7 +23,7 @@ describe("Retained Home room discovery SQL", { skip: !process.env.PG_TEST_DATABA
       const { activeStationRooms } = await import("../src/services/station-chat-home");
       const quiet = "e".repeat(24), retained = "f".repeat(24);
       await f.pool.query(`INSERT INTO stations(id,station_uuid,name,slug,url,country,country_code,is_list_visible) VALUES($1,$1,'FR quiet','fr-quiet','https://radio.test/fr','France','FR',true)`, [quiet]);
-      await f.pool.query(`INSERT INTO station_chat_messages(id,station_id,user_id,client_id,content,created_at) VALUES($1,$2,$3,$4,'Retained conversation',now()-interval '23 hours')`, [retained,quiet,alice,randomUUID()]);
+      await f.pool.query(`INSERT INTO station_chat_messages(id,station_id,user_id,client_id,content,created_at) VALUES($1,$2,$3,$4,'Retained conversation',now()-interval '47 hours')`, [retained,quiet,alice,randomUUID()]);
       const visible = async (expected: boolean) => {
         for (const country of ["FR", ""]) {
           const rooms = (await activeStationRooms(country, "")).rooms;
@@ -75,7 +75,7 @@ describe("Retained Home room discovery SQL", { skip: !process.env.PG_TEST_DATABA
       await f.pool.query(`INSERT INTO stations(id,station_uuid,name,slug,url,country,country_code,is_list_visible)
         SELECT substring(md5('home-pool-'||i),1,24),md5('home-pool-uuid-'||i),'Pool '||i,'home-pool-'||i,'https://radio.test/pool',CASE WHEN i=140 THEN 'Turkey' ELSE 'France' END,CASE WHEN i=140 THEN 'TR' ELSE 'FR' END,true FROM generate_series(1,140) i`);
       await f.pool.query(`INSERT INTO station_chat_messages(id,station_id,user_id,client_id,content,created_at)
-        SELECT md5('home-pool-message-'||i),substring(md5('home-pool-'||i),1,24),$1,md5('home-pool-client-'||i)::uuid,'Retained pool conversation',now()-interval '23 hours' FROM generate_series(1,140) i`, [alice]);
+        SELECT md5('home-pool-message-'||i),substring(md5('home-pool-'||i),1,24),$1,md5('home-pool-client-'||i)::uuid,'Retained pool conversation',now()-interval '47 hours' FROM generate_series(1,140) i`, [alice]);
       const global = (await activeStationRooms("", "")).rooms;
       assert.equal(global.length, 32);
       assert.ok(global.some(room => room.station.countryCode === "TR"), "a busy country cannot consume the whole 128-room candidate pool");
