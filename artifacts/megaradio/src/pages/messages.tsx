@@ -651,11 +651,26 @@ function MessagesSession({ myId, dock, groupPage }: {
   useLayoutEffect(() => {
     const element = inputRef.current;
     if (!element) return;
-    element.style.height = 'auto';
-    const height = input ? Math.min(element.scrollHeight || 24, 112) : 24;
-    element.style.height = `${height}px`;
-    element.style.overflowY = input && element.scrollHeight > 112 ? 'auto' : 'hidden';
-  }, [input, activeId]);
+    const maxHeight = dock ? 96 : 112;
+    const fit = () => {
+      element.style.height = '24px';
+      element.style.overflowY = 'hidden';
+      if (!element.value) return;
+      const contentHeight = element.scrollHeight;
+      element.style.height = `${Math.min(contentHeight, maxHeight)}px`;
+      if (contentHeight > maxHeight) element.style.overflowY = 'auto';
+    };
+    fit();
+    if (!dock || typeof ResizeObserver === 'undefined') return;
+    let width = element.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (element.clientWidth === width) return;
+      width = element.clientWidth;
+      fit();
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [input, activeId, dock]);
 
   useLayoutEffect(() => {
     const element = messagesRef.current;

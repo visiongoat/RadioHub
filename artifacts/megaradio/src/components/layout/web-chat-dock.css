@@ -71,4 +71,7 @@
 .web-chat-dock .chat-message-row { margin-bottom: 12px; }
 .web-chat-dock .chat-bubble { padding: 9px 13px; }
 .web-chat-dock .chat-composer { padding: 10px 12px; background: #030609; }
-.web-chat-dock .chat-dock-gif { width: 43px; }
+.web-chat-dock .chat-dock-gif {
+  width: 43px;
+  margin-block: -10px;
+}
