@@ -260,8 +260,8 @@ export default function RadiosPage({ selectedCountry = 'all' }: RadiosPageProps)
     <div>
       {/* Container 1 - Figma: height:118, #151515 - FULL WIDTH background */}
       <div className="w-full h-[118px] bg-[#151515]">
-        <div className="mx-auto max-w-[1512px] h-full px-4">
-          <div className="mx-auto max-w-[1206px] h-full flex items-center justify-between">
+        <div className="container max-sm:!px-5 h-full">
+          <div className="h-full flex items-center justify-between">
           <div className="flex-1">
             {/* Ubuntu Bold 36px, line-height 100% */}
             <h1 className="text-white text-[36px] font-bold leading-[1.0]" style={{ fontFamily: "'Ubuntu', system-ui, sans-serif", fontWeight: 700 }}>
@@ -320,8 +320,8 @@ export default function RadiosPage({ selectedCountry = 'all' }: RadiosPageProps)
       {/* Sendestadte - Desktop: height:58 inline, Mobile: 65px 2-row layout */}
       {/* Desktop version */}
       <div className="hidden md:block w-full h-[58px] bg-[#1C1C1C]">
-        <div className="mx-auto max-w-[1512px] h-full px-4">
-          <div className="mx-auto max-w-[1206px] h-full flex items-center gap-4">
+        <div className="container h-full">
+          <div className="h-full flex items-center gap-4">
             <p className="text-[#838383] text-[14px] leading-[1] whitespace-nowrap" style={{ fontFamily: "'Ubuntu', sans-serif", fontWeight: 500 }}>{t('broadcast_cities')}</p>
             
             {/* Loading skeleton for cities */}
@@ -399,7 +399,7 @@ export default function RadiosPage({ selectedCountry = 'all' }: RadiosPageProps)
       </div>
 
       {/* Mobile version - 2 row layout: title on top, cities below */}
-      <div className="md:hidden w-full px-5 py-3 bg-[#0E0E0E]">
+      <div className="container max-sm:!px-5 md:hidden py-3 bg-[#0E0E0E]">
         <div 
           className="w-full rounded-[10px] p-3"
           style={{ backgroundColor: '#1C1C1C' }}
@@ -457,11 +457,8 @@ export default function RadiosPage({ selectedCountry = 'all' }: RadiosPageProps)
         </div>
       </div>
 
-      {/* Main Content - Match header max-width and alignment */}
-      {/* Mobile: 20px padding (Figma spec), Desktop: 16px */}
-      <div className="mx-auto max-w-[1512px] px-5 md:px-4 pt-6 pb-10 text-white">
-        {/* Inner Content Wrapper - Figma spec: 1206px width centered (153px margins on 1512px container) */}
-        <div className="mx-auto max-w-[1206px]">
+      <div className="container max-sm:!px-5 pt-6 pb-10 text-white">
+        <div>
           {/* Loading skeleton for 33 items per page */}
           {stationsLoading && page === 1 && (
             <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-4 md:gap-5">

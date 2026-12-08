@@ -921,9 +921,6 @@ export default function RadioHeader({
     headerInsets = 'lg:max-w-none lg:px-[30px]';
   } else if (isAuthenticated) {
     headerInsets = 'min-[1512px]:!px-[103px]';
-  } else if (currentPath === '/radios') {
-    // The All Radios grid keeps its 1206px width at desktop sizes.
-    headerInsets = 'xl:!max-w-[1206px] xl:!px-0';
   }
 
   return (

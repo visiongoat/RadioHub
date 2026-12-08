@@ -230,7 +230,7 @@ export function RouteBreadcrumbs({ placement = 'page', compact = false }: { plac
   const { language, cleanPath } = getLanguageFromPath(location);
   const isProfilePage = cleanPath === '/profile' || cleanPath.startsWith('/profile/');
   const isPublicProfile = cleanPath.startsWith('/users/');
-  const isGenreIndex = cleanPath === '/genres';
+  const alignWithPageContainer = cleanPath === '/genres' || cleanPath === '/stations' || cleanPath === '/radios';
   const retiredStation = getRetiredLocaleFromPath(location) && /^\/station\/[^/]+$/.test(cleanPath);
   // The retired URL retains its alias, but the server has already resolved
   // the actual station. Reuse that exact target, including safe ID canonicals.
@@ -260,7 +260,7 @@ export function RouteBreadcrumbs({ placement = 'page', compact = false }: { plac
 
   if (items.length === 0 || (getLegacyStationGuideRoute(location) && seoPage?.query.data?.legacyGuideId)) return null;
 
-  const pageSpacing = isProfilePage ? PROFILE_CONTENT_INSET : isGenreIndex ? '' : 'px-4';
+  const pageSpacing = isProfilePage ? PROFILE_CONTENT_INSET : alignWithPageContainer ? '' : 'px-4';
   const spacing = placement === 'content' ? (compact ? 'mt-1 mb-3' : 'mt-2 mb-5') : `bg-[#101010] py-3 ${pageSpacing}`;
 
   return (
@@ -268,7 +268,7 @@ export function RouteBreadcrumbs({ placement = 'page', compact = false }: { plac
       aria-label="breadcrumb"
       className={`breadcrumb ${compact ? 'hidden text-sm md:block' : 'text-xs sm:text-sm'} ${spacing} ${isPublicProfile ? 'max-md:px-0 max-[375px]:text-[11px] max-[375px]:leading-4' : ''}`}
     >
-      <ol className={`${placement === 'content' || isProfilePage ? '' : 'container mx-auto '}${isGenreIndex || isPublicProfile ? 'max-sm:!px-5 ' : ''}flex flex-wrap items-center gap-2 text-gray-400 ${isPublicProfile ? 'max-md:flex-nowrap max-md:gap-1.5 max-md:whitespace-nowrap' : ''}`}>
+      <ol className={`${placement === 'content' || isProfilePage ? '' : 'container mx-auto '}${alignWithPageContainer || isPublicProfile ? 'max-sm:!px-5 ' : ''}flex flex-wrap items-center gap-2 text-gray-400 ${isPublicProfile ? 'max-md:flex-nowrap max-md:gap-1.5 max-md:whitespace-nowrap' : ''}`}>
         {items.map((item, idx) => {
           const isLast = idx === items.length - 1;
           return (
