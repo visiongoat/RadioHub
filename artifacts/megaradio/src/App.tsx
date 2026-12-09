@@ -1,3 +1,4 @@
+import { AccountAcquisitionBridge } from "@/components/layout/AccountAcquisitionBridge";
 import { CountryPickerAnchorContext } from '@/components/layout/country-picker-anchor';
 import { MobileAppRecommendation, useMobileAppRecommendation } from '@/components/layout/mobile-app-recommendation';
 import { getRetiredRegionDirectoryRedirect } from '@workspace/seo-shared/region-breadcrumbs';
@@ -1303,6 +1304,7 @@ function App() {
         <TranslationPreloader />
         <RecommendationsPrefetcher />
         <PushNotificationBridge />
+        <AccountAcquisitionBridge />
         <ThemeProvider defaultTheme="system" storageKey="radio-ui-theme">
           <LazyGlobalPlayerProvider>
             <TooltipProvider>
