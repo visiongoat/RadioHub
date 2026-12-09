@@ -130,6 +130,7 @@ interface RenewalInfo {
     autoRenewStatus: 0 | 1;
     expirationIntent?: number;
     isInBillingRetryPeriod?: boolean;
+    renewalDate?: number;
     recentSubscriptionStartDate?: number;
 }
 const APPLE_NOTIFICATION_TYPES = new Set([
@@ -421,7 +422,17 @@ export function registerAppleWebhookRoutes(app: Express) {
                 unsetOps["subscription.cancelledAt"] = "";
             }
         }
-        else if (notificationType === "DID_CHANGE_RENEWAL_STATUS") {
+        if (isDowngrade) {
+            setOps["subscription.renewsAt"] = null;
+        } else if (renewalInfo?.originalTransactionId === originalTransactionId) {
+            if (renewalInfo.autoRenewStatus === 0 || renewalInfo.isInBillingRetryPeriod) {
+                setOps["subscription.renewsAt"] = null;
+            } else if (renewalInfo.autoRenewStatus === 1) {
+                const nextBilling = renewalInfo.renewalDate ?? txnInfo?.expiresDate;
+                if (nextBilling && Number.isFinite(nextBilling) && nextBilling > Date.now()) {
+                    setOps["subscription.renewsAt"] = new Date(nextBilling);
+                }
+            }
         }
         try {
             const op: any = { $set: setOps };

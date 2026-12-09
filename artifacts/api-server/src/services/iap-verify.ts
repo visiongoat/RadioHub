@@ -45,6 +45,8 @@ export interface ValidationSuccess {
   productId: string;
   environment?: "production" | "sandbox";
   signedDate?: number;
+  renewsAt?: number | null;
+  subscriptionStartedAt?: string;
   purchase?: StorePurchase;
   googleOrder?: { id: string; environment: "production" | "sandbox"; purchasedAt?: string };
 }
@@ -135,7 +137,7 @@ export async function verifyAppleReceipt(
       environment: env,
       ...(match.transaction_id && Number(match.purchase_date_ms) > 0 ? {
         purchase: { transactionId: String(match.transaction_id), purchasedAt: new Date(Number(match.purchase_date_ms)).toISOString(),
-          environment: env, trial: match.is_trial_period === "true" || match.in_app_ownership_type === "FAMILY_SHARED" },
+          environment: env, trial: match.is_trial_period === "true", familyShared: match.in_app_ownership_type === "FAMILY_SHARED" },
       } : {}),
     };
   }
@@ -167,6 +169,10 @@ export async function verifyAppleReceipt(
   if (!origTxn) {
     return { valid: false, error: "Apple receipt missing original_transaction_id", code: "apple_no_txn" };
   }
+  const pending = Array.isArray(resp?.pending_renewal_info)
+    ? resp.pending_renewal_info.find((item: any) => item?.original_transaction_id === origTxn)
+    : undefined;
+  const autoRenew = pending?.auto_renew_status;
 
   return {
     valid: true,
@@ -175,9 +181,12 @@ export async function verifyAppleReceipt(
     isLifetime: false,
     productId,
     environment: env,
+    ...(autoRenew === "0" || autoRenew === "1"
+      ? { renewsAt: autoRenew === "1" && pending?.is_in_billing_retry_period !== "1" ? expiresMs : null } : {}),
     ...(newest.transaction_id && Number(newest.purchase_date_ms) > 0 ? {
       purchase: { transactionId: String(newest.transaction_id), purchasedAt: new Date(Number(newest.purchase_date_ms)).toISOString(),
-        environment: env, trial: newest.is_trial_period === "true" || newest.in_app_ownership_type === "FAMILY_SHARED" },
+        environment: env, trial: newest.is_trial_period === "true", familyShared: newest.in_app_ownership_type === "FAMILY_SHARED",
+        subscriptionStartedAt: isoDateFromMillis(newest.original_purchase_date_ms), periodEndsAt: new Date(expiresMs).toISOString() },
     } : {}),
   };
 }
@@ -251,7 +260,7 @@ export async function verifyGoogleReceipt(
       expiresAt: null,
       originalTransactionId: orderId,
       googleOrder: { id: orderId, environment: data.purchaseType === 0 ? "sandbox" : "production",
-        purchasedAt: googlePurchaseAt(data.purchaseTimeMillis) },
+        purchasedAt: isoDateFromMillis(data.purchaseTimeMillis) },
       isLifetime: true,
       productId,
     };
@@ -278,10 +287,12 @@ export async function verifyGoogleReceipt(
   return {
     valid: true,
     expiresAt: expiresMs,
+    ...(typeof data.autoRenewing === "boolean" ? { renewsAt: data.autoRenewing ? expiresMs : null } : {}),
+    subscriptionStartedAt: isoDateFromMillis(data.startTimeMillis),
     originalTransactionId: txnId,
     ...(data.orderId && paymentState !== 2 ? {
       googleOrder: { id: String(data.orderId), environment: data.purchaseType === 0 ? "sandbox" : "production",
-        purchasedAt: !String(data.orderId).includes("..") ? googlePurchaseAt(data.startTimeMillis) : undefined },
+        purchasedAt: !String(data.orderId).includes("..") ? isoDateFromMillis(data.startTimeMillis) : undefined },
     } : {}),
     isLifetime: false,
     productId,
@@ -289,7 +300,7 @@ export async function verifyGoogleReceipt(
 }
 
 
-function googlePurchaseAt(value: unknown): string | undefined {
+function isoDateFromMillis(value: unknown): string | undefined {
   const millis = Number(value);
   return millis > 0 && Number.isFinite(new Date(millis).getTime()) ? new Date(millis).toISOString() : undefined;
 }

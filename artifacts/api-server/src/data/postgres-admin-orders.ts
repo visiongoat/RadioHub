@@ -11,14 +11,40 @@ export async function pgAdminOrders(filters: {
     WITH orders AS MATERIALIZED (SELECT * FROM admin_order_context WHERE plan IS NOT NULL),
     filtered AS MATERIALIZED (
       SELECT o.provider,o.transaction_id,o.plan,o.purchased_at,o.adjusted_at,o.status,
-        o.environment,o.storefront,o.billing_country,o.purchase_device,o.checkout_origin,o.payment_method,acq.source acquisition_source,
-        o.currency,o.amount,o.minor_units,u.username,u.email,u.full_name
+        o.environment,COALESCE(o.storefront,proof.payload->>'storefront') storefront,o.billing_country,
+        COALESCE(o.purchase_device,device.payload->>'purchaseDevice') purchase_device,
+        device.payload->>'purchaseDeviceModel' purchase_device_model,
+        o.checkout_origin,CASE WHEN o.status<>'trial' THEN o.payment_method END payment_method,acq.source acquisition_source,
+        o.currency,o.amount,o.minor_units,u.username,u.email,u.full_name,
+        COALESCE(proof.payload->>'subscriptionStartedAt',s.started_at::text) subscription_started_at,
+        CASE WHEN s.is_active AND s.renews_at>now() THEN s.renews_at END next_renewal_at,
+        CASE WHEN o.status='trial' THEN COALESCE(proof.payload->>'periodEndsAt',s.expires_at::text)
+          ELSE s.expires_at::text END period_ends_at
       FROM orders o LEFT JOIN users u ON u.id=o.resolved_user_id
       LEFT JOIN account_acquisition acq ON acq.user_id=o.resolved_user_id
+      LEFT JOIN LATERAL (
+        SELECT e.payload FROM payment_events e WHERE e.provider=o.provider AND e.event_type='admin_order_purchase'
+          AND e.provider_event_id IN ('order:'||o.transaction_id||':priced','order:'||o.transaction_id||':trial','order:'||o.transaction_id||':receipt')
+        ORDER BY (e.payload ? 'subscriptionStartedAt') DESC,(e.status='paid') DESC,e.occurred_at DESC LIMIT 1
+      ) proof ON o.plan IN ('premium_monthly','premium_quarterly','premium_yearly')
+      LEFT JOIN payment_events device ON device.provider=o.provider AND device.user_id=o.resolved_user_id
+        AND device.provider_event_id='order:'||o.transaction_id||':merchant-context'
+        AND device.event_type='admin_order_purchase_context' AND device.status='confirmed'
+      LEFT JOIN LATERAL (
+        SELECT e.payload#>>'{data,subscription_id}' subscription_id FROM payment_events e
+        WHERE e.provider='paddle' AND e.event_type='transaction.completed' AND e.payload#>>'{data,id}'=o.transaction_id
+        ORDER BY e.occurred_at DESC LIMIT 1
+      ) paddle ON o.provider='paddle'
+      LEFT JOIN subscriptions s ON s.user_id=o.resolved_user_id
+        AND o.plan IN ('premium_monthly','premium_quarterly','premium_yearly')
+        AND (o.provider='apple' AND s.platform IN ('ios','macos','tvos') AND s.original_transaction_id=o.original_transaction_id
+          OR o.provider='paddle' AND s.platform='paddle' AND s.paddle_subscription_id=paddle.subscription_id
+          OR o.provider=CASE WHEN s.platform='android' THEN 'google' ELSE s.platform END
+            AND (s.transaction_id=o.transaction_id OR s.original_transaction_id=o.original_transaction_id))
       WHERE ($1='all' OR o.provider=$1) AND ($2='all' OR COALESCE(o.environment,'unknown')=$2)
         AND ($3='all' OR o.status=$3)
-        AND ($8='all' OR o.purchase_device=$8 OR o.checkout_origin=$8)
-        AND ($4='' OR strpos(lower(concat_ws(' ',u.email,u.username,u.full_name,o.transaction_id,o.storefront,o.billing_country,o.purchase_device,o.checkout_origin,acq.source)),lower(ltrim($4,'@')))>0)
+        AND ($8='all' OR COALESCE(o.purchase_device,device.payload->>'purchaseDevice')=$8 OR o.checkout_origin=$8)
+        AND ($4='' OR strpos(lower(concat_ws(' ',u.email,u.username,u.full_name,o.transaction_id,o.storefront,proof.payload->>'storefront',o.billing_country,o.purchase_device,device.payload->>'purchaseDeviceModel',o.checkout_origin,acq.source)),lower(ltrim($4,'@')))>0)
     ),
     page AS (
       SELECT * FROM filtered ORDER BY GREATEST(purchased_at,adjusted_at) DESC,provider,transaction_id LIMIT $5 OFFSET $6

@@ -11,6 +11,9 @@ export type StorePurchase = {
   billingCountry?: string;
   purchaseDevice?: string;
   paymentMethod?: string;
+  subscriptionStartedAt?: string;
+  periodEndsAt?: string;
+  familyShared?: boolean;
   trial?: boolean;
   status?: "paid" | "unpriced";
 };
@@ -24,15 +27,15 @@ export function orderPurchaseEvent(input: {
   purchase: StorePurchase;
 }): BillingEvent | null {
   const { transactionId, purchasedAt, environment, trial, amount } = input.purchase;
-  if (trial || !transactionId || !Number.isFinite(Date.parse(purchasedAt)) ||
-      (amount === 0 && environment === "production")) return null;
+  if (!transactionId || !Number.isFinite(Date.parse(purchasedAt)) || input.purchase.familyShared ||
+      (trial && input.provider !== "apple") || (amount === 0 && !trial && environment === "production")) return null;
 
   // Separate snapshots for an order without a billed amount and its later
   // enrichment. The read model picks the richest verified record.
   return {
     provider: input.provider, userId: input.userId, plan: input.plan,
-    providerEventId: `order:${transactionId}:${amount == null ? "receipt" : "priced"}`,
-    eventType: "admin_order_purchase", status: input.purchase.status || (amount == null ? "unpriced" : "paid"),
+    providerEventId: `order:${transactionId}:${trial ? "trial" : amount == null ? "receipt" : "priced"}`,
+    eventType: "admin_order_purchase", status: trial ? "trial" : input.purchase.status || (amount == null ? "unpriced" : "paid"),
     occurredAt: new Date(purchasedAt),
     currency: input.purchase.currency,
     payload: { ...input.purchase, originalTransactionId: input.originalTransactionId, productId: input.productId },
@@ -48,6 +51,8 @@ export function appleStorePurchase(
   transaction: {
     transactionId?: string;
     purchaseDate?: number;
+    originalPurchaseDate?: number;
+    expiresDate?: number;
     environment?: string;
     price?: number;
     currency?: string;
@@ -61,10 +66,13 @@ export function appleStorePurchase(
       !["Production", "Sandbox"].includes(environment || "") ||
       transaction.inAppOwnershipType === "FAMILY_SHARED") return undefined;
   const amount = Number.isSafeInteger(price) && price! >= 0 && /^[A-Z]{3}$/.test(currency || "") ? price! / 1000 : undefined;
+  const date = (value?: number) => value && Number.isFinite(new Date(value).getTime()) ? new Date(value).toISOString() : undefined;
   return {
     transactionId, purchasedAt: new Date(purchaseDate).toISOString(),
     environment: environment === "Sandbox" ? "sandbox" : "production",
     amount, currency: amount == null ? undefined : currency,
+    subscriptionStartedAt: date(transaction.originalPurchaseDate),
+    periodEndsAt: date(transaction.expiresDate),
     storefront: /^[A-Z]{3}$/.test(transaction.storefront || "") ? transaction.storefront : undefined,
     trial: transaction.offerDiscountType === "FREE_TRIAL",
   };

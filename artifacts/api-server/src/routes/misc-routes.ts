@@ -380,7 +380,7 @@ export function registerMiscRoutes(
         environment: filter(req.query.environment, ["production", "sandbox", "unknown"]),
         device: filter(req.query.device, ["iphone", "ipad", "ios", "android", "android-tablet", "androidtv",
           "firetv", "macos", "tvos", "tizen", "webos", "web", "tv"]),
-        status: filter(req.query.status, ["paid", "unpriced", "refunded", "partially_refunded", "revoked", "unverified", "grant"]),
+        status: filter(req.query.status, ["paid", "trial", "unpriced", "refunded", "partially_refunded", "revoked", "unverified", "grant"]),
         search: typeof req.query.search === "string" ? req.query.search.trim().slice(0, 200) : "",
         page, limit: 50,
       }));
@@ -743,6 +743,8 @@ export function registerMiscRoutes(
         "subscription.expiresAt": expiresAtDate,
       };
       const unsetFields: any = {};
+      if (result.renewsAt !== undefined || !isSameTxn)
+        setFields["subscription.renewsAt"] = result.renewsAt ? new Date(result.renewsAt) : null;
       if (result.signedDate) {
         setFields['subscription.appleSignedProof'] = true;
         setFields['subscription.lastSignedDate'] = new Date(result.signedDate);
@@ -753,8 +755,9 @@ export function registerMiscRoutes(
       } else {
         setFields["subscription.receipt"] = credential;
       }
-      if (!isSameTxn && !existingSub?.startedAt)
-        setFields["subscription.startedAt"] = new Date();
+      const subscriptionStart = result.purchase?.subscriptionStartedAt ?? result.subscriptionStartedAt;
+      if (existingSub?.originalTransactionId !== result.originalTransactionId || !existingSub?.startedAt)
+        setFields["subscription.startedAt"] = subscriptionStart ? new Date(subscriptionStart) : new Date();
       const op: any = { $set: setFields };
       if (Object.keys(unsetFields).length) op.$unset = unsetFields;
       {

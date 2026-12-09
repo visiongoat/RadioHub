@@ -268,6 +268,7 @@ export function registerIapValidationRoutes(app: Express) {
                                 "subscription.isActive": true,
                                 "subscription.lastVerifiedAt": new Date(),
                                 "subscription.expiresAt": expiresAtDate,
+                                "subscription.renewsAt": result.renewsAt ? new Date(result.renewsAt) : null,
                             };
                             if (result.signedDate) {
                                 update['subscription.appleSignedProof'] = true;
@@ -280,8 +281,9 @@ export function registerIapValidationRoutes(app: Express) {
                             else {
                                 update["subscription.receipt"] = receipt;
                             }
-                            if (!existingSub?.startedAt)
-                                update["subscription.startedAt"] = new Date();
+                            const subscriptionStart = result.purchase?.subscriptionStartedAt ?? result.subscriptionStartedAt;
+                            if (existingSub?.originalTransactionId !== result.originalTransactionId || !existingSub?.startedAt)
+                                update["subscription.startedAt"] = subscriptionStart ? new Date(subscriptionStart) : new Date();
                             const { $unset, ...setFields } = update as any;
                             const op: any = { $set: setFields };
                             if ($unset)
@@ -295,6 +297,8 @@ export function registerIapValidationRoutes(app: Express) {
                                 "subscription.lastVerifiedAt": new Date(),
                                 "subscription.expiresAt": expiresAtDate,
                             };
+                            if (result.renewsAt !== undefined)
+                                sameTxnSet["subscription.renewsAt"] = result.renewsAt ? new Date(result.renewsAt) : null;
                             if (result.signedDate) {
                                 sameTxnSet['subscription.appleSignedProof'] = true;
                                 sameTxnSet['subscription.lastSignedDate'] = new Date(result.signedDate);

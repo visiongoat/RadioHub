@@ -397,6 +397,8 @@ async function handleSubscriptionNotification(res: Response, sub: SubscriptionNo
         "subscription.productId": productId,
     };
     const unsetOps: Record<string, string> = {};
+    if (isDowngrade || notificationType === SUB_IN_GRACE_PERIOD)
+        setOps["subscription.renewsAt"] = null;
     if (eventTimeMs > 0)
         setOps["subscription.lastGoogleEventTime"] = new Date(Math.max(eventTimeMs, storedMs || 0));
     let auditPlan = plan ?? existingSub.plan ?? "";
@@ -414,6 +416,8 @@ async function handleSubscriptionNotification(res: Response, sub: SubscriptionNo
             if (verified.valid && verified.expiresAt) {
                 order = verified.googleOrder;
                 setOps["subscription.expiresAt"] = new Date(verified.expiresAt);
+                if (verified.renewsAt !== undefined)
+                    setOps["subscription.renewsAt"] = verified.renewsAt ? new Date(verified.renewsAt) : null;
                 if (verified.originalTransactionId) {
                     setOps["subscription.transactionId"] = verified.originalTransactionId;
                 }
