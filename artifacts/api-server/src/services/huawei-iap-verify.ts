@@ -110,7 +110,8 @@ function normalizeHuaweiSubscription(current: any) {
   const order = [0, 2].includes(current.purchaseState) && typeof current.orderId === "string" && current.orderId &&
     purchaseTime.getTime() > 0 
     ? { transactionId: current.orderId, purchasedAt: purchaseTime.toISOString(),
-        environment: sandbox ? "sandbox" as const : "production" as const, amount: orderCurrency && Number.isSafeInteger(current.price) && current.price >= 0 ? current.price / 100 : undefined, currency: orderCurrency }
+        environment: sandbox ? "sandbox" as const : "production" as const, amount: orderCurrency && Number.isSafeInteger(current.price) && current.price >= 0 ? current.price / 100 : undefined, currency: orderCurrency,
+        billingCountry: typeof current.country === "string" && /^[A-Z]{2}$/.test(current.country) ? current.country : undefined }
     : undefined;
   return {
     order,

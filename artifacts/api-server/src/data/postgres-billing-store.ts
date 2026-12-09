@@ -9,7 +9,7 @@ import type { HuaweiSubscription } from "../services/huawei-iap-verify";
 export const billingStore: string = "postgres";
 
 export interface BillingEvent {
-  provider: "apple" | "google" | "stripe" | "paddle" | "huawei" | "amazon";
+  provider: "apple" | "google" | "stripe" | "paddle" | "huawei" | "amazon" | "admin";
   providerEventId: string;
   userId?: string | null;
   eventType: string;
@@ -64,7 +64,9 @@ export async function pgFindSubscriptionUser(criteria: {
   return result.rows[0]?.user_id || null;
 }
 
-export async function pgUpsertSubscription(userId: string, patch: Record<string, any>): Promise<void> {
+export async function pgUpsertSubscription(
+  userId: string, patch: Record<string, any>, options?: { adminGrant: true; actor?: string },
+): Promise<void> {
   await ensurePostgresUser(userId);
   await withLockedSubscription(userId, async (client, current) => {
     const verifiedPatch = {...patch};
@@ -81,6 +83,17 @@ export async function pgUpsertSubscription(userId: string, patch: Record<string,
     }
     delete verifiedPatch.appleSignedProof;
     await writeSubscription(client, userId, current, verifiedPatch);
+    if (options?.adminGrant && verifiedPatch.platform === "admin" &&
+        verifiedPatch.isActive === true && verifiedPatch.plan !== "none" &&
+        !(current.platform === "admin" && current.isActive && current.plan === verifiedPatch.plan &&
+          new Date(current.expiresAt || 0).getTime() === new Date(verifiedPatch.expiresAt || 0).getTime())) {
+      const occurredAt = verifiedPatch.lastVerifiedAt instanceof Date ? verifiedPatch.lastVerifiedAt : new Date();
+      await insertBillingEvent(client, {
+        provider: "admin", providerEventId: `grant:${crypto.randomUUID()}`, userId,
+        eventType: "admin_entitlement_grant", status: "grant", plan: verifiedPatch.plan, occurredAt,
+        payload: { actor: options.actor, expiresAt: verifiedPatch.expiresAt ?? null },
+      });
+    }
   });
 }
 
@@ -429,9 +442,13 @@ async function insertBillingEvent(client: Pick<PoolClient, "query">, event: Bill
     `INSERT INTO payment_events(id,provider,provider_event_id,user_id,event_type,status,plan,
        amount_minor,currency,occurred_at,payload)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
-     ON CONFLICT (provider,provider_event_id) DO UPDATE SET user_id=EXCLUDED.user_id
+     ON CONFLICT (provider,provider_event_id) DO UPDATE SET
+       user_id=COALESCE(payment_events.user_id,EXCLUDED.user_id),
+       payload=EXCLUDED.payload || payment_events.payload
      WHERE payment_events.event_type='admin_order_purchase' AND EXCLUDED.event_type='admin_order_purchase'
-       AND payment_events.user_id IS NULL AND EXCLUDED.user_id IS NOT NULL
+       AND (payment_events.user_id IS NULL OR EXCLUDED.user_id IS NULL OR payment_events.user_id=EXCLUDED.user_id)
+       AND ((payment_events.user_id IS NULL AND EXCLUDED.user_id IS NOT NULL)
+         OR NOT payment_events.payload @> EXCLUDED.payload)
      RETURNING id`,
     [crypto.randomUUID(), event.provider, event.providerEventId, event.userId || null,
       event.eventType, event.status, event.plan || null, event.amountMinor ?? null,

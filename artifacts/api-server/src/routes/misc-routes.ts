@@ -1,4 +1,4 @@
-import { pgRecordStorePurchase } from "../data/admin-order-events";
+import { pgRecordStorePurchase, withReportedPurchaseDevice } from "../data/admin-order-events";
 import { recordVerifiedGoogleOrder } from "../services/google-play-order-reporting";
 import { pgAdminOrders } from "../data/postgres-admin-orders";
 import { adminProfileDiscovery } from '../utils/admin-profile-discovery';
@@ -376,9 +376,11 @@ export function registerMiscRoutes(
     const page = Math.max(1, Math.min(100000, Math.floor(Number(req.query.page) || 1)));
     try {
       res.json(await pgAdminOrders({
-        provider: filter(req.query.provider, ["apple", "google", "amazon", "huawei", "paddle", "stripe"]),
+        provider: filter(req.query.provider, ["apple", "google", "amazon", "huawei", "paddle", "stripe", "legacy", "admin"]),
         environment: filter(req.query.environment, ["production", "sandbox", "unknown"]),
-        status: filter(req.query.status, ["paid", "unpriced", "refunded", "partially_refunded", "revoked"]),
+        device: filter(req.query.device, ["iphone", "ipad", "ios", "android", "android-tablet", "androidtv",
+          "firetv", "macos", "tvos", "tizen", "webos", "web", "tv"]),
+        status: filter(req.query.status, ["paid", "unpriced", "refunded", "partially_refunded", "revoked", "unverified", "grant"]),
         search: typeof req.query.search === "string" ? req.query.search.trim().slice(0, 200) : "",
         page, limit: 50,
       }));
@@ -763,9 +765,9 @@ export function registerMiscRoutes(
       }
       if (result.purchase) await pgRecordStorePurchase({
         provider: "apple", userId, plan, productId: result.productId,
-        originalTransactionId: result.originalTransactionId, purchase: result.purchase,
+        originalTransactionId: result.originalTransactionId, purchase: withReportedPurchaseDevice(result.purchase, req.headers, platform),
       });
-      if (result.googleOrder) await recordVerifiedGoogleOrder(result.googleOrder, userId, plan, result.productId);
+      if (result.googleOrder) await recordVerifiedGoogleOrder(result.googleOrder, userId, plan, result.productId, undefined, req.headers);
       res.json({
         success: true,
         plan,
@@ -893,6 +895,7 @@ export function registerMiscRoutes(
           await pgUpsertSubscription(
             req.params.id,
             update.patch!,
+            { adminGrant: true, actor: (req.session as any).adminAuth?.username },
           );
           const identity = await pgFindUserById(req.params.id);
           const subscription = await pgGetSubscription(req.params.id);

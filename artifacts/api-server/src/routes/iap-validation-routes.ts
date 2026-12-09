@@ -1,4 +1,4 @@
-import { pgRecordStorePurchase } from "../data/admin-order-events";
+import { pgRecordStorePurchase, withReportedPurchaseDevice } from "../data/admin-order-events";
 import { recordVerifiedGoogleOrder } from "../services/google-play-order-reporting";
 import type { Express, Request, Response } from "express";
 import { createHash } from "crypto";
@@ -338,9 +338,9 @@ export function registerIapValidationRoutes(app: Express) {
                 try {
                     if (result.purchase) await pgRecordStorePurchase({
                         provider: "apple", userId: targetUserId, plan, productId: result.productId,
-                        originalTransactionId: result.originalTransactionId, purchase: result.purchase,
+                        originalTransactionId: result.originalTransactionId, purchase: withReportedPurchaseDevice(result.purchase, req.headers, platformTyped),
                     });
-                    if (result.googleOrder) await recordVerifiedGoogleOrder(result.googleOrder, targetUserId, plan, result.productId);
+                    if (result.googleOrder) await recordVerifiedGoogleOrder(result.googleOrder, targetUserId, plan, result.productId, undefined, req.headers);
                 } catch (error) {
                     logger.error("[IAP] Verified order could not be recorded", error);
                     return finish(503, { valid: true, code: "persist_error", error: "Could not record verified order" },

@@ -1,3 +1,4 @@
+import { loginDevice } from "../auth/admin-device-history";
 import { pgRecordBillingEvent, type BillingEvent } from "./postgres-billing-store";
 
 export type StorePurchase = {
@@ -7,6 +8,9 @@ export type StorePurchase = {
   amount?: number;
   currency?: string;
   storefront?: string;
+  billingCountry?: string;
+  purchaseDevice?: string;
+  paymentMethod?: string;
   trial?: boolean;
   status?: "paid" | "unpriced";
 };
@@ -64,4 +68,16 @@ export function appleStorePurchase(
     storefront: /^[A-Z]{3}$/.test(transaction.storefront || "") ? transaction.storefront : undefined,
     trial: transaction.offerDiscountType === "FREE_TRIAL",
   };
+}
+
+export function withReportedPurchaseDevice(
+  purchase: StorePurchase, headers: Record<string, unknown>, platform: string,
+): StorePurchase {
+  const age = Date.now() - Date.parse(purchase.purchasedAt);
+  if (age < -60_000 || age > 5 * 60_000) return purchase;
+  const device = loginDevice(headers, platform === "tvos" ? "tv" : undefined, platform);
+  const supported = platform === "android"
+    ? ["android", "android-tablet", "androidtv"]
+    : ["ios", "ipad", "iphone", "macos", "tvos"];
+  return device && supported.includes(device) ? { ...purchase, purchaseDevice: device } : purchase;
 }

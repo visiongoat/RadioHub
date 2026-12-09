@@ -1,3 +1,4 @@
+import { registerAccountAcquisition } from "./auth/account-acquisition";
 import {registerTvAtmosphereRoutes} from './routes/tv-atmosphere-routes';
 import {registerStationChatRoutes} from './routes/station-chat-routes';
 import { pruneExpiredStationChatMessages } from './data/station-chat-retention';
@@ -782,6 +783,7 @@ export async function registerRoutes(app: Express, options?: RegisterRoutesOptio
   }
   registerRegionsRecommendationsRoutes(app, deps);
   registerWebPushRoutes(app, deps);
+  registerAccountAcquisition(app);
   registerMiscRoutes(app, deps, { apiOnly: isApiOnly });
   registerPublicFeedbackRoutes(app);
   registerStationSubmissionRoutes(app);

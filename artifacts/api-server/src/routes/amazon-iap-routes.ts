@@ -1,3 +1,5 @@
+import { loginDevice } from "../auth/admin-device-history";
+import { pgRecordStorePurchase } from "../data/admin-order-events";
 import type { Express } from "express";
 import { rateLimit } from "express-rate-limit";
 import { findActiveAuthToken } from "../data/auth-token-store";
@@ -31,6 +33,17 @@ export function registerAmazonIapRoutes(app: Express) {
       const result = await pgApplyAmazonSubscription(token.userId, receiptIdentity, proof, verified);
       if (result === "conflict") return void res.status(409).json({ error: "Purchase belongs to another MegaRadio account" });
       if (verified.kind !== "active" || result === "inactive") return void res.status(422).json({ error: "Expired Amazon purchase" });
+      const device = loginDevice(req.headers, token.deviceType);
+      const age = Date.now() - verified.purchaseDate.getTime();
+      if (req.body.claim && age >= 0 && age <= 5 * 60_000 && (device === "firetv" || device === "androidtv")) {
+        await pgRecordStorePurchase({
+          provider: "amazon", userId: token.userId, plan: verified.plan, productId: verified.sku,
+          originalTransactionId: receiptIdentity,
+          purchase: { transactionId: receiptIdentity, purchasedAt: verified.purchaseDate.toISOString(),
+            environment: verified.isTest ? "sandbox" : "production", purchaseDevice: "firetv",
+            trial: !!verified.freeTrialEndDate && verified.freeTrialEndDate > verified.purchaseDate },
+        });
+      }
       res.json({ ok: true, plan: verified.plan, validUntil: verified.expiresAt.toISOString() });
     } catch {
       logger.error("[IAP] Amazon receipt processing failed");
