@@ -63,7 +63,7 @@ export async function processPaddleEvent(event: Data, options: {
 }): Promise<{ outcome: string; tv?: { code: string; codeId: string; userId: string; plan: string; transactionId: string } }> {
   const eventId = text(event.event_id), type = text(event.event_type), occurredAt = date(event.occurred_at), data = event.data;
   if (!eventId || !occurredAt || !data || typeof data !== "object") throw new Error("Invalid Paddle event envelope");
-  const receipt = { provider: "paddle" as const, providerEventId: eventId, eventType: type, occurredAt, payload: event };
+  const receipt = { provider: "paddle" as const, providerEventId: eventId, eventType: type, occurredAt, payload: { ...event, billingEnvironment: process.env.PADDLE_ENVIRONMENT === "sandbox" ? "sandbox" : "production" } };
   const ignored = async (reason: string) => {
     await pgRecordBillingEvent({ ...receipt, status: reason });
     return { outcome: reason };

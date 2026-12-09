@@ -1,3 +1,4 @@
+import type { StorePurchase } from "../data/admin-order-events";
 import { JWT } from "google-auth-library";
 import { logger } from "../utils/logger";
 import { isAppleSignedTransaction, verifyAppleSignedTransaction } from './apple-signed-transaction';
@@ -44,6 +45,8 @@ export interface ValidationSuccess {
   productId: string;
   environment?: "production" | "sandbox";
   signedDate?: number;
+  purchase?: StorePurchase;
+  googleOrder?: { id: string; environment: "production" | "sandbox"; purchasedAt?: string };
 }
 
 export interface ValidationFailure {
@@ -130,6 +133,10 @@ export async function verifyAppleReceipt(
       isLifetime: true,
       productId,
       environment: env,
+      ...(match.transaction_id && Number(match.purchase_date_ms) > 0 ? {
+        purchase: { transactionId: String(match.transaction_id), purchasedAt: new Date(Number(match.purchase_date_ms)).toISOString(),
+          environment: env, trial: match.is_trial_period === "true" || match.in_app_ownership_type === "FAMILY_SHARED" },
+      } : {}),
     };
   }
 
@@ -168,6 +175,10 @@ export async function verifyAppleReceipt(
     isLifetime: false,
     productId,
     environment: env,
+    ...(newest.transaction_id && Number(newest.purchase_date_ms) > 0 ? {
+      purchase: { transactionId: String(newest.transaction_id), purchasedAt: new Date(Number(newest.purchase_date_ms)).toISOString(),
+        environment: env, trial: newest.is_trial_period === "true" || newest.in_app_ownership_type === "FAMILY_SHARED" },
+    } : {}),
   };
 }
 
@@ -239,6 +250,8 @@ export async function verifyGoogleReceipt(
       valid: true,
       expiresAt: null,
       originalTransactionId: orderId,
+      googleOrder: { id: orderId, environment: data.purchaseType === 0 ? "sandbox" : "production",
+        purchasedAt: googlePurchaseAt(data.purchaseTimeMillis) },
       isLifetime: true,
       productId,
     };
@@ -266,9 +279,35 @@ export async function verifyGoogleReceipt(
     valid: true,
     expiresAt: expiresMs,
     originalTransactionId: txnId,
+    ...(data.orderId && paymentState !== 2 ? {
+      googleOrder: { id: String(data.orderId), environment: data.purchaseType === 0 ? "sandbox" : "production",
+        purchasedAt: !String(data.orderId).includes("..") ? googlePurchaseAt(data.startTimeMillis) : undefined },
+    } : {}),
     isLifetime: false,
     productId,
   };
+}
+
+
+function googlePurchaseAt(value: unknown): string | undefined {
+  const millis = Number(value);
+  return millis > 0 && Number.isFinite(new Date(millis).getTime()) ? new Date(millis).toISOString() : undefined;
+}
+
+export async function fetchGooglePlayOrder(orderId: string): Promise<any> {
+  const client = getGoogleAuthClient();
+  const pkg = process.env.GOOGLE_PLAY_PACKAGE_NAME;
+  if (!client || !pkg || !/^GPA\.[a-zA-Z0-9.-]{1,120}$/.test(orderId)) return null;
+  try {
+    const { data } = await client.request<any>({
+      url: `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${encodeURIComponent(pkg)}/orders/${encodeURIComponent(orderId)}`,
+      timeout: 3500,
+      retry: false,
+    });
+    return data?.orderId === orderId ? data : null;
+  } catch {
+    return null;
+  }
 }
 
 /**

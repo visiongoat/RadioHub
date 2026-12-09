@@ -1,3 +1,4 @@
+import { appleStorePurchase, pgRecordStorePurchase } from "../data/admin-order-events";
 import type { Express, Request, Response } from "express";
 import express from "express";
 import crypto from "crypto";
@@ -115,7 +116,12 @@ interface TransactionInfo {
     inAppOwnershipType?: string;
     revocationDate?: number;
     revocationReason?: number;
+    revocationPercentage?: number;
+    price?: number;
+    currency?: string;
+    offerDiscountType?: string;
     environment: "Sandbox" | "Production";
+    storefront?: string;
 }
 interface RenewalInfo {
     originalTransactionId: string;
@@ -128,6 +134,7 @@ interface RenewalInfo {
 }
 const APPLE_NOTIFICATION_TYPES = new Set([
     "SUBSCRIBED",
+    "ONE_TIME_CHARGE",
     "DID_RENEW",
     "DID_CHANGE_RENEWAL_STATUS",
     "DID_CHANGE_RENEWAL_PREF",
@@ -281,6 +288,11 @@ export function registerAppleWebhookRoutes(app: Express) {
         }
         const originalTransactionId = txnInfo?.originalTransactionId || renewalInfo?.originalTransactionId || "";
         const productId = txnInfo?.productId || renewalInfo?.productId || "";
+        const appleEnvironment = txnInfo?.environment || notification.data?.environment;
+        const appleDetails = {
+            environment: appleEnvironment === "Production" || appleEnvironment === "Sandbox" ? appleEnvironment : undefined,
+            storefront: txnInfo?.storefront && /^[A-Z]{3}$/.test(txnInfo.storefront) ? txnInfo.storefront : undefined,
+        };
         if (!originalTransactionId) {
             logger.log(`[apple-webhook] no originalTransactionId in ${notificationType}/${subtype} uuid=${notificationUUID}`);
             await safeAudit({
@@ -295,25 +307,46 @@ export function registerAppleWebhookRoutes(app: Express) {
             });
             return void res.status(200).json({ ok: true, skipped: "no_originalTransactionId" });
         }
-        // Locate the user we previously attached this transaction to. If we
-        // never saw the receipt (user might have purchased on another platform
-        // and never validated), we ack 200 — there's nothing to mutate.
+        // Apple can notify us before the device claims its receipt. Keep the
+        // verified facts so the event can be reconciled after a successful claim.
         const postgresUserId = await pgFindSubscriptionUser({ originalTransactionId });
+        const verifiedPurchase = txnInfo ? appleStorePurchase({ ...txnInfo, environment: appleEnvironment }) : undefined;
+        const appleOrderDetails = {
+            ...appleDetails, purchase: verifiedPurchase,
+            revocationPercentage: txnInfo?.revocationPercentage,
+            revocationDate: txnInfo?.revocationDate,
+            ownership: txnInfo?.inAppOwnershipType,
+        };
+        const purchasePlan = PRODUCT_TO_PLAN[productId];
+        if (verifiedPurchase && purchasePlan && ["SUBSCRIBED", "DID_RENEW", "ONE_TIME_CHARGE", "OFFER_REDEEMED"].includes(notificationType)) {
+            try {
+                await pgRecordStorePurchase({ provider: "apple", userId: postgresUserId,
+                    plan: purchasePlan, productId, originalTransactionId, purchase: verifiedPurchase });
+            } catch (error) {
+                logger.error("[apple-webhook] Could not record order", error);
+                return void res.status(503).json({ error: "Could not record Apple order" });
+            }
+        }
+        if (notificationType === "ONE_TIME_CHARGE") return void res.status(200).json({ ok: true });
         const user = postgresUserId ? { _id: postgresUserId, subscription: await pgGetSubscription(postgresUserId) } : null;
         if (!user) {
             logger.log(`[apple-webhook] no matching user for txn=${originalTransactionId} type=${notificationType}`);
-            await safeAudit({
-                platform: "ios",
-                result: "success",
-                productId,
-                originalTransactionId,
-                providerCode: `${notificationType}:no_user`,
-                statusCode: 200,
-                errorMessage: "",
-                ip,
-                userAgent,
-                durationMs: Date.now() - startedAt,
-            });
+            try {
+                await pgRecordBillingEvent({
+                    provider: "apple", providerEventId: `unlinked:${notificationUUID}`,
+                    eventType: "iap_audit", status: "success",
+                    plan: PRODUCT_TO_PLAN[productId] || null,
+                    occurredAt: notification.signedDate ? new Date(notification.signedDate) : undefined,
+                    payload: {
+                        ...appleOrderDetails, platform: "ios", productId, originalTransactionId, notificationType,
+                        transactionId: txnInfo?.transactionId, providerCode: `${notificationType}:no_user`,
+                        statusCode: 200, durationMs: Date.now() - startedAt,
+                    },
+                });
+            } catch (error) {
+                logger.error("[apple-webhook] Could not record unlinked Apple notification", error);
+                return void res.status(500).json({ error: "Could not record Apple notification" });
+            }
             return void res.status(200).json({ ok: true, skipped: "no_user_for_transaction" });
         }
         const userId = (user as any)._id;
@@ -398,9 +431,9 @@ export function registerAppleWebhookRoutes(app: Express) {
                 const outcome = await pgApplySubscriptionEvent(String(userId), subscriptionPatch(setOps, unsetOps), {
                     provider: "apple", providerEventId: notificationUUID, userId: String(userId),
                     eventType: subtype ? `${notificationType}:${subtype}` : notificationType,
-                    status: "success", plan: auditPlan, occurredAt: new Date(notification.signedDate || Date.now()),
+                    status: "success", plan: purchasePlan || auditPlan, occurredAt: new Date(notification.signedDate || Date.now()),
                     payload: { notificationType, subtype, notificationUUID, productId, originalTransactionId,
-                        transactionId: txnInfo?.transactionId || null },
+                        transactionId: txnInfo?.transactionId || null, ...appleOrderDetails },
                 }, {
                     order: { field: "lastSignedDate", timestamp: incomingSignedDateMs, isDowngrade: !!isDowngrade },
                     ...({}),
@@ -418,6 +451,7 @@ export function registerAppleWebhookRoutes(app: Express) {
                 productId,
                 originalTransactionId,
                 transactionId: txnInfo?.transactionId,
+                ...appleDetails,
                 result: "persist_error",
                 providerCode: notificationType,
                 statusCode: 500,
@@ -436,6 +470,7 @@ export function registerAppleWebhookRoutes(app: Express) {
             productId,
             transactionId: txnInfo?.transactionId,
             originalTransactionId,
+            ...appleDetails,
             result: "success",
             providerCode: subtype ? `${notificationType}:${subtype}` : notificationType,
             statusCode: 200,
@@ -456,6 +491,8 @@ async function safeAudit(input: {
     productId?: string;
     transactionId?: string;
     originalTransactionId?: string;
+    environment?: "Sandbox" | "Production";
+    storefront?: string;
     result: "success" | "replay_blocked" | "invalid_receipt" | "expired" | "apple_error" | "google_error" | "missing_credentials" | "bad_request" | "persist_error" | "fatal_error";
     providerCode?: string;
     statusCode: number;

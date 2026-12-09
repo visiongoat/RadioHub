@@ -1,6 +1,9 @@
+import { pgRecordStorePurchase } from "../data/admin-order-events";
+import { recordVerifiedGoogleOrder } from "../services/google-play-order-reporting";
+import { pgAdminOrders } from "../data/postgres-admin-orders";
 import { adminProfileDiscovery } from '../utils/admin-profile-discovery';
 import { subscriptionAccess } from '@workspace/db-shared/subscription-access';
-import { refreshAmazonSubscription } from '../services/amazon-subscription';
+import { refreshAmazonSubscription } from "../services/amazon-subscription";
 import { adminSubscriptionPatch } from '../utils/admin-subscription-patch';
 import type { Express } from "express";
 import { socialLinkInput } from '../admin-social-link-input';
@@ -367,6 +370,23 @@ export function registerMiscRoutes(
       }
     }
   });
+  app.get("/api/admin/orders", requireAdmin, async (req, res) => {
+    const filter = (value: unknown, allowed: string[]) =>
+      typeof value === "string" && allowed.includes(value) ? value : "all";
+    const page = Math.max(1, Math.min(100000, Math.floor(Number(req.query.page) || 1)));
+    try {
+      res.json(await pgAdminOrders({
+        provider: filter(req.query.provider, ["apple", "google", "amazon", "huawei", "paddle", "stripe"]),
+        environment: filter(req.query.environment, ["production", "sandbox", "unknown"]),
+        status: filter(req.query.status, ["paid", "unpriced", "refunded", "partially_refunded", "revoked"]),
+        search: typeof req.query.search === "string" ? req.query.search.trim().slice(0, 200) : "",
+        page, limit: 50,
+      }));
+    } catch (error) {
+      logger.error({ err: error }, "Could not load admin orders");
+      res.status(503).json({ error: "Could not load orders" });
+    }
+  });
   app.get("/api/admin/users", requireAdmin, async (req, res) => {
     try {
       const page = Math.max(1, parseInt(req.query.page as string) || 1);
@@ -440,6 +460,8 @@ export function registerMiscRoutes(
             profilePicture: user.profilePicture || "",
             ...adminProfileDiscovery(user),
             authProvider: user.authProvider || "email",
+            username: user.username || null,
+            devices: user.devices || [],
             googleId: user.googleId || "",
             followers: user.followersCount || 0,
             favorites: user.favoriteCount || 0,
@@ -739,6 +761,11 @@ export function registerMiscRoutes(
           subscriptionPatch(setFields, unsetFields),
         );
       }
+      if (result.purchase) await pgRecordStorePurchase({
+        provider: "apple", userId, plan, productId: result.productId,
+        originalTransactionId: result.originalTransactionId, purchase: result.purchase,
+      });
+      if (result.googleOrder) await recordVerifiedGoogleOrder(result.googleOrder, userId, plan, result.productId);
       res.json({
         success: true,
         plan,
