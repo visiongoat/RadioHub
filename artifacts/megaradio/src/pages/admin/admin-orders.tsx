@@ -19,7 +19,7 @@ const PLANS: Record<string, string> = {
   premium_yearly: "Premium yearly", premium_lifetime: "Premium lifetime", remove_ads: "Remove Ads",
 };
 const STATUSES: Record<string, string> = {
-  paid: "Paid", unpriced: "Amount unavailable", refunded: "Refunded",
+  paid: "Paid", trial: "Free trial", unpriced: "Amount unavailable", refunded: "Refunded",
   partially_refunded: "Partial refund", revoked: "Revoked", unverified: "Unverified import", grant: "Admin grant",
 };
 const ENVIRONMENTS: Record<string, string> = { production: "Live", sandbox: "Test", unknown: "Unknown" };
@@ -34,9 +34,10 @@ const ACQUISITION: Record<string, string> = {
   newsletter: "Newsletter", referral: "Referral", partner: "Partner",
 };
 const PAYMENT_METHODS: Record<string, string> = {
-  "app-store-billing": "App Store billing", "google-play-billing": "Google Play Billing",
-  "amazon-appstore-billing": "Amazon IAP", "huawei-iap": "Huawei IAP", "stripe-checkout": "Stripe Checkout",
-  "paddle-checkout": "Paddle Checkout", card: "Card", paypal: "PayPal", apple_pay: "Apple Pay",
+  "app-store-billing": "App Store", "google-play-billing": "Google Play",
+  "amazon-appstore-billing": "Amazon Appstore", "huawei-iap": "Huawei AppGallery", "stripe-checkout": "Stripe",
+  "paddle-checkout": "Paddle", card: "Card", paypal: "PayPal", apple_pay: "Apple Pay",
+  amazon_pay: "Amazon Pay", amazonpay: "Amazon Pay",
   google_pay: "Google Pay", applepay: "Apple Pay", googlepay: "Google Pay",
   bank_transfer: "Bank transfer", wire_transfer: "Bank transfer", alipay: "Alipay",
   pix: "Pix", ideal: "iDEAL", blik: "BLIK", samsung_pay: "Samsung Pay", bancontact: "Bancontact",
@@ -61,6 +62,18 @@ function dateLabel(date: string | null) {
   return date && Number.isFinite(Date.parse(date)) ? dateFormatter.format(new Date(date)) : "—";
 }
 
+function PaymentLabel({ method }: { method?: string | null }) {
+  const label = PAYMENT_METHODS[method ?? ""];
+  if (!label) return <span aria-label="Payment method unavailable">—</span>;
+  return <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+    {(method === "app-store-billing" || label === "Apple Pay") &&
+      <svg aria-hidden="true" className="size-3.5 shrink-0" viewBox="0 0 24 24" fill="currentColor">
+        <path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701"/>
+      </svg>}
+    {label}
+  </span>;
+}
+
 type Order = {
   provider: string;
   transaction_id: string;
@@ -73,9 +86,13 @@ type Order = {
   storefront?: string | null;
   billing_country?: string | null;
   purchase_device?: string | null;
+  purchase_device_model?: string | null;
   checkout_origin?: string | null;
   payment_method?: string | null;
   acquisition_source?: string | null;
+  subscription_started_at?: string | null;
+  next_renewal_at?: string | null;
+  period_ends_at?: string | null;
   amount: number | null;
   minor_units: boolean;
   username: string | null;
@@ -198,11 +215,19 @@ export default function AdminOrders() {
                   <div className="font-medium">{PROVIDERS[order.provider] || order.provider}</div>
                   {order.checkout_origin && DEVICES[order.checkout_origin]
                     ? <div className="whitespace-nowrap text-xs text-muted-foreground">{DEVICES[order.checkout_origin]} → Web</div>
-                    : <div className="text-xs text-muted-foreground" title={order.purchase_device ? "Reported during checkout" : undefined}>{DEVICES[order.purchase_device ?? ""] ?? (order.provider === "admin" ? "Manual entitlement" : "Device unavailable")}</div>}
+                    : <div className="text-xs text-muted-foreground" title={order.purchase_device_model ? "Reported by merchant" : order.purchase_device ? "Reported during checkout" : undefined}>{order.purchase_device_model || (DEVICES[order.purchase_device ?? ""] ?? (order.provider === "admin" ? "Manual entitlement" : "Device unavailable"))}</div>}
                 </TableCell>
                 <TableCell><BillingCountry value={order.billing_country || order.storefront} /></TableCell>
-                <TableCell className="whitespace-nowrap">{PLANS[order.plan] || order.plan}</TableCell>
-                <TableCell className="text-sm">{PAYMENT_METHODS[order.payment_method ?? ""] ?? "—"}</TableCell>
+                <TableCell className="whitespace-nowrap">
+                  <div className="font-medium">{PLANS[order.plan] || order.plan}</div>
+                  {order.subscription_started_at && <div className="text-xs text-muted-foreground">Started {dateLabel(order.subscription_started_at)}</div>}
+                  {order.status === "trial" && order.period_ends_at &&
+                    <div className="text-xs text-muted-foreground">Trial ends {dateLabel(order.period_ends_at)}</div>}
+                  {order.next_renewal_at && <div className="text-xs text-muted-foreground">Next payment {dateLabel(order.next_renewal_at)}</div>}
+                  {!order.next_renewal_at && order.status !== "trial" && order.period_ends_at &&
+                    <div className="text-xs text-muted-foreground">Period ends {dateLabel(order.period_ends_at)}</div>}
+                </TableCell>
+                <TableCell className="text-sm"><PaymentLabel method={order.payment_method} /></TableCell>
                 <TableCell className="whitespace-nowrap text-sm">{ACQUISITION[order.acquisition_source ?? ""] ?? "—"}</TableCell>
                 <TableCell className="whitespace-nowrap text-right tabular-nums" title={order.amount == null ? "The provider amount is unavailable" : undefined}>{orderAmount(order)}</TableCell>
                 <TableCell>
