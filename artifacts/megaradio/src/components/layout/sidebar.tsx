@@ -26,6 +26,7 @@ import {
   Map,
   Eye,
   CreditCard,
+  ReceiptText,
   Key,
   X,
 } from "lucide-react";
@@ -40,6 +41,7 @@ interface NavigationItem {
 const navigation: NavigationItem[] = [
   { name: "Dashboard", href: "/admin/dashboard", icon: BarChart3 },
   { name: "Users", href: "/admin/users", icon: Users },
+  { name: "Orders", href: "/admin/orders", icon: ReceiptText },
 
   {
     name: "Apps & Devices",
