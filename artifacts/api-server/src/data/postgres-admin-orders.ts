@@ -26,7 +26,9 @@ export async function pgAdminOrders(filters: {
         o.order_kind,
         context.purchase_device,account.account_device,
         device.payload->>'purchaseDeviceModel' purchase_device_model,
-        o.checkout_origin,CASE WHEN o.status<>'trial' THEN o.payment_method END payment_method,acq.source acquisition_source,
+        o.checkout_origin,CASE WHEN o.status<>'trial' THEN COALESCE(wallet.merchant_method,o.payment_method) END payment_method,
+        CASE WHEN wallet.merchant_method IS NOT NULL THEN 'merchant_confirmed' END payment_method_source,
+        acq.source acquisition_source,
         o.currency,o.amount,o.minor_units,u.username,u.email,u.full_name,
         COALESCE(proof.payload->>'subscriptionStartedAt',s.started_at::text) subscription_started_at,
         CASE WHEN s.is_active AND s.renews_at>now() THEN s.renews_at END next_renewal_at,
@@ -42,6 +44,14 @@ export async function pgAdminOrders(filters: {
       LEFT JOIN payment_events device ON device.provider=o.provider AND device.user_id=o.resolved_user_id
         AND device.provider_event_id='order:'||o.transaction_id||':merchant-context'
         AND device.event_type='admin_order_purchase_context' AND device.status='confirmed'
+      CROSS JOIN LATERAL (
+        SELECT CASE WHEN o.provider='apple' AND o.environment='production' AND o.amount>0
+          AND o.status IN ('paid','refunded','partially_refunded')
+          AND (o.payment_method IS NULL OR o.payment_method='app-store-billing')
+          AND device.payload->>'paymentMethodSource'='merchant_confirmation'
+          AND device.payload->>'paymentMethod'='apple_pay'
+          THEN 'apple_pay' END merchant_method
+      ) wallet
       LEFT JOIN subscriptions s ON s.user_id=o.resolved_user_id
         AND o.plan IN ('premium_monthly','premium_quarterly','premium_yearly')
         AND (o.provider='apple' AND s.platform IN ('ios','macos','tvos') AND s.original_transaction_id=o.original_transaction_id
