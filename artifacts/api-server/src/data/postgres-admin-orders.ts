@@ -12,7 +12,7 @@ export async function pgAdminOrders(filters: {
     filtered AS MATERIALIZED (
       SELECT o.provider,o.transaction_id,o.plan,o.purchased_at,o.adjusted_at,o.status,
         o.environment,COALESCE(o.storefront,proof.payload->>'storefront') storefront,o.billing_country,
-        COALESCE(o.purchase_device,device.payload->>'purchaseDevice') purchase_device,
+        context.purchase_device,account.account_device,
         device.payload->>'purchaseDeviceModel' purchase_device_model,
         o.checkout_origin,CASE WHEN o.status<>'trial' THEN o.payment_method END payment_method,acq.source acquisition_source,
         o.currency,o.amount,o.minor_units,u.username,u.email,u.full_name,
@@ -41,10 +41,25 @@ export async function pgAdminOrders(filters: {
           OR o.provider='paddle' AND s.platform='paddle' AND s.paddle_subscription_id=paddle.subscription_id
           OR o.provider=CASE WHEN s.platform='android' THEN 'google' ELSE s.platform END
             AND (s.transaction_id=o.transaction_id OR s.original_transaction_id=o.original_transaction_id))
+      CROSS JOIN LATERAL (
+        SELECT COALESCE(o.purchase_device,proof.payload->>'purchaseDevice',device.payload->>'purchaseDevice') purchase_device
+      ) context
+      LEFT JOIN LATERAL (
+        SELECT CASE WHEN count(*)=1 THEN min(d.device) ELSE s.platform END account_device
+        FROM user_login_devices d
+        WHERE d.user_id=s.user_id AND d.device=ANY(CASE s.platform
+          WHEN 'ios' THEN ARRAY['ios','iphone','ipad']
+          WHEN 'macos' THEN ARRAY['macos']
+          WHEN 'tvos' THEN ARRAY['tvos']
+          WHEN 'android' THEN ARRAY['android','android-tablet','androidtv']
+          WHEN 'amazon' THEN ARRAY['firetv']
+          ELSE ARRAY[]::text[] END)
+        HAVING count(*)>0
+      ) account ON context.purchase_device IS NULL AND o.checkout_origin IS NULL
       WHERE ($1='all' OR o.provider=$1) AND ($2='all' OR COALESCE(o.environment,'unknown')=$2)
         AND ($3='all' OR o.status=$3)
-        AND ($8='all' OR COALESCE(o.purchase_device,device.payload->>'purchaseDevice')=$8 OR o.checkout_origin=$8)
-        AND ($4='' OR strpos(lower(concat_ws(' ',u.email,u.username,u.full_name,o.transaction_id,o.storefront,proof.payload->>'storefront',o.billing_country,o.purchase_device,device.payload->>'purchaseDeviceModel',o.checkout_origin,acq.source)),lower(ltrim($4,'@')))>0)
+        AND ($8='all' OR COALESCE(context.purchase_device,account.account_device)=$8 OR o.checkout_origin=$8)
+        AND ($4='' OR strpos(lower(concat_ws(' ',u.email,u.username,u.full_name,o.transaction_id,o.storefront,proof.payload->>'storefront',o.billing_country,context.purchase_device,account.account_device,device.payload->>'purchaseDeviceModel',o.checkout_origin)),lower(ltrim($4,'@')))>0)
     ),
     page AS (
       SELECT * FROM filtered ORDER BY GREATEST(purchased_at,adjusted_at) DESC,provider,transaction_id LIMIT $5 OFFSET $6
