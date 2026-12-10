@@ -67,6 +67,28 @@ function publicProfileHasPremium(row: PublicProfileSubscriptionRow): boolean {
   }).active;
 }
 
+export async function pgCommunityCardDetails(profileIds: string[], viewerId: string | null) {
+  if (!profileIds.length) return new Map<string, { isPremium: boolean; sharedFavoriteCount?: number }>();
+  const { rows } = await pool().query<PublicProfileSubscriptionRow & { id: string; shared_favorites: number | null }>(
+    `SELECT u.id,${publicProfileSubscriptionColumns},
+       CASE WHEN viewer.id IS NOT NULL AND u.id<>viewer.id THEN (
+         SELECT count(*)::int
+         FROM user_favorites theirs
+         JOIN user_favorites mine ON mine.station_id=theirs.station_id AND mine.user_id=viewer.id
+         JOIN stations s ON s.id=theirs.station_id
+         WHERE theirs.user_id=u.id AND (s.is_list_visible IS TRUE OR COALESCE(s.visibility_expires_at<=now(),false))
+       ) END AS shared_favorites
+     FROM users u LEFT JOIN subscriptions sub ON sub.user_id=u.id
+     LEFT JOIN users viewer ON viewer.id=$2 AND viewer.status='active'
+     WHERE u.id=ANY($1::text[]) AND u.is_public_profile=true AND u.status='active'`,
+    [profileIds, viewerId],
+  );
+  return new Map(rows.map(row => [row.id, {
+    isPremium: publicProfileHasPremium(row),
+    ...(row.shared_favorites !== null ? { sharedFavoriteCount: row.shared_favorites } : {}),
+  }]));
+}
+
 /** Recheck privacy and premium expiry before serving cached public profile data. */
 export async function pgPublicProfileCacheIdentity(value: string): Promise<string | null> {
   const result = await pool().query<{ id: string; revision: string } & PublicProfileSubscriptionRow>(
