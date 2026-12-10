@@ -1,9 +1,10 @@
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
 import { useState } from "react";
-import { Badge } from "@/components/ui/badge";
+import { Badge, badgeVariants } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { apiRequest } from "@/lib/queryClient";
@@ -53,6 +54,7 @@ function BillingCountry({ value }: { value?: string | null }) {
 }
 
 const REFUND_STYLE = "border-amber-200 bg-amber-50 text-amber-900";
+const PAID_STYLE = "border-emerald-200 bg-emerald-50 text-emerald-800";
 const dateFormatter = new Intl.DateTimeFormat("en-GB", {
   dateStyle: "medium", timeStyle: "short", timeZone: "Europe/Vienna",
 });
@@ -99,6 +101,7 @@ type Order = {
   subscription_started_at?: string | null;
   next_renewal_at?: string | null;
   period_ends_at?: string | null;
+  trial_history?: Pick<Order, "transaction_id" | "purchased_at" | "currency" | "amount" | "minor_units"> | null;
   amount: number | null;
   minor_units: boolean;
   username: string | null;
@@ -114,11 +117,44 @@ type OrdersResponse = OrderInsights & {
   limit: number;
 };
 
-function orderAmount(order: Order) {
+function orderAmount(order: Pick<Order, "amount" | "currency" | "minor_units">) {
   if (order.amount == null || !order.currency || !/^[A-Z]{3}$/.test(order.currency)) return "—";
   const formatter = new Intl.NumberFormat(undefined, { style: "currency", currency: order.currency, currencyDisplay: "code" });
   const digits = formatter.resolvedOptions().maximumFractionDigits ?? 2;
   return formatter.format(order.minor_units ? order.amount / 10 ** digits : order.amount);
+}
+
+function OrderStatus({ order }: { order: Order }) {
+  const label = STATUSES[order.status] || order.status;
+  const style = order.status === "paid" ? PAID_STYLE :
+    order.status.includes("refund") || order.status === "revoked" ? REFUND_STYLE : "";
+  const trial = order.trial_history;
+  if (!trial) return <Badge variant="outline" className={style}>{label}</Badge>;
+
+  return (
+    <Popover>
+      <PopoverTrigger type="button" aria-label={`${label}, view transaction history`}
+        className={badgeVariants({ variant: "outline", className: `${style} gap-1 hover:brightness-95` })}>
+        {label}<ChevronDown className="size-3" aria-hidden="true" />
+      </PopoverTrigger>
+      <PopoverContent align="end" aria-label="Transaction history" className="max-w-[calc(100vw-2rem)] space-y-3">
+        <h3 className="text-sm font-semibold">Transaction history</h3>
+        <ol className="space-y-2.5 text-xs">
+          <li>
+            <div className="flex justify-between gap-2 font-medium"><span>Free trial started</span><span>{orderAmount(trial)}</span></div>
+            <div className="text-muted-foreground">{dateLabel(trial.purchased_at)}</div>
+            <div className="break-all text-muted-foreground">{trial.transaction_id}</div>
+          </li>
+          <li className="border-t pt-2.5">
+            <div className="flex justify-between gap-2 font-medium"><span>First payment</span><span>{orderAmount(order)}</span></div>
+            <div className="text-muted-foreground">{dateLabel(order.purchased_at)}</div>
+            <div className="break-all text-muted-foreground">{order.transaction_id}</div>
+            {order.adjusted_at && <div className="mt-1 text-muted-foreground">{label} · {dateLabel(order.adjusted_at)}</div>}
+          </li>
+        </ol>
+      </PopoverContent>
+    </Popover>
+  );
 }
 
 function OrderFilter({ label, all, options, value, onChange }: {
@@ -143,7 +179,8 @@ export default function AdminOrders() {
   const query = useQuery<OrdersResponse>({
     queryKey: ["/api/admin/orders", filters],
     queryFn: async ({ signal }) => {
-      const params = new URLSearchParams({ ...filters, page: String(filters.page), country: isoCountryAliases(filters.country) });
+      const params = new URLSearchParams({ ...filters, page: String(filters.page), country: isoCountryAliases(filters.country),
+        groupTrialConversions: "true" });
       return (await apiRequest("GET", `/api/admin/orders?${params}`, { signal })).json();
     },
     placeholderData: keepPreviousData,
@@ -244,10 +281,7 @@ export default function AdminOrders() {
                 <TableCell className="whitespace-nowrap text-right tabular-nums" title={order.amount == null ? "The provider amount is unavailable" : undefined}>{orderAmount(order)}</TableCell>
                 <TableCell>
                   <div className="flex flex-wrap gap-1.5 whitespace-nowrap">
-                    <Badge variant="outline" className={
-                      order.status === "paid" ? "border-emerald-200 bg-emerald-50 text-emerald-800" :
-                      order.status.includes("refund") || order.status === "revoked" ? REFUND_STYLE : ""
-                    }>{STATUSES[order.status] || order.status}</Badge>
+                    <OrderStatus order={order} />
                     {order.environment !== "production" && <Badge variant="outline">{ENVIRONMENTS[order.environment || "unknown"]}</Badge>}
                   </div>
                 </TableCell>
