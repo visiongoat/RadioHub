@@ -33,7 +33,7 @@ import { deleteUserAuthTokens, findActiveAuthToken, revokeAuthToken } from '../d
 import { newPublicUserId, pgCreateUser, pgDeleteUser, pgFindUserByEmail, pgFindUserById, pgFindUserByIdentity, pgFindUserByResetToken, pgResetUserPassword, pgListUsers, pgRecentUserActivity, pgUpdateUser, pgUserManagementDetail, pgUserManagementStats, pgUserSocialByEmail, pgUserFollowState, pgUserSlugExists, userStore, } from '../data/postgres-user-store';
 import * as passwordStore from '../data/postgres-user-store';
 import { UserEngagementService, engagementStore } from '../services/user-engagement-service';
-import { pgFollowPage, pgIsFollowing, pgVisibleUserFavoriteCount } from '../data/postgres-engagement-store';
+import { pgCommunityCardDetails, pgFollowPage, pgIsFollowing, pgVisibleUserFavoriteCount } from '../data/postgres-engagement-store';
 import { notificationStore, pgCreateNotification } from '../data/postgres-notification-store';
 // Build the canonical set of enabled language codes for OAuth referer parsing.
 // Used to distinguish a real language prefix (`/en`, `/tr`) from a route name
@@ -157,6 +157,9 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
     // Accepts BOTH `q` and `search` for query (legacy compat).
     app.get("/api/users/search", async (req, res) => {
         res.set('X-Robots-Tag', 'noindex, nofollow');
+        res.set('Cache-Control', 'private, no-store');
+        res.set('CDN-Cache-Control', 'no-store');
+        res.set('Cloudflare-CDN-Cache-Control', 'no-store');
         try {
             const { q, search, page = 1, limit = 20, sortBy = 'newest' } = req.query;
             const limitNum = Math.min(Math.max(Math.trunc(Number(limit)) || 20, 1), 50);
@@ -169,17 +172,22 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
                 query: queryStr, status: 'active', publicOnly: true,
                 sortBy: sortKey, page: pageNum, limit: limitNum,
             });
-            const users = result.users.map((user: any) => ({
+            let cardDetails: Awaited<ReturnType<typeof pgCommunityCardDetails>> | undefined;
+            if (req.query.communityCards === '1') {
+                const token = req.get('authorization')?.match(/^Bearer (\S+)$/i)?.[1];
+                const viewerId = token ? (await findActiveAuthToken(token, false))?.userId ?? null : null;
+                cardDetails = await pgCommunityCardDetails(result.users.map(user => String(user._id)), viewerId);
+                res.vary('Authorization');
+            }
+            const users = result.users.filter(user => !cardDetails || cardDetails.has(String(user._id))).map((user: any) => ({
                 _id: user._id, ...publicUserIdentity(user), location: user.location, bio: user.bio,
                 followersCount: user.followersCount || 0, followingCount: user.followingCount || 0,
                 favoriteStationsCount: user.favoriteStationsCount || 0,
                 lastFavoritedAt: user.lastFavoritedAt,
                 createdAt: user.createdAt, slug: user.slug,
                 ...(sortByListening ? { totalListeningMinutes: user.totalListeningMinutes } : {}),
+                ...cardDetails?.get(String(user._id)),
             }));
-            res.set('Cache-Control', 'no-store');
-            res.set('CDN-Cache-Control', 'no-store');
-            res.set('Cloudflare-CDN-Cache-Control', 'no-store');
             const pages = Math.ceil(result.total / limitNum);
             return void res.json({
                 ...(sortByListening ? { sortBy: 'listening' } : {}), users,
