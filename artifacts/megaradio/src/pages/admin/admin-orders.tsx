@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { Badge } from "@/components/ui/badge";
@@ -7,8 +7,9 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { apiRequest } from "@/lib/queryClient";
-import { isoCountryCode } from "@/lib/iso-country-code";
+import { isoCountryAliases, isoCountryCode } from "@/lib/iso-country-code";
 import { AdminPage, AdminSection } from "./AdminPage";
+import { AdminOrderInsights, type OrderInsights } from "./AdminOrderInsights";
 
 const PROVIDERS: Record<string, string> = {
   apple: "App Store", google: "Google Play", amazon: "Amazon Appstore", huawei: "Huawei AppGallery",
@@ -23,6 +24,11 @@ const STATUSES: Record<string, string> = {
   partially_refunded: "Partial refund", revoked: "Revoked", unverified: "Unverified import", grant: "Admin grant",
 };
 const ENVIRONMENTS: Record<string, string> = { production: "Live", sandbox: "Test", unknown: "Unknown" };
+const PERIODS: Record<string, string> = { "1": "Today", "7": "Last 7 days", "30": "Last 30 days", "90": "Last 90 days" };
+const KINDS: Record<string, string> = {
+  initial: "First purchase", renewal: "Renewal", trial_conversion: "Trial converted", plan_change: "Plan change", one_time: "One-time purchase",
+  trial: "Trial", grant: "Admin grant", unknown: "Unclassified",
+};
 const DEVICES: Record<string, string> = {
   iphone: "iPhone", ipad: "iPad", ios: "iOS", android: "Android mobile", "android-tablet": "Android tablet",
   androidtv: "Android TV", firetv: "Fire TV", macos: "Mac", tvos: "Apple TV",
@@ -76,6 +82,7 @@ type Order = {
   purchased_at: string | null;
   adjusted_at: string | null;
   status: string;
+  order_kind?: string;
   environment: string | null;
   currency: string | null;
   storefront?: string | null;
@@ -95,12 +102,10 @@ type Order = {
   full_name: string | null;
 };
 
-type OrdersResponse = {
+type OrdersResponse = OrderInsights & {
   orders: Order[];
   total: number;
-  active: { total: number; monthly: number; quarterly: number; yearly: number };
-  salesToday: number;
-  refundsToday: number;
+  countries?: string[];
   page: number;
   limit: number;
 };
@@ -127,12 +132,14 @@ function OrderFilter({ label, all, options, value, onChange }: {
 }
 
 export default function AdminOrders() {
+  const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
-  const [filters, setFilters] = useState({ search: "", provider: "all", status: "all", environment: "all", device: "all", page: 1 });
+  const [filters, setFilters] = useState({ search: "", provider: "all", status: "all", environment: "all",
+    device: "all", period: "30", plan: "all", country: "all", kind: "all", page: 1 });
   const query = useQuery<OrdersResponse>({
     queryKey: ["/api/admin/orders", filters],
     queryFn: async ({ signal }) => {
-      const params = new URLSearchParams({ ...filters, page: String(filters.page) });
+      const params = new URLSearchParams({ ...filters, page: String(filters.page), country: isoCountryAliases(filters.country) });
       return (await apiRequest("GET", `/api/admin/orders?${params}`, { signal })).json();
     },
     placeholderData: keepPreviousData,
@@ -140,46 +147,44 @@ export default function AdminOrders() {
     refetchInterval: 30_000,
   });
   const { data } = query;
-  const metrics = [
-    ["Subscription sales today", data?.salesToday],
-    ["Refunds today", data?.refundsToday],
-    ["Active subscribers", data?.active.total],
-    ["Monthly", data?.active.monthly],
-    ["Quarterly", data?.active.quarterly],
-    ["Yearly", data?.active.yearly],
-  ] as const;
+  const countries = Object.fromEntries([...new Set((data?.countries ?? []).map(isoCountryCode).filter((code): code is string => !!code))]
+    .map(code => [code, REGION_DISPLAY.of(code) || code])
+    .sort((left, right) => left[1].localeCompare(right[1])));
   const pages = Math.max(1, Math.ceil((data?.total ?? 0) / (data?.limit ?? 50)));
-  const updateFilter = (key: "provider" | "status" | "environment" | "device", value: string) =>
+  const updateFilter = (key: Exclude<keyof typeof filters, "page" | "search">, value: string) =>
     setFilters(current => ({ ...current, [key]: value, page: 1 }));
 
   return (
     <AdminPage title="Orders" description="Purchases, refunds and admin grants · Europe/Vienna"
-      actions={<Button variant="outline" size="sm" disabled={query.isFetching} onClick={() => void query.refetch()}>
+      actions={<Button variant="outline" size="sm" disabled={query.isFetching} onClick={() => {
+        void query.refetch();
+        void queryClient.invalidateQueries({ queryKey: ["/api/admin/orders/finance"] });
+      }}>
         <RefreshCw className="mr-2 size-4" aria-hidden="true" /> Refresh
       </Button>}>
-      <section aria-label="Live subscription summary" className="grid grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-6">
-        {metrics.map(([label, value]) => (
-          <div className="rounded-xl border bg-card px-4 py-3.5 shadow-sm" key={label}>
-            <p className="text-sm text-muted-foreground">{label}</p>
-            <p className="mt-1 text-2xl font-semibold tabular-nums">{value?.toLocaleString() ?? "—"}</p>
-          </div>
-        ))}
-      </section>
-      <AdminSection title="Transactions" description="Amounts are customer charges. Store payouts are reported by each provider."
+      <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
+        <OrderFilter label="Date range" all="All time" options={PERIODS} value={filters.period} onChange={value => updateFilter("period", value)} />
+        <OrderFilter label="Store" all="All stores" options={PROVIDERS} value={filters.provider} onChange={value => updateFilter("provider", value)} />
+        <OrderFilter label="Plan" all="All plans" options={PLANS} value={filters.plan} onChange={value => updateFilter("plan", value)} />
+        <OrderFilter label="Country" all="All countries" options={countries} value={filters.country} onChange={value => updateFilter("country", value)} />
+      </div>
+      <AdminOrderInsights data={data} provider={filters.provider} providers={PROVIDERS} plans={PLANS}
+        currentDateLabel={dateLabel} periodLabel={PERIODS[filters.period] || "All time"} />
+      <AdminSection title="Transactions"
         bodyClassName="px-0 pb-0 sm:px-0 sm:pb-0">
         <div className="flex flex-wrap gap-2 px-4 pb-4 sm:px-5">
           <form className="flex w-full gap-2 sm:w-auto" onSubmit={(event) => {
             event.preventDefault();
             setFilters(current => ({ ...current, search: search.trim(), page: 1 }));
           }}>
-            <Input placeholder="Name, order ID, country or source" aria-label="Search orders" value={search}
+            <Input placeholder="Name, email or order ID" aria-label="Search orders" value={search}
               onChange={event => {
                 setSearch(event.target.value);
                 if (!event.target.value) setFilters(current => ({ ...current, search: "", page: 1 }));
               }} className="min-w-0 sm:w-72" />
             <Button type="submit" variant="outline">Search</Button>
           </form>
-          <OrderFilter label="Store" all="All stores" options={PROVIDERS} value={filters.provider} onChange={value => updateFilter("provider", value)} />
+          <OrderFilter label="Transaction type" all="All types" options={KINDS} value={filters.kind} onChange={value => updateFilter("kind", value)} />
           <OrderFilter label="Device" all="All devices" options={DEVICES} value={filters.device} onChange={value => updateFilter("device", value)} />
           <OrderFilter label="Status" all="All statuses" options={STATUSES} value={filters.status} onChange={value => updateFilter("status", value)} />
           <OrderFilter label="Environment" all="All environments" options={ENVIRONMENTS} value={filters.environment} onChange={value => updateFilter("environment", value)} />
@@ -199,6 +204,8 @@ export default function AdminOrders() {
                 <TableCell className="whitespace-nowrap tabular-nums">
                   <div className="font-medium">{dateLabel(order.purchased_at)}</div>
                   <div className="max-w-40 truncate text-xs text-muted-foreground" title={order.transaction_id}>{order.transaction_id}</div>
+                  {order.order_kind && !["unknown", "grant", "trial"].includes(order.order_kind) &&
+                    <div className="text-xs text-muted-foreground">{KINDS[order.order_kind]}</div>}
                   {order.adjusted_at && <div className="text-xs text-muted-foreground">{dateLabel(order.adjusted_at)} · {order.status === "revoked" ? "Revoked" : "Refund"}</div>}
                 </TableCell>
                 <TableCell>

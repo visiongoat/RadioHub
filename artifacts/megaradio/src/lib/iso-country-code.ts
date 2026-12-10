@@ -20,10 +20,16 @@ const codes = (
   ""
 ).trim().split(" ");
 const alpha3To2 = new Map(codes.map(pair => [pair.slice(0, 3), pair.slice(3)]));
+const alpha2To3 = new Map(codes.map(pair => [pair.slice(3), pair.slice(0, 3)]));
 const alpha2 = new Set(alpha3To2.values());
 
 export function isoCountryCode(value?: string | null): string | null {
   const code = value?.toUpperCase();
   if (!code) return null;
   return alpha3To2.get(code) ?? (alpha2.has(code) ? code : null);
+}
+
+export function isoCountryAliases(alpha2Code: string): string {
+  const alpha3Code = alpha2To3.get(alpha2Code);
+  return alpha3Code ? `${alpha2Code},${alpha3Code}` : alpha2Code;
 }
