@@ -67,12 +67,14 @@ function AppleLogo() {
   </svg>;
 }
 
-function PaymentLabel({ method }: { method?: string | null }) {
+function PaymentLabel({ method, source }: { method?: string | null; source?: string | null }) {
   const label = PAYMENT_METHODS[method ?? ""];
   if (!label) return <span className="text-muted-foreground" aria-label="Payment method unavailable" title="Payment method not reported">—</span>;
-  return <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
+  return <span className="inline-flex items-center gap-1.5 whitespace-nowrap"
+    title={source === "merchant_confirmed" ? "Confirmed by MegaRadio" : undefined}>
     {label === "Apple Pay" && <AppleLogo />}
     {label}
+    {source === "merchant_confirmed" && <span className="sr-only"> (confirmed by MegaRadio)</span>}
   </span>;
 }
 
@@ -93,6 +95,7 @@ type Order = {
   purchase_device_model?: string | null;
   checkout_origin?: string | null;
   payment_method?: string | null;
+  payment_method_source?: string | null;
   subscription_started_at?: string | null;
   next_renewal_at?: string | null;
   period_ends_at?: string | null;
@@ -237,7 +240,7 @@ export default function AdminOrders() {
                   {!order.next_renewal_at && order.status !== "trial" && order.period_ends_at &&
                     <div className="text-xs text-muted-foreground">Period ends {dateLabel(order.period_ends_at)}</div>}
                 </TableCell>
-                <TableCell className="text-sm"><PaymentLabel method={order.payment_method} /></TableCell>
+                <TableCell className="text-sm"><PaymentLabel method={order.payment_method} source={order.payment_method_source} /></TableCell>
                 <TableCell className="whitespace-nowrap text-right tabular-nums" title={order.amount == null ? "The provider amount is unavailable" : undefined}>{orderAmount(order)}</TableCell>
                 <TableCell>
                   <div className="flex flex-wrap gap-1.5 whitespace-nowrap">
