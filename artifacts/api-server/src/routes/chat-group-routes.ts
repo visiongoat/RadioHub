@@ -41,8 +41,8 @@ export function registerChatGroupRoutes(app:Express,requireAuth:RequestHandler){
  const register=(method:'get'|'post',path:string,run:(db:any,actor:string,req:any)=>Promise<any>)=>app[method]('/api/messages/groups'+path,requireAuth,...(method==='post'?[limiter]:[]),async(req:any,res)=>{
   res.setHeader('Cache-Control','private, no-store');
   const actor=req.session?.user?.userId||req.session?.userId;if(!actor)return void res.status(401).json({error:'Not authenticated'});
-  let db:any;try{db=await getPostgresPool().connect();await db.query('BEGIN');const result=await run(db,actor,req);await db.query('COMMIT');if((path===''&&method==='post')||path==='/:id/messages'||path==='/:id/respond'||path==='/:id/invite'||path==='/:id/delete')await Promise.all((result.notify||[actor]).map((userId:string)=>CacheManager.clearByPattern(`notifications:postgres:${userId}:`).catch(()=>{})));res.json(result.data??result);
-   if (path === '/:id/messages' || path === '/:id/delete' || path === '/:id/respond' || path === '/:id/leave') {
+  let db:any;try{db=await getPostgresPool().connect();await db.query('BEGIN');const result=await run(db,actor,req);await db.query('COMMIT');if((path===''&&method==='post')||path==='/:id/messages'||path==='/:id/respond'||path==='/:id/invite'||path==='/:id/delete'||path==='/:id/remove-member')await Promise.all((result.notify||[actor]).map((userId:string)=>CacheManager.clearByPattern(`notifications:postgres:${userId}:`).catch(()=>{})));res.json(result.data??result);
+   if (path === '/:id/messages' || path === '/:id/delete' || path === '/:id/respond' || path === '/:id/leave' || path === '/:id/remove-member') {
     for (const userId of result.notify || [actor]) chatService.notifyUnreadMessagesChanged(userId);
    }
    if(result.presenceNotify)chatService.broadcastToUsers(result.presenceNotify,{type:'group:listening',groupId:result.groupId});if(result.change)chatService.broadcastToUsers(result.notify,{type:'group:message-updated',groupId:result.groupId,...result.change});if(result.notify)chatService.broadcastToUsers(result.refreshNotify||result.notify,{type:'group:updated',groupId:result.groupId});if(result.push)for(const userId of result.push)void import('../services/pushNotificationService').then(({PushNotificationService})=>PushNotificationService.sendToUserAllChannels(userId,{title:result.title,body:result.body,data:{type:result.pushType||'new_message',screen:'group-chat',groupId:result.groupId,...(result.pushData||{}),...(result.data?.message?._id?{messageId:result.data.message._id}:{})},tag:`group-${result.groupId}`} as any)).catch(()=>{});}catch(error:any){await db?.query('ROLLBACK').catch(()=>{});if(!error.status)logger.error('Group chat failed:',error);res.status(error.status||500).json({error:error.status?error.message:'Unable to update group',...(error.status&&error.code==='GROUP_GENRES_INVALID'?{code:error.code}:{})});}finally{db?.release();}
@@ -156,6 +156,20 @@ export function registerChatGroupRoutes(app:Express,requireAuth:RequestHandler){
   const genres=groupMusicInput(req.body?.genres,await allowedMusicStyles(req.body?.genres));
   await db.query('UPDATE chat_groups SET genres=$2::text[] WHERE id=$1',[g.id,genres]);
   return {data:{success:true},groupId:g.id,notify:await audience(db,g.id)};
+ });
+ register('post','/:id/remove-member',async(db,actor,req)=>{
+  const group=await member(db,actor,req.params.id);
+  if(group.role!=='admin')throw fail(403,'Admin required');
+  const userId=req.body?.userId;
+  if(!idValid(userId)||userId===actor)throw fail(400,'Invalid member');
+  if(userId===group.created_by)throw fail(403,'The group creator cannot be removed');
+  // Use the inactive membership state that blocks both the inbox and history. A voluntary leave uses a different state.
+  const updated=await db.query(`UPDATE chat_group_members SET status='declined',role='member',left_at=now()
+    WHERE group_id=$1 AND user_id=$2 AND status='active' RETURNING user_id`,[group.id,userId]);
+  if(!updated.rows.length)throw fail(404,'Active member not found');
+  await db.query(`UPDATE user_notifications SET is_read=true,read_at=COALESCE(read_at,now())
+    WHERE user_id=$1 AND data->>'groupId'=$2 AND NOT is_read`,[userId,group.id]);
+  return {data:{success:true},groupId:group.id,notify:[userId,...await audience(db,group.id)]};
  });
  register('post','/:id/photo',async(db,actor,req)=>{
   const g=await member(db,actor,req.params.id);if(g.role!=='admin')throw fail(403,'Admin required');

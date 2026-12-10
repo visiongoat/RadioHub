@@ -14,13 +14,14 @@ const db={release(){},async query(sql:string,args:any[]=[]){queries.push({sql,ar
  else if(sql.startsWith('UPDATE chat_group_messages SET deleted_at=')){messageRow.deleted_at=new Date().toISOString();messageRow.content='';messageRow.image_url=null;messageRow.pinned_at=null;rows=[{id:messageRow.id}];}
  else if(sql.startsWith('UPDATE chat_group_messages SET pinned_at=')){messageRow.pinned_at=args[1]?new Date().toISOString():null;}
  else if(sql.includes('UPDATE chat_group_members SET role=$3'))rows=targetActive?[{user_id:peer}]:[];
+ else if(sql.includes("UPDATE chat_group_members SET status='declined',role='member'"))rows=targetActive?[{user_id:peer}]:[];
  else if(sql.includes('SELECT u.id FROM users'))rows=eligible?[{id:peer}]:[];
  else if(sql.includes('SELECT user_id FROM chat_group_members'))rows=[{user_id:actor},{user_id:peer}];
  else if(sql.includes('AS sender FROM chat_group_messages'))rows=[messageRow?{_id:messageRow.id,fromUserId:messageRow.from_user_id,content:messageRow.content,pinnedAt:messageRow.pinned_at,pinUpdatedAt:new Date().toISOString()}: { _id:'message',fromUserId:actor,content:'Hello'}];
  return {rows,rowCount:rows.length};}};
 mock.module(new URL('../src/postgres-runtime.ts',import.meta.url).href,{namedExports:{getPostgresPool:()=>({connect:async()=>db})}});
 mock.module(new URL('../src/data/postgres-user-store.ts',import.meta.url).href,{namedExports:{newPublicUserId:()=>group}});
-mock.module(new URL('../src/services/chat-service.ts',import.meta.url).href,{namedExports:{chatService:{broadcastToUsers:(ids:any,event:any)=>events.push({ids,event})}}});
+mock.module(new URL('../src/services/chat-service.ts',import.meta.url).href,{namedExports:{chatService:{broadcastToUsers:(ids:any,event:any)=>events.push({ids,event}),notifyUnreadMessagesChanged:(_userId:string)=>{}}}});
 mock.module(new URL('../src/data/station-read-store.ts',import.meta.url).href,{namedExports:{getPublicStationByIdentifier:async()=>foundStation}});
 mock.module(new URL('../src/utils/logger.ts',import.meta.url).href,{namedExports:{logger:{error(){}}}});
 mock.module(new URL('../src/services/pushNotificationService.ts',import.meta.url).href,{namedExports:{PushNotificationService:{sendToUserAllChannels:async(...args:any[])=>{pushCalls.push(args);return false;}}}});
@@ -31,6 +32,25 @@ const app=express();app.use(express.json());registerChatGroupRoutes(app,((req:an
 const server=app.listen(0);await new Promise<void>(resolve=>server.once('listening',resolve));const base=`http://127.0.0.1:${(server.address() as any).port}/api/messages/groups`;
 after(()=>server.close());
 const post=(path:string,body:any)=>fetch(base+path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+test('only an active admin can remove another member and notify revocation',async()=>{
+ const path='/'+group+'/remove-member';
+ try{
+  status='invited';assert.equal((await post(path,{userId:peer})).status,404);
+  status='active';actorRole='member';assert.equal((await post(path,{userId:peer})).status,403);
+  actorRole='admin';assert.equal((await post(path,{userId:actor})).status,400);
+  createdBy=peer;assert.equal((await post(path,{userId:peer})).status,403);
+  createdBy=actor;targetActive=false;assert.equal((await post(path,{userId:peer})).status,404);
+  targetActive=true;const response=await post(path,{userId:peer});
+  assert.equal(response.status,200);assert.deepEqual(await response.json(),{success:true});
+  assert.ok(queries.some(q=>q.sql.includes("status='declined',role='member'")&&q.sql.includes("AND status='active'")&&q.args[1]===peer));
+  assert.ok(queries.some(q=>q.sql.includes('UPDATE user_notifications')&&q.args[0]===peer&&q.args[1]===group));
+  assert.ok(events.some(e=>e.event.type==='group:updated'&&e.ids.includes(peer)));
+  status='declined';
+  assert.equal((await fetch(base+'/'+group)).status,404);
+  assert.equal((await fetch(base+'/'+group+'/messages')).status,404);
+  assert.equal((await post('/'+group+'/messages',{content:'Hello',messageType:'text'})).status,404);
+ }finally{status='active';actorRole='admin';createdBy=actor;targetActive=true;}
+});
 test('group input deduplicates contacts and rejects empty names, own ID and arbitrary images',()=>{
  assert.equal(groupInput({name:' Jazz ',memberIds:[peer,peer]},actor).memberIds.length,1);
  for(const body of [{name:'',memberIds:[peer]},{name:'Jazz',memberIds:[actor]},{name:'Jazz',memberIds:[peer],avatar:'https://untrusted.test/photo'}])assert.throws(()=>groupInput(body,actor));
