@@ -5,10 +5,12 @@ export const ORDER_REPORT_TIME_ZONE = "Europe/Vienna";
 export async function pgAdminOrders(filters: {
   provider: string; environment: string; status: string; device?: string; search: string; page: number; limit: number;
   period?: number; countries?: string[]; plan?: string; kind?: string;
+  groupTrialConversions?: boolean;
 }) {
   const values = [filters.provider, filters.environment, filters.status, filters.search,
     filters.limit, (filters.page - 1) * filters.limit, ORDER_REPORT_TIME_ZONE, filters.device || "all",
-    filters.period || 0, filters.countries || [], filters.plan || "all", filters.kind || "all"];
+    filters.period || 0, filters.countries || [], filters.plan || "all", filters.kind || "all",
+    filters.groupTrialConversions ?? false];
   const { rows } = await getPostgresPool().query(`
     WITH report_window AS (
       SELECT CASE WHEN $9::int=0 THEN '-infinity'::timestamptz ELSE
@@ -19,6 +21,18 @@ export async function pgAdminOrders(filters: {
       SELECT o.* FROM orders o
       WHERE ($1='all' OR o.provider=$1) AND ($11='all' OR o.plan=$11)
         AND (cardinality($10::text[])=0 OR o.report_country=ANY($10::text[]))
+    ),
+    trial_conversions AS MATERIALIZED (
+      SELECT DISTINCT ON (paid.provider,paid.transaction_id)
+        paid.provider,paid.transaction_id conversion_id,trial.transaction_id trial_id,
+        trial.purchased_at started_at,trial.currency,trial.amount,trial.minor_units
+      FROM scope paid JOIN orders trial ON trial.provider=paid.provider
+        AND trial.original_transaction_id=paid.original_transaction_id
+        AND trial.environment=paid.environment
+        AND trial.resolved_user_id IS NOT DISTINCT FROM paid.resolved_user_id
+        AND trial.purchased_at<paid.purchased_at
+      WHERE $13::boolean AND paid.order_kind='trial_conversion' AND trial.status='trial'
+      ORDER BY paid.provider,paid.transaction_id,trial.purchased_at DESC,trial.transaction_id
     ),
     filtered AS MATERIALIZED (
       SELECT o.provider,o.transaction_id,o.plan,o.purchased_at,o.adjusted_at,o.status,
@@ -33,8 +47,13 @@ export async function pgAdminOrders(filters: {
         COALESCE(proof.payload->>'subscriptionStartedAt',s.started_at::text) subscription_started_at,
         CASE WHEN s.is_active AND s.renews_at>now() THEN s.renews_at END next_renewal_at,
         CASE WHEN o.status='trial' THEN COALESCE(proof.payload->>'periodEndsAt',s.expires_at::text)
-          ELSE s.expires_at::text END period_ends_at
+          ELSE s.expires_at::text END period_ends_at,
+        CASE WHEN conversion.trial_id IS NOT NULL THEN json_build_object(
+          'transaction_id',conversion.trial_id,'purchased_at',conversion.started_at,
+          'currency',conversion.currency,'amount',conversion.amount,'minor_units',conversion.minor_units
+        ) END trial_history
       FROM scope o LEFT JOIN users u ON u.id=o.resolved_user_id
+      LEFT JOIN trial_conversions conversion ON conversion.provider=o.provider AND conversion.conversion_id=o.transaction_id
       LEFT JOIN account_acquisition acq ON acq.user_id=o.resolved_user_id
       LEFT JOIN LATERAL (
         SELECT e.payload FROM payment_events e WHERE e.provider=o.provider AND e.event_type='admin_order_purchase'
@@ -80,8 +99,16 @@ export async function pgAdminOrders(filters: {
         AND ($8='all' OR COALESCE(context.purchase_device,account.account_device)=$8 OR o.checkout_origin=$8)
         AND ($4='' OR strpos(lower(concat_ws(' ',u.email,u.username,u.full_name,o.transaction_id,o.storefront,proof.payload->>'storefront',o.billing_country,context.purchase_device,account.account_device,device.payload->>'purchaseDeviceModel',o.checkout_origin)),lower(ltrim($4,'@')))>0)
     ),
+    transactions AS MATERIALIZED (
+      SELECT o.* FROM filtered o
+      WHERE o.status<>'trial' OR $3='trial' OR $12='trial' OR o.transaction_id=$4 OR NOT EXISTS (
+        SELECT 1 FROM filtered paid JOIN trial_conversions conversion
+          ON conversion.provider=paid.provider AND conversion.conversion_id=paid.transaction_id
+        WHERE conversion.provider=o.provider AND conversion.trial_id=o.transaction_id
+      )
+    ),
     page AS (
-      SELECT * FROM filtered ORDER BY GREATEST(purchased_at,adjusted_at) DESC,provider,transaction_id LIMIT $5 OFFSET $6
+      SELECT * FROM transactions ORDER BY GREATEST(purchased_at,adjusted_at) DESC,provider,transaction_id LIMIT $5 OFFSET $6
     ),
     live_movements AS (
       SELECT o.*,(o.purchased_at>=(SELECT starts_at FROM report_window) AND o.purchased_at IS NOT NULL
@@ -146,7 +173,7 @@ export async function pgAdminOrders(filters: {
       LIMIT 12
     )
     SELECT
-      (SELECT count(*)::int FROM filtered) total,
+      (SELECT count(*)::int FROM transactions) total,
       COALESCE((SELECT json_agg(page ORDER BY GREATEST(purchased_at,adjusted_at) DESC,provider,transaction_id) FROM page),'[]') orders,
       (SELECT json_build_object('total',count(*)::int,
         'monthly',count(*) FILTER (WHERE plan='premium_monthly'),

@@ -388,6 +388,7 @@ export function registerMiscRoutes(
         kind: filter(req.query.kind, ["initial", "renewal", "trial_conversion", "plan_change", "one_time", "trial", "grant", "unknown"]),
         countries: typeof req.query.country === "string" && /^[A-Z]{2,3}(,[A-Z]{2,3})?$/.test(req.query.country)
           ? req.query.country.split(",") : [],
+        groupTrialConversions: req.query.groupTrialConversions === "true",
         search: typeof req.query.search === "string" ? req.query.search.trim().slice(0, 200) : "",
         page, limit: 50,
       }));
