@@ -49,9 +49,11 @@ type FinanceTotal = MoneyGroup & { period_start: string; period_end: string; pro
 function FinanceRecords({ provider, providers }: { provider: string; providers: Record<string, string> }) {
   const [formOpen, setFormOpen] = useState(false);
   const queryClient = useQueryClient();
+  const supportsFinance = provider === "all" || financeStores.includes(provider);
   const records = useQuery<{ records: FinanceRecord[]; totals: FinanceTotal[] }>({
     queryKey: [financePath, provider],
     queryFn: async ({ signal }) => (await apiRequest("GET", `${financePath}?provider=${encodeURIComponent(provider)}`, { signal })).json(),
+    enabled: supportsFinance,
     staleTime: 30_000,
   });
   const save = useMutation({
@@ -73,6 +75,11 @@ function FinanceRecords({ provider, providers }: { provider: string; providers: 
     event.preventDefault();
     save.mutate(Object.fromEntries(new FormData(event.currentTarget)));
   };
+  if (!supportsFinance) {
+    return <AdminSection title="Reconciliation">
+      <p className="text-sm text-muted-foreground">Select a payment store to view its finance records.</p>
+    </AdminSection>;
+  }
   return <AdminSection title="Reconciliation" description="Record totals attributable to MegaRadio from a store report or bank statement."
     actions={<Button type="button" size="sm" variant="outline" aria-expanded={formOpen} onClick={() => { save.reset(); setFormOpen(value => !value); }}>
       {formOpen ? "Close form" : "Add record"}
