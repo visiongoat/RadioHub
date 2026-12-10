@@ -48,7 +48,7 @@ export interface ValidationSuccess {
   renewsAt?: number | null;
   subscriptionStartedAt?: string;
   purchase?: StorePurchase;
-  googleOrder?: { id: string; environment: "production" | "sandbox"; purchasedAt?: string };
+  googleOrder?: { id: string; environment: "production" | "sandbox"; purchasedAt?: string; orderKind?: StorePurchase["orderKind"] };
 }
 
 export interface ValidationFailure {
@@ -260,7 +260,7 @@ export async function verifyGoogleReceipt(
       expiresAt: null,
       originalTransactionId: orderId,
       googleOrder: { id: orderId, environment: data.purchaseType === 0 ? "sandbox" : "production",
-        purchasedAt: isoDateFromMillis(data.purchaseTimeMillis) },
+        purchasedAt: isoDateFromMillis(data.purchaseTimeMillis), orderKind: "one_time" },
       isLifetime: true,
       productId,
     };
@@ -292,6 +292,7 @@ export async function verifyGoogleReceipt(
     originalTransactionId: txnId,
     ...(data.orderId && paymentState !== 2 ? {
       googleOrder: { id: String(data.orderId), environment: data.purchaseType === 0 ? "sandbox" : "production",
+        orderKind: /\.\.\d+$/.test(data.orderId) ? "renewal" : data.linkedPurchaseToken ? "plan_change" : "initial",
         purchasedAt: !String(data.orderId).includes("..") ? isoDateFromMillis(data.startTimeMillis) : undefined },
     } : {}),
     isLifetime: false,

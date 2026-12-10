@@ -13,6 +13,10 @@ export type StorePurchase = {
   paymentMethod?: string;
   subscriptionStartedAt?: string;
   periodEndsAt?: string;
+  transactionReason?: "PURCHASE" | "RENEWAL";
+  orderKind?: "initial" | "renewal" | "plan_change" | "one_time";
+  netProceeds?: number;
+  proceedsCurrency?: string;
   familyShared?: boolean;
   trial?: boolean;
   status?: "paid" | "unpriced";
@@ -59,6 +63,7 @@ export function appleStorePurchase(
     storefront?: string;
     offerDiscountType?: string;
     inAppOwnershipType?: string;
+    transactionReason?: string;
   },
 ): StorePurchase | undefined {
   const { transactionId, purchaseDate, environment, price, currency } = transaction;
@@ -73,6 +78,8 @@ export function appleStorePurchase(
     amount, currency: amount == null ? undefined : currency,
     subscriptionStartedAt: date(transaction.originalPurchaseDate),
     periodEndsAt: date(transaction.expiresDate),
+    transactionReason: transaction.transactionReason === "PURCHASE" || transaction.transactionReason === "RENEWAL"
+      ? transaction.transactionReason : undefined,
     storefront: /^[A-Z]{3}$/.test(transaction.storefront || "") ? transaction.storefront : undefined,
     trial: transaction.offerDiscountType === "FREE_TRIAL",
   };

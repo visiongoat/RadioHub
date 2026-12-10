@@ -120,6 +120,7 @@ interface TransactionInfo {
     price?: number;
     currency?: string;
     offerDiscountType?: string;
+    transactionReason?: string;
     environment: "Sandbox" | "Production";
     storefront?: string;
 }
@@ -396,6 +397,7 @@ export function registerAppleWebhookRoutes(app: Express) {
         else if (isExpiration) {
             setOps["subscription.plan"] = "none";
             setOps["subscription.isActive"] = false;
+            setOps["subscription.subscriptionStatus"] = notificationType === "DID_FAIL_TO_RENEW" ? "past_due" : "canceled";
             if (txnInfo?.expiresDate)
                 setOps["subscription.expiresAt"] = new Date(txnInfo.expiresDate);
             auditPlan = "none";
@@ -410,6 +412,7 @@ export function registerAppleWebhookRoutes(app: Express) {
             if (plan) {
                 setOps["subscription.plan"] = plan;
                 setOps["subscription.isActive"] = isActiveNow;
+                setOps["subscription.subscriptionStatus"] = isActiveNow ? "active" : "inactive";
                 setOps["subscription.platform"] = "ios";
                 setOps["subscription.productId"] = productId;
                 setOps["subscription.originalTransactionId"] = originalTransactionId;
@@ -425,6 +428,8 @@ export function registerAppleWebhookRoutes(app: Express) {
         if (isDowngrade) {
             setOps["subscription.renewsAt"] = null;
         } else if (renewalInfo?.originalTransactionId === originalTransactionId) {
+            if (renewalInfo.autoRenewStatus === 0 || renewalInfo.autoRenewStatus === 1)
+                setOps["subscription.cancelAtPeriodEnd"] = renewalInfo.autoRenewStatus === 0;
             if (renewalInfo.autoRenewStatus === 0 || renewalInfo.isInBillingRetryPeriod) {
                 setOps["subscription.renewsAt"] = null;
             } else if (renewalInfo.autoRenewStatus === 1) {

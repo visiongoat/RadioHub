@@ -501,7 +501,8 @@ async function handleSubscriptionNotification(res: Response, sub: SubscriptionNo
     }
     try {
         if (order && plan && [SUB_PURCHASED, SUB_RENEWED, SUB_RECOVERED].includes(notificationType)) {
-            await recordVerifiedGoogleOrder(order, String(userId), plan, productId, eventTimeMs ? new Date(eventTimeMs) : undefined);
+            await recordVerifiedGoogleOrder(order, String(userId), plan, productId, eventTimeMs ? new Date(eventTimeMs) : undefined,
+                undefined, notificationType === SUB_PURCHASED ? (existingSub.plan && existingSub.plan !== "none" ? undefined : "initial") : "renewal");
         }
         const op: Record<string, unknown> = { $set: setOps };
         if (Object.keys(unsetOps).length)

@@ -1,6 +1,7 @@
 import { pgRecordStorePurchase, withReportedPurchaseDevice } from "../data/admin-order-events";
 import { recordVerifiedGoogleOrder } from "../services/google-play-order-reporting";
 import { pgAdminOrders } from "../data/postgres-admin-orders";
+import { registerAdminOrderFinance } from "./admin-order-finance";
 import { adminProfileDiscovery } from '../utils/admin-profile-discovery';
 import { subscriptionAccess } from '@workspace/db-shared/subscription-access';
 import { refreshAmazonSubscription } from "../services/amazon-subscription";
@@ -370,6 +371,7 @@ export function registerMiscRoutes(
       }
     }
   });
+  registerAdminOrderFinance(app, requireAdmin);
   app.get("/api/admin/orders", requireAdmin, async (req, res) => {
     const filter = (value: unknown, allowed: string[]) =>
       typeof value === "string" && allowed.includes(value) ? value : "all";
@@ -381,6 +383,11 @@ export function registerMiscRoutes(
         device: filter(req.query.device, ["iphone", "ipad", "ios", "android", "android-tablet", "androidtv",
           "firetv", "macos", "tvos", "tizen", "webos", "web", "tv"]),
         status: filter(req.query.status, ["paid", "trial", "unpriced", "refunded", "partially_refunded", "revoked", "unverified", "grant"]),
+        period: Number(filter(req.query.period, ["1", "7", "30", "90"])) || 0,
+        plan: filter(req.query.plan, ["premium_monthly", "premium_quarterly", "premium_yearly", "premium_lifetime", "remove_ads"]),
+        kind: filter(req.query.kind, ["initial", "renewal", "trial_conversion", "plan_change", "one_time", "trial", "grant", "unknown"]),
+        countries: typeof req.query.country === "string" && /^[A-Z]{2,3}(,[A-Z]{2,3})?$/.test(req.query.country)
+          ? req.query.country.split(",") : [],
         search: typeof req.query.search === "string" ? req.query.search.trim().slice(0, 200) : "",
         page, limit: 50,
       }));

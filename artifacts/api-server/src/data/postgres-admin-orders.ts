@@ -4,14 +4,26 @@ export const ORDER_REPORT_TIME_ZONE = "Europe/Vienna";
 
 export async function pgAdminOrders(filters: {
   provider: string; environment: string; status: string; device?: string; search: string; page: number; limit: number;
+  period?: number; countries?: string[]; plan?: string; kind?: string;
 }) {
   const values = [filters.provider, filters.environment, filters.status, filters.search,
-    filters.limit, (filters.page - 1) * filters.limit, ORDER_REPORT_TIME_ZONE, filters.device || "all"];
+    filters.limit, (filters.page - 1) * filters.limit, ORDER_REPORT_TIME_ZONE, filters.device || "all",
+    filters.period || 0, filters.countries || [], filters.plan || "all", filters.kind || "all"];
   const { rows } = await getPostgresPool().query(`
-    WITH orders AS MATERIALIZED (SELECT * FROM admin_order_context WHERE plan IS NOT NULL),
+    WITH report_window AS (
+      SELECT CASE WHEN $9::int=0 THEN '-infinity'::timestamptz ELSE
+        (((now() AT TIME ZONE $7)::date-($9::int-1))::timestamp AT TIME ZONE $7) END as starts_at
+    ),
+    orders AS MATERIALIZED (SELECT * FROM admin_order_reporting WHERE plan IS NOT NULL),
+    scope AS MATERIALIZED (
+      SELECT o.* FROM orders o
+      WHERE ($1='all' OR o.provider=$1) AND ($11='all' OR o.plan=$11)
+        AND (cardinality($10::text[])=0 OR o.report_country=ANY($10::text[]))
+    ),
     filtered AS MATERIALIZED (
       SELECT o.provider,o.transaction_id,o.plan,o.purchased_at,o.adjusted_at,o.status,
         o.environment,COALESCE(o.storefront,proof.payload->>'storefront') storefront,o.billing_country,
+        o.order_kind,
         context.purchase_device,account.account_device,
         device.payload->>'purchaseDeviceModel' purchase_device_model,
         o.checkout_origin,CASE WHEN o.status<>'trial' THEN o.payment_method END payment_method,acq.source acquisition_source,
@@ -20,7 +32,7 @@ export async function pgAdminOrders(filters: {
         CASE WHEN s.is_active AND s.renews_at>now() THEN s.renews_at END next_renewal_at,
         CASE WHEN o.status='trial' THEN COALESCE(proof.payload->>'periodEndsAt',s.expires_at::text)
           ELSE s.expires_at::text END period_ends_at
-      FROM orders o LEFT JOIN users u ON u.id=o.resolved_user_id
+      FROM scope o LEFT JOIN users u ON u.id=o.resolved_user_id
       LEFT JOIN account_acquisition acq ON acq.user_id=o.resolved_user_id
       LEFT JOIN LATERAL (
         SELECT e.payload FROM payment_events e WHERE e.provider=o.provider AND e.event_type='admin_order_purchase'
@@ -30,15 +42,10 @@ export async function pgAdminOrders(filters: {
       LEFT JOIN payment_events device ON device.provider=o.provider AND device.user_id=o.resolved_user_id
         AND device.provider_event_id='order:'||o.transaction_id||':merchant-context'
         AND device.event_type='admin_order_purchase_context' AND device.status='confirmed'
-      LEFT JOIN LATERAL (
-        SELECT e.payload#>>'{data,subscription_id}' subscription_id FROM payment_events e
-        WHERE e.provider='paddle' AND e.event_type='transaction.completed' AND e.payload#>>'{data,id}'=o.transaction_id
-        ORDER BY e.occurred_at DESC LIMIT 1
-      ) paddle ON o.provider='paddle'
       LEFT JOIN subscriptions s ON s.user_id=o.resolved_user_id
         AND o.plan IN ('premium_monthly','premium_quarterly','premium_yearly')
         AND (o.provider='apple' AND s.platform IN ('ios','macos','tvos') AND s.original_transaction_id=o.original_transaction_id
-          OR o.provider='paddle' AND s.platform='paddle' AND s.paddle_subscription_id=paddle.subscription_id
+          OR o.provider='paddle' AND s.platform='paddle' AND s.paddle_subscription_id=o.provider_subscription_id
           OR o.provider=CASE WHEN s.platform='android' THEN 'google' ELSE s.platform END
             AND (s.transaction_id=o.transaction_id OR s.original_transaction_id=o.original_transaction_id))
       CROSS JOIN LATERAL (
@@ -56,26 +63,77 @@ export async function pgAdminOrders(filters: {
           ELSE ARRAY[]::text[] END)
         HAVING count(*)>0
       ) account ON context.purchase_device IS NULL AND o.checkout_origin IS NULL
-      WHERE ($1='all' OR o.provider=$1) AND ($2='all' OR COALESCE(o.environment,'unknown')=$2)
+      WHERE ($2='all' OR COALESCE(o.environment,'unknown')=$2)
         AND ($3='all' OR o.status=$3)
+        AND ($12='all' OR o.order_kind=$12)
+        AND ($9::int=0 OR GREATEST(o.purchased_at,o.adjusted_at)>=(SELECT starts_at FROM report_window))
         AND ($8='all' OR COALESCE(context.purchase_device,account.account_device)=$8 OR o.checkout_origin=$8)
         AND ($4='' OR strpos(lower(concat_ws(' ',u.email,u.username,u.full_name,o.transaction_id,o.storefront,proof.payload->>'storefront',o.billing_country,context.purchase_device,account.account_device,device.payload->>'purchaseDeviceModel',o.checkout_origin)),lower(ltrim($4,'@')))>0)
     ),
     page AS (
       SELECT * FROM filtered ORDER BY GREATEST(purchased_at,adjusted_at) DESC,provider,transaction_id LIMIT $5 OFFSET $6
     ),
+    live_movements AS (
+      SELECT o.*,(o.purchased_at>=(SELECT starts_at FROM report_window) AND o.purchased_at IS NOT NULL
+          AND o.status IN ('paid','partially_refunded','refunded')
+          AND (o.customer_amount>0 OR o.status='paid' AND o.customer_amount IS NULL)) charged,
+        (o.adjusted_at>=(SELECT starts_at FROM report_window) AND o.adjusted_at IS NOT NULL
+          AND o.status IN ('refunded','partially_refunded')) refund
+      FROM scope o WHERE o.environment='production'
+        AND GREATEST(o.purchased_at,o.adjusted_at)>=(SELECT starts_at FROM report_window)
+    ),
+    money AS (
+      SELECT provider,currency,sum(customer_amount) FILTER (WHERE charged) gross,
+        sum(full_refund_amount) FILTER (WHERE refund) refunds
+      FROM live_movements WHERE currency IS NOT NULL AND (charged OR refund)
+      GROUP BY provider,currency
+    ),
+    proceeds AS (
+      SELECT provider,proceeds_currency currency,sum(net_proceeds) proceeds,count(*)::int reported_orders
+      FROM live_movements WHERE charged AND net_proceeds IS NOT NULL GROUP BY provider,proceeds_currency
+    ),
+    current_subscriptions AS (
+      SELECT DISTINCT ON (s.user_id) s.user_id,o.provider,o.plan,o.currency,o.customer_amount,
+        o.report_country,s.renews_at,s.expires_at,
+        CASE WHEN s.status='past_due' THEN 'billing_retry'
+          WHEN s.is_trial OR o.status='trial' THEN 'trial'
+          WHEN s.provider_data->>'cancelAtPeriodEnd'='true' THEN 'ends_after_period'
+          WHEN s.renews_at>now() AND s.renews_at<=now()+interval '7 days' THEN 'renews_soon'
+          ELSE 'active' END state,
+        o.status IN ('paid','partially_refunded') AS paid
+      FROM subscriptions s JOIN orders o ON o.resolved_user_id=s.user_id
+          AND (o.plan=s.plan OR s.status='past_due')
+          AND o.provider=CASE WHEN s.platform IN ('ios','tvos','macos') THEN 'apple' WHEN s.platform='android' THEN 'google' ELSE s.platform END
+          AND o.environment='production' AND o.status IN ('trial','paid','partially_refunded','unpriced')
+          AND o.order_kind<>'one_time'
+          AND (s.transaction_id=o.transaction_id
+            OR o.provider IN ('apple','amazon','huawei') AND s.original_transaction_id=o.original_transaction_id
+            OR o.provider='paddle' AND s.paddle_subscription_id=o.provider_subscription_id)
+      WHERE (s.is_active AND s.expires_at>now() OR s.status='past_due')
+        AND o.plan IN ('premium_monthly','premium_quarterly','premium_yearly','remove_ads')
+      ORDER BY s.user_id,o.purchased_at DESC NULLS LAST,o.transaction_id
+    ),
+    subscription_states AS (
+      SELECT o.* FROM current_subscriptions o
+      WHERE ($1='all' OR o.provider=$1) AND ($11='all' OR o.plan=$11)
+        AND (cardinality($10::text[])=0 OR o.report_country=ANY($10::text[]))
+    ),
     active AS (
-      SELECT s.plan FROM subscriptions s
-      WHERE s.is_active AND NOT s.is_trial
-        AND s.plan IN ('premium_monthly','premium_quarterly','premium_yearly','remove_ads')
-        AND (s.expires_at > now() OR s.expires_at IS NULL AND s.platform='stripe' AND s.status='active')
-        AND EXISTS (
-          SELECT 1 FROM orders o WHERE o.resolved_user_id=s.user_id AND o.plan=s.plan
-            AND o.provider=CASE WHEN s.platform IN ('ios','tvos','macos') THEN 'apple' WHEN s.platform='android' THEN 'google' ELSE s.platform END
-            AND o.status IN ('paid','unpriced','partially_refunded') AND o.environment='production'
-            AND (o.provider NOT IN ('apple','google','amazon') OR s.transaction_id=o.transaction_id
-              OR o.provider='apple' AND s.original_transaction_id=o.original_transaction_id AND o.purchased_at>=s.started_at)
-        )
+      SELECT * FROM subscription_states WHERE state NOT IN ('trial','billing_retry') AND paid
+    ),
+    mrr AS (
+      SELECT provider,currency,
+        round(sum(customer_amount / CASE plan WHEN 'premium_quarterly' THEN 3 WHEN 'premium_yearly' THEN 12 ELSE 1 END),3) amount,
+        count(*)::int subscriptions
+      FROM active WHERE plan IN ('premium_monthly','premium_quarterly','premium_yearly') AND customer_amount>0
+      GROUP BY provider,currency
+    ),
+    attention AS (
+      SELECT b.user_id,b.provider,b.plan,b.state,b.renews_at,b.expires_at,u.username,u.full_name
+      FROM subscription_states b LEFT JOIN users u ON u.id=b.user_id
+      WHERE state<>'active'
+      ORDER BY (state='billing_retry') DESC,COALESCE(b.renews_at,b.expires_at) ASC NULLS LAST,b.user_id
+      LIMIT 12
     )
     SELECT
       (SELECT count(*)::int FROM filtered) total,
@@ -84,6 +142,28 @@ export async function pgAdminOrders(filters: {
         'monthly',count(*) FILTER (WHERE plan='premium_monthly'),
         'quarterly',count(*) FILTER (WHERE plan='premium_quarterly'),
         'yearly',count(*) FILTER (WHERE plan='premium_yearly')) FROM active) active,
+      (SELECT json_build_object(
+        'charged',count(*) FILTER (WHERE charged)::int,
+        'initial',count(*) FILTER (WHERE charged AND order_kind IN ('initial','trial_conversion'))::int,
+        'renewals',count(*) FILTER (WHERE charged AND order_kind='renewal')::int,
+        'trialConversions',count(*) FILTER (WHERE charged AND order_kind='trial_conversion')::int,
+        'otherCharges',count(*) FILTER (WHERE charged AND order_kind NOT IN ('initial','renewal','trial_conversion'))::int,
+        'unpriced',count(*) FILTER (WHERE (charged OR status='unpriced') AND customer_amount IS NULL AND purchased_at>=(SELECT starts_at FROM report_window))::int,
+        'refunds',count(*) FILTER (WHERE refund)::int,
+        'refundAmountUnknown',count(*) FILTER (WHERE refund AND full_refund_amount IS NULL)::int
+      ) FROM live_movements) sales,
+      (SELECT json_build_object(
+        'trials',count(*) FILTER (WHERE state='trial')::int,
+        'renewsSoon',count(*) FILTER (WHERE state='renews_soon')::int,
+        'endsAfterPeriod',count(*) FILTER (WHERE state='ends_after_period')::int,
+        'billingRetry',count(*) FILTER (WHERE state='billing_retry')::int
+      ) FROM subscription_states) lifecycle,
+      COALESCE((SELECT json_agg(money ORDER BY provider,currency) FROM money),'[]') money,
+      COALESCE((SELECT json_agg(entry ORDER BY provider,currency) FROM proceeds entry),'[]') proceeds,
+      COALESCE((SELECT json_agg(mrr ORDER BY provider,currency) FROM mrr),'[]') mrr,
+      COALESCE((SELECT json_agg(attention) FROM attention),'[]') attention,
+      COALESCE((SELECT json_agg(country ORDER BY country) FROM
+        (SELECT DISTINCT report_country country FROM orders WHERE report_country ~ '^[A-Z]{2,3}$') countries),'[]') countries,
       (SELECT count(*)::int FROM orders WHERE environment='production' AND status IN ('paid','partially_refunded')
         AND plan IN ('premium_monthly','premium_quarterly','premium_yearly','remove_ads')
         AND (purchased_at AT TIME ZONE $7)::date=(now() AT TIME ZONE $7)::date) sales_today,
@@ -92,5 +172,7 @@ export async function pgAdminOrders(filters: {
   `, values);
   const row = rows[0];
   return { orders: row.orders, total: row.total, active: row.active, salesToday: row.sales_today,
+    sales: row.sales, lifecycle: row.lifecycle, money: row.money, proceeds: row.proceeds,
+    mrr: row.mrr, attention: row.attention, countries: row.countries,
     refundsToday: row.refunds_today, timeZone: ORDER_REPORT_TIME_ZONE, page: filters.page, limit: filters.limit };
 }
