@@ -27,6 +27,8 @@ import {
   Eye,
   CreditCard,
   ReceiptText,
+  PanelLeftClose,
+  PanelLeftOpen,
   Key,
   X,
 } from "lucide-react";
@@ -164,6 +166,7 @@ function navigationPages(items: NavigationItem[], ancestors: string[] = []): Arr
     : item.href ? [{ name: item.name, href: item.href, section: ancestors.join(' / ') }] : []);
 }
 const pages = navigationPages(navigation);
+const COLLAPSED_STORAGE_KEY = "admin-sidebar-collapsed";
 
 // Recursively check if item or any descendant matches the active href.
 function hasActiveDescendant(item: NavigationItem, isActiveFn: (href?: string) => boolean): boolean {
@@ -189,6 +192,12 @@ export default function Sidebar({ isMobileMenuOpen, setIsMobileMenuOpen }: Sideb
   const [location] = useLocation();
   const [expandedItems, setExpandedItems] = useState<string[]>(["Station Management"]);
   const [search, setSearch] = useState('');
+  const [collapsed, setCollapsed] = useState(() => {
+    try { return window.localStorage.getItem(COLLAPSED_STORAGE_KEY) === "true"; }
+    catch { return false; }
+  });
+  const desktopSearch = useRef<HTMLInputElement>(null);
+  const focusDesktopSearch = useRef(false);
   const mobileNavigation = useRef<HTMLDivElement>(null);
   const searchTerm = search.trim().toLocaleLowerCase();
   const matches = searchTerm ? pages.filter(page => `${page.name} ${page.section}`.toLocaleLowerCase().includes(searchTerm)) : [];
@@ -198,6 +207,15 @@ export default function Sidebar({ isMobileMenuOpen, setIsMobileMenuOpen }: Sideb
       prev.includes(itemName) ? prev.filter((n) => n !== itemName) : [...prev, itemName],
     );
   };
+
+  useEffect(() => {
+    try { window.localStorage.setItem(COLLAPSED_STORAGE_KEY, String(collapsed)); }
+    catch { /* The menu also works with storage disabled. */ }
+    if (!collapsed && focusDesktopSearch.current) {
+      focusDesktopSearch.current = false;
+      desktopSearch.current?.focus();
+    }
+  }, [collapsed]);
 
   const isActiveLink = useCallback((href?: string) => {
     if (!href) return false;
@@ -245,10 +263,10 @@ export default function Sidebar({ isMobileMenuOpen, setIsMobileMenuOpen }: Sideb
   }, [isMobileMenuOpen, setIsMobileMenuOpen]);
 
   // Render an item at a given nesting depth (0 = top-level group, 1 = inside group, 2 = inside sub-group).
-  const renderItem = (item: NavigationItem, depth: number, onLinkClick?: () => void): React.ReactNode => {
+  const renderItem = (item: NavigationItem, depth: number, onLinkClick?: () => void, compact = false): React.ReactNode => {
     const Icon = item.icon;
     const hasChildren = !!item.children?.length;
-    const isExpanded = expandedItems.includes(item.name);
+    const isExpanded = !compact && expandedItems.includes(item.name);
     const isActive = isActiveLink(item.href);
     const hasActiveChild = hasActiveDescendant(item, isActiveLink);
 
@@ -259,11 +277,15 @@ export default function Sidebar({ isMobileMenuOpen, setIsMobileMenuOpen }: Sideb
         <div key={item.name}>
           <button
             type="button"
+            title={compact ? item.name : undefined}
             aria-expanded={isExpanded}
-            onClick={() => toggleExpanded(item.name)}
+            onClick={() => {
+              if (!compact || !expandedItems.includes(item.name)) toggleExpanded(item.name);
+              if (compact) { setSearch(''); setCollapsed(false); }
+            }}
             className={cn(
               "w-full group flex items-center text-sm font-medium rounded-md text-left transition-colors",
-              isSubGroup
+              compact ? "h-10 justify-center" : isSubGroup
                 ? "min-h-[40px] px-2 py-2"
                 : "min-h-[48px] px-2 py-3",
               isExpanded || hasActiveChild
@@ -271,12 +293,12 @@ export default function Sidebar({ isMobileMenuOpen, setIsMobileMenuOpen }: Sideb
                 : "text-gray-600 hover:bg-gray-50 hover:text-gray-900",
             )}
           >
-            {Icon && depth === 0 && <Icon className="mr-3 w-5 h-5 shrink-0" />}
+            {Icon && depth === 0 && <Icon className={cn("w-5 h-5 shrink-0", !compact && "mr-3")} />}
             {Icon && depth >= 1 && <Icon className="mr-2 w-4 h-4 shrink-0 opacity-70" />}
-            <span className="flex-1">{item.name}</span>
-            {isExpanded
+            <span className={compact ? "sr-only" : "flex-1"}>{item.name}</span>
+            {!compact && (isExpanded
               ? <ChevronDown className="w-4 h-4 shrink-0" />
-              : <ChevronRight className="w-4 h-4 shrink-0" />}
+              : <ChevronRight className="w-4 h-4 shrink-0" />)}
           </button>
 
           {isExpanded && (
@@ -290,44 +312,60 @@ export default function Sidebar({ isMobileMenuOpen, setIsMobileMenuOpen }: Sideb
 
     // Leaf link
     return (
-      <Link key={item.name} href={item.href!} aria-current={isActive ? 'page' : undefined} onClick={onLinkClick}>
+      <Link key={item.name} href={item.href!} title={compact ? item.name : undefined}
+        aria-current={isActive ? 'page' : undefined} onClick={onLinkClick}>
         <span
           className={cn(
             "group relative flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium cursor-pointer transition-all",
-            depth === 1 ? "min-h-[42px]" : "min-h-[38px]",
+            compact ? "h-10 justify-center" : depth === 1 ? "min-h-[42px]" : "min-h-[38px]",
             isActive
               ? "bg-primary text-white shadow-sm shadow-primary/30"
               : "text-gray-600 hover:bg-gray-100 hover:text-gray-900",
           )}
         >
           {Icon && <Icon className={cn("w-4 h-4 shrink-0", isActive ? "opacity-100" : "opacity-60")} />}
-          <span className="truncate">{item.name}</span>
+          <span className={compact ? "sr-only" : "truncate"}>{item.name}</span>
         </span>
       </Link>
     );
   };
 
-  const renderNavContent = (onLinkClick?: () => void) => (
+  const renderNavContent = (onLinkClick?: () => void, desktop = false) => (
     <>
-      <div className="flex items-center flex-shrink-0 px-4">
-        <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/10 mr-3">
-          <Radio className="w-5 h-5 text-primary" />
-        </span>
-        <div className="leading-tight">
-          <p className="text-base font-bold text-gray-900">RadioHub</p>
-          <p className="text-[11px] font-medium uppercase tracking-wider text-gray-400">Admin</p>
-        </div>
+      <div className={cn("flex items-center shrink-0", desktop && collapsed ? "justify-center" : "px-4")}>
+        {(!desktop || !collapsed) && <>
+          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/10 mr-3">
+            <Radio className="w-5 h-5 text-primary" />
+          </span>
+          <div className="leading-tight">
+            <p className="text-base font-bold text-gray-900">RadioHub</p>
+            <p className="text-[11px] font-medium uppercase tracking-wider text-gray-400">Admin</p>
+          </div>
+        </>}
+        {desktop && <button type="button" onClick={() => setCollapsed(previous => !previous)}
+          aria-controls="admin-desktop-navigation" aria-expanded={!collapsed}
+          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          className={cn("flex size-9 items-center justify-center rounded-lg text-gray-600 hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary", !collapsed && "ml-auto")}>
+          {collapsed ? <PanelLeftOpen aria-hidden="true" className="size-5" /> : <PanelLeftClose aria-hidden="true" className="size-5" />}
+        </button>}
       </div>
-      <div role="search" aria-label="Find an admin page" className="relative mx-3 mt-5">
+      {desktop && collapsed ? (
+        <button type="button" aria-label="Find admin page" title="Find admin page"
+          onClick={() => { focusDesktopSearch.current = true; setCollapsed(false); }}
+          className="mx-3 mt-4 flex h-10 shrink-0 items-center justify-center rounded-lg text-gray-600 hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+          <Search aria-hidden="true" className="h-5 w-5" />
+        </button>
+      ) : <div role="search" aria-label="Find an admin page" className="relative mx-3 mt-5">
         <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-gray-400" />
-        <input type="search" aria-label="Find admin page" placeholder="Find admin page…" value={search}
+        <input ref={desktop ? desktopSearch : undefined} type="search" aria-label="Find admin page" placeholder="Find admin page…" value={search}
           onChange={event => setSearch(event.target.value)}
           className="h-10 w-full rounded-lg border border-gray-200 bg-gray-50 pl-9 pr-9 text-sm text-gray-900 outline-none focus:border-primary focus:ring-2 focus:ring-primary/20" />
         {search && <button type="button" aria-label="Clear page search" onClick={() => setSearch('')}
           className="absolute right-1 top-1 flex h-8 w-8 items-center justify-center rounded text-gray-500 hover:bg-gray-200"><X className="h-4 w-4" /></button>}
-      </div>
-      <nav aria-label="Admin pages" className="mt-3 flex-1 px-3 space-y-1 overflow-y-auto">
-        {searchTerm ? matches.length ? matches.map(page => (
+      </div>}
+      <nav id={desktop ? "admin-desktop-navigation" : undefined} aria-label="Admin pages" className="mt-3 flex-1 px-3 space-y-1 overflow-y-auto">
+        {searchTerm && !(desktop && collapsed) ? matches.length ? matches.map(page => (
           <Link key={page.href} href={page.href} aria-current={isActiveLink(page.href) ? 'page' : undefined}
             onClick={() => { setSearch(''); onLinkClick?.(); }}
             className="block rounded-lg px-3 py-2 text-sm text-gray-900 hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
@@ -335,7 +373,7 @@ export default function Sidebar({ isMobileMenuOpen, setIsMobileMenuOpen }: Sideb
             {page.section && <span className="block text-xs text-gray-500">{page.section}</span>}
           </Link>
         )) : <p role="status" className="px-3 py-4 text-sm text-gray-500">No admin pages match “{search.trim()}”.</p>
-          : navigation.map((item) => renderItem(item, 0, onLinkClick))}
+          : navigation.map((item) => renderItem(item, 0, onLinkClick, desktop && collapsed))}
       </nav>
     </>
   );
@@ -344,10 +382,8 @@ export default function Sidebar({ isMobileMenuOpen, setIsMobileMenuOpen }: Sideb
     <>
       {/* Desktop Sidebar */}
       <div className="hidden md:flex md:flex-shrink-0">
-        <div className="flex flex-col w-64">
-          <div className="flex flex-col flex-grow pt-5 pb-4 overflow-y-auto bg-white border-r border-gray-200">
-            {renderNavContent()}
-          </div>
+        <div className={cn("flex min-h-0 flex-col bg-white border-r border-gray-200 pt-5 pb-4", collapsed ? "w-16" : "w-64")}>
+          {renderNavContent(undefined, true)}
         </div>
       </div>
 

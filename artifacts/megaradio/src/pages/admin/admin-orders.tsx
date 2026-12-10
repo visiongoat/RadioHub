@@ -28,11 +28,6 @@ const DEVICES: Record<string, string> = {
   androidtv: "Android TV", firetv: "Fire TV", macos: "Mac", tvos: "Apple TV",
   tizen: "Samsung TV", webos: "LG TV", web: "Web", tv: "TV",
 };
-const ACQUISITION: Record<string, string> = {
-  "google-search": "Google Search", "google-ads": "Google Ads", "bing-search": "Bing Search",
-  facebook: "Facebook", instagram: "Instagram", youtube: "YouTube", tiktok: "TikTok",
-  newsletter: "Newsletter", referral: "Referral", partner: "Partner",
-};
 const PAYMENT_METHODS: Record<string, string> = {
   "app-store-billing": "App Store", "google-play-billing": "Google Play",
   "amazon-appstore-billing": "Amazon Appstore", "huawei-iap": "Huawei AppGallery", "stripe-checkout": "Stripe",
@@ -86,10 +81,10 @@ type Order = {
   storefront?: string | null;
   billing_country?: string | null;
   purchase_device?: string | null;
+  account_device?: string | null;
   purchase_device_model?: string | null;
   checkout_origin?: string | null;
   payment_method?: string | null;
-  acquisition_source?: string | null;
   subscription_started_at?: string | null;
   next_renewal_at?: string | null;
   period_ends_at?: string | null;
@@ -185,16 +180,16 @@ export default function AdminOrders() {
             <Button type="submit" variant="outline">Search</Button>
           </form>
           <OrderFilter label="Store" all="All stores" options={PROVIDERS} value={filters.provider} onChange={value => updateFilter("provider", value)} />
-          <OrderFilter label="Purchase device" all="All devices" options={DEVICES} value={filters.device} onChange={value => updateFilter("device", value)} />
+          <OrderFilter label="Device" all="All devices" options={DEVICES} value={filters.device} onChange={value => updateFilter("device", value)} />
           <OrderFilter label="Status" all="All statuses" options={STATUSES} value={filters.status} onChange={value => updateFilter("status", value)} />
           <OrderFilter label="Environment" all="All environments" options={ENVIRONMENTS} value={filters.environment} onChange={value => updateFilter("environment", value)} />
         </div>
         {query.isError && <p role="alert" className="border-t px-5 py-3 text-sm text-destructive">Orders could not be refreshed.</p>}
-        <Table className="min-w-[1040px]">
+        <Table className="min-w-[940px]">
           <TableHeader>
             <TableRow className="bg-muted/40">
               <TableHead>Transaction</TableHead><TableHead>Customer</TableHead><TableHead>Channel</TableHead>
-              <TableHead>Country</TableHead><TableHead>Plan</TableHead><TableHead>Payment</TableHead><TableHead>Acquisition</TableHead>
+              <TableHead>Country</TableHead><TableHead>Plan</TableHead><TableHead>Payment</TableHead>
               <TableHead className="text-right">Amount</TableHead><TableHead>Status</TableHead>
             </TableRow>
           </TableHeader>
@@ -215,7 +210,11 @@ export default function AdminOrders() {
                   <div className="font-medium">{PROVIDERS[order.provider] || order.provider}</div>
                   {order.checkout_origin && DEVICES[order.checkout_origin]
                     ? <div className="whitespace-nowrap text-xs text-muted-foreground">{DEVICES[order.checkout_origin]} → Web</div>
-                    : <div className="text-xs text-muted-foreground" title={order.purchase_device_model ? "Reported by merchant" : order.purchase_device ? "Reported during checkout" : undefined}>{order.purchase_device_model || (DEVICES[order.purchase_device ?? ""] ?? (order.provider === "admin" ? "Manual entitlement" : "Device unavailable"))}</div>}
+                    : <div className="text-xs text-muted-foreground" title={order.purchase_device_model ? "Reported by merchant" : order.purchase_device ? "Reported during checkout" : undefined}>
+                      {order.purchase_device_model || DEVICES[order.purchase_device ?? ""] ||
+                        (DEVICES[order.account_device ?? ""] ? `${DEVICES[order.account_device!]} · Account device` :
+                          order.provider === "admin" ? "Manual entitlement" : "Device unavailable")}
+                    </div>}
                 </TableCell>
                 <TableCell><BillingCountry value={order.billing_country || order.storefront} /></TableCell>
                 <TableCell className="whitespace-nowrap">
@@ -228,7 +227,6 @@ export default function AdminOrders() {
                     <div className="text-xs text-muted-foreground">Period ends {dateLabel(order.period_ends_at)}</div>}
                 </TableCell>
                 <TableCell className="text-sm"><PaymentLabel method={order.payment_method} /></TableCell>
-                <TableCell className="whitespace-nowrap text-sm">{ACQUISITION[order.acquisition_source ?? ""] ?? "—"}</TableCell>
                 <TableCell className="whitespace-nowrap text-right tabular-nums" title={order.amount == null ? "The provider amount is unavailable" : undefined}>{orderAmount(order)}</TableCell>
                 <TableCell>
                   <div className="flex flex-wrap gap-1.5 whitespace-nowrap">
@@ -242,7 +240,7 @@ export default function AdminOrders() {
               </TableRow>
             ))}
             {!data?.orders.length && <TableRow>
-              <TableCell className="py-12 text-center text-muted-foreground" colSpan={9}>
+              <TableCell className="py-12 text-center text-muted-foreground" colSpan={8}>
                 {query.isPending ? "Loading orders…" : query.isError ? "Orders are unavailable." : "No matching orders."}
               </TableCell>
             </TableRow>}
