@@ -61,6 +61,8 @@ interface UserProfile {
   _id: string;
   email: string;
   fullName?: string;
+  username?: string | null;
+  devices?: string[];
   firstName?: string;
   lastName?: string;
   avatar?: string;
@@ -162,6 +164,7 @@ const COLUMN_KEYS = [
   "email",
   "followers",
   "authMethod",
+  "devices",
   "plan",
   "favorites",
   "createdAt",
@@ -170,6 +173,18 @@ const COLUMN_KEYS = [
   "actions",
 ] as const;
 type ColumnKey = (typeof COLUMN_KEYS)[number];
+
+const DEFAULT_COLUMN_WIDTHS: Record<ColumnKey, string> = {
+  name: "12%", email: "14%", followers: "8%", authMethod: "7%", devices: "10%",
+  plan: "8%", favorites: "8%", createdAt: "8%", updatedAt: "9%", userId: "8%", actions: "8%",
+};
+
+const DEVICE_LABELS: Record<string, string> = {
+  web: "Web", iphone: "iPhone", ipad: "iPad", ios: "iOS", android: "Android",
+  "android-tablet": "Android tablet", macos: "Mac", windows: "Windows", desktop: "Desktop",
+  tvos: "Apple TV", androidtv: "Android TV", firetv: "Fire TV", tizen: "Samsung TV",
+  webos: "LG TV", tv: "TV", mobile: "Mobile",
+};
 
 const COLUMN_KEY_SET: ReadonlySet<string> = new Set(COLUMN_KEYS);
 
@@ -488,10 +503,9 @@ export default function AdminUsers() {
     },
     [setPrefs],
   );
-  const columnStyle = (key: ColumnKey): CSSProperties | undefined => {
-    const width = columnWidths[key];
-    return width != null ? { width } : undefined;
-  };
+  const columnStyle = (key: ColumnKey): CSSProperties => ({
+    width: columnWidths[key] ?? DEFAULT_COLUMN_WIDTHS[key],
+  });
   const renderResizeHandle = (key: ColumnKey) => (
     <span
       role="separator"
@@ -837,8 +851,8 @@ export default function AdminUsers() {
   };
 
   const formatDate = (dateString?: string) => {
-    if (!dateString) return "N/A";
-    return new Date(dateString).toLocaleDateString();
+    const date = dateString ? new Date(dateString) : null;
+    return date && Number.isFinite(date.getTime()) ? date.toLocaleDateString() : "—";
   };
 
   const getSubscriptionBadge = (sub?: UserSubscription | null) => {
@@ -897,7 +911,7 @@ export default function AdminUsers() {
         <CardHeader>
           <CardTitle>Search Users</CardTitle>
           <CardDescription>
-            Search by email or name, and narrow down by subscription plan, sign-in method, or platform
+            Search by name, username or email. Filter by subscription plan, sign-in method or store platform.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -1086,9 +1100,10 @@ export default function AdminUsers() {
           ) : (
             <div className="overflow-x-auto">
               <Table
-                style={
-                  hasCustomColumnWidths ? { tableLayout: "fixed" } : undefined
-                }
+                className="min-w-[990px] table-fixed [&_th]:px-2 [&_td]:px-2"
+                style={hasCustomColumnWidths ? {
+                  minWidth: COLUMN_KEYS.reduce((sum, key) => sum + (columnWidths[key] ?? 90), 0),
+                } : undefined}
               >
                 <TableHeader>
                   <TableRow className="bg-gray-50 hover:bg-gray-50">
@@ -1171,6 +1186,10 @@ export default function AdminUsers() {
                     >
                       Auth Method
                       {renderResizeHandle("authMethod")}
+                    </TableHead>
+                    <TableHead data-column-key="devices" style={columnStyle("devices")} className="font-bold relative">
+                      Devices
+                      {renderResizeHandle("devices")}
                     </TableHead>
                     <TableHead
                       data-column-key="plan"
@@ -1273,7 +1292,7 @@ export default function AdminUsers() {
                       style={columnStyle("userId")}
                       className="font-bold relative"
                     >
-                      User ID
+                      Username
                       {renderResizeHandle("userId")}
                     </TableHead>
                     <TableHead
@@ -1293,22 +1312,31 @@ export default function AdminUsers() {
                         <div className="flex items-center gap-3">
                           <img
                             src={getAvatarUrl(user)}
-                            alt={user.fullName || `${user.firstName} ${user.lastName}`}
-                            className="w-8 h-8 rounded-full object-cover"
+                            alt=""
+                            className="h-8 w-8 shrink-0 rounded-full bg-slate-100 object-cover"
                           />
                           <span className="font-medium">
                             {user.fullName || `${user.firstName} ${user.lastName}`}
                           </span>
                         </div>
                       </TableCell>
-                      <TableCell className="text-sm">{user.email}</TableCell>
+                      <TableCell className="truncate text-sm" title={user.email}>{user.email}</TableCell>
                       <TableCell className="text-center">
-                        <Badge variant="secondary">{user.followers || 0}</Badge>
+                        <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700 tabular-nums">{user.followers ?? 0}</span>
                       </TableCell>
                       <TableCell>
                         <Badge className={getAuthMethodBadge(user.authProvider)}>
                           {user.authProvider || "Email"}
                         </Badge>
+                      </TableCell>
+                      <TableCell className="text-sm">
+                        <div className="flex flex-wrap gap-1">
+                          {user.devices?.length ? user.devices.map(device => (
+                            <span key={device} className="whitespace-nowrap rounded-md border border-slate-200 px-1.5 py-0.5 text-xs text-slate-700">
+                              {DEVICE_LABELS[device] ?? device}
+                            </span>
+                          )) : <span aria-label="No device history">—</span>}
+                        </div>
                       </TableCell>
                       <TableCell className="text-center">
                         {getSubscriptionBadge(user.subscription) || (
@@ -1319,15 +1347,25 @@ export default function AdminUsers() {
                         <Badge variant="outline">{user.favorites || 0}</Badge>
                       </TableCell>
                       <TableCell className="text-sm">{formatDate(user.createdAt)}</TableCell>
-                      <TableCell className="text-sm">{formatDate(user.updatedAt)}</TableCell>
-                      <TableCell className="text-xs text-gray-500 font-mono">
-                        {user._id.slice(0, 8)}...
+                      <TableCell className="text-sm tabular-nums">
+                        {user.updatedAt && Number.isFinite(Date.parse(user.updatedAt)) ? (
+                          <time dateTime={user.updatedAt}>
+                            <span className="block whitespace-nowrap">{formatDate(user.updatedAt)}</span>
+                            <span className="text-xs text-muted-foreground">
+                              {new Date(user.updatedAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}
+                            </span>
+                          </time>
+                        ) : "—"}
+                      </TableCell>
+                      <TableCell className="break-all text-sm text-gray-700">
+                        {user.username ? `@${user.username}` : "—"}
                       </TableCell>
                       <TableCell className="text-center">
-                        <div className="flex gap-2 justify-center">
+                        <div className="flex justify-center gap-1">
                           <Button
                             variant="outline"
-                            size="sm"
+                            size="icon"
+                            className="size-7 shrink-0"
                             onClick={() => {
                               setEditingUserId(user._id);
                               setEditData(user);
@@ -1345,7 +1383,8 @@ export default function AdminUsers() {
                           </Button>
                           <Button
                             variant="destructive"
-                            size="sm"
+                            size="icon"
+                            className="size-7 shrink-0"
                             onClick={() => {
                               if (
                                 window.confirm(

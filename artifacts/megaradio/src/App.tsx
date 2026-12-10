@@ -1,3 +1,4 @@
+import { AccountAcquisitionBridge } from "@/components/layout/AccountAcquisitionBridge";
 import { CountryPickerAnchorContext } from '@/components/layout/country-picker-anchor';
 import { MobileAppRecommendation, useMobileAppRecommendation } from '@/components/layout/mobile-app-recommendation';
 import { getRetiredRegionDirectoryRedirect } from '@workspace/seo-shared/region-breadcrumbs';
@@ -199,6 +200,7 @@ function AdminRouterContent() {
 
         {/* Users Management */}
         <Route path="/admin/users" component={LazyAdminRoutes.AdminUsers} />
+        <Route path="/admin/orders" component={LazyAdminRoutes.AdminOrders} />
         <Route path="/admin/iap-events" component={LazyAdminRoutes.AdminIapEvents} />
         <Route path="/admin/seo-maintenance" component={LazyAdminRoutes.AdminSeoMaintenance} />
         <Route path="/admin/seo-maintenance/runs/:id" component={LazyAdminRoutes.AdminSeoMaintenanceRun} />
@@ -1302,6 +1304,7 @@ function App() {
         <TranslationPreloader />
         <RecommendationsPrefetcher />
         <PushNotificationBridge />
+        <AccountAcquisitionBridge />
         <ThemeProvider defaultTheme="system" storageKey="radio-ui-theme">
           <LazyGlobalPlayerProvider>
             <TooltipProvider>
