@@ -4,11 +4,12 @@ import { getPostgresPool } from "../postgres-runtime";
 import { ensurePostgresUser } from "./auth-token-store";
 import { subscriptionAccess } from "@workspace/db-shared/subscription-access";
 import { isAmazonBillingTestAccount, type AmazonProof, type AmazonVerification } from "../services/amazon-iap-verify";
+import type { HuaweiSubscription } from "../services/huawei-iap-verify";
 
 export const billingStore: string = "postgres";
 
 export interface BillingEvent {
-  provider: "apple" | "google" | "stripe" | "paddle";
+  provider: "apple" | "google" | "stripe" | "paddle" | "huawei" | "amazon" | "admin";
   providerEventId: string;
   userId?: string | null;
   eventType: string;
@@ -63,7 +64,9 @@ export async function pgFindSubscriptionUser(criteria: {
   return result.rows[0]?.user_id || null;
 }
 
-export async function pgUpsertSubscription(userId: string, patch: Record<string, any>): Promise<void> {
+export async function pgUpsertSubscription(
+  userId: string, patch: Record<string, any>, options?: { adminGrant: true; actor?: string },
+): Promise<void> {
   await ensurePostgresUser(userId);
   await withLockedSubscription(userId, async (client, current) => {
     const verifiedPatch = {...patch};
@@ -80,8 +83,20 @@ export async function pgUpsertSubscription(userId: string, patch: Record<string,
     }
     delete verifiedPatch.appleSignedProof;
     await writeSubscription(client, userId, current, verifiedPatch);
+    if (options?.adminGrant && verifiedPatch.platform === "admin" &&
+        verifiedPatch.isActive === true && verifiedPatch.plan !== "none" &&
+        !(current.platform === "admin" && current.isActive && current.plan === verifiedPatch.plan &&
+          new Date(current.expiresAt || 0).getTime() === new Date(verifiedPatch.expiresAt || 0).getTime())) {
+      const occurredAt = verifiedPatch.lastVerifiedAt instanceof Date ? verifiedPatch.lastVerifiedAt : new Date();
+      await insertBillingEvent(client, {
+        provider: "admin", providerEventId: `grant:${crypto.randomUUID()}`, userId,
+        eventType: "admin_entitlement_grant", status: "grant", plan: verifiedPatch.plan, occurredAt,
+        payload: { actor: options.actor, expiresAt: verifiedPatch.expiresAt ?? null },
+      });
+    }
   });
 }
+
 
 export async function pgFindAmazonReceiptOwner(receiptIdentity: string): Promise<string | null> {
   const result = await getPostgresPool().query(
@@ -145,8 +160,8 @@ export async function pgApplyAmazonSubscription(
       return previous.state === "active" ? "active" : "inactive";
     }
     const activeDetails = verified.kind === "active"
-      ? { isTest: verified.isTest, sku: verified.sku, expiresAt: verified.expiresAt, purchaseDate: verified.purchaseDate }
-      : { isTest: previous.isTest === true };
+      ? { isTest: verified.isTest, sku: verified.sku, expiresAt: verified.expiresAt, purchaseDate: verified.purchaseDate, freeTrialEndDate: verified.freeTrialEndDate }
+      : { isTest: previous.isTest, sku: previous.sku, purchaseDate: previous.purchaseDate, expiresAt: previous.expiresAt, freeTrialEndDate: previous.freeTrialEndDate };
     await client.query(`UPDATE payment_events SET status=$2, payload=$3, plan=COALESCE($4,plan)
       WHERE provider='amazon' AND provider_event_id=$1`,
     [receiptIdentity, verified.kind, JSON.stringify({
@@ -191,6 +206,54 @@ export async function pgApplyAmazonSubscription(
     if (!keepCurrent) {
       await writeSubscription(client, userId, current, amazonSubscriptionPatch(receiptIdentity, verified));
     }
+    return "active";
+  });
+}
+
+export async function pgApplyHuaweiSubscription(userId: string, receipt: HuaweiSubscription) {
+  return withLockedSubscription(userId, async (client, current) => {
+    const same = current.platform === "huawei" && current.originalTransactionId === receipt.identity;
+    if (receipt.active) {
+      await client.query(`INSERT INTO payment_events
+        (id,provider,provider_event_id,user_id,event_type,status,plan,occurred_at,payload)
+        VALUES ($1,'huawei',$1,$2,'huawei_receipt_claim','verified',$3,$4,'{}')
+        ON CONFLICT (provider,provider_event_id) DO NOTHING`,
+      [receipt.identity, userId, receipt.plan, receipt.checkedAt]);
+    }
+    const { rows } = await client.query(`SELECT user_id, payload FROM payment_events
+      WHERE provider='huawei' AND provider_event_id=$1 FOR UPDATE`, [receipt.identity]);
+    const claim = rows[0];
+    if (claim && claim.user_id !== userId) return "conflict";
+    if (!claim) return "inactive";
+    if (Date.parse(claim.payload.checkedAt) > receipt.checkedAt.getTime()) return "stale";
+
+    await client.query(`UPDATE payment_events SET status=$2, plan=$3, payload=$4
+      WHERE provider='huawei' AND provider_event_id=$1`,
+    [receipt.identity, receipt.active ? "active" : "expired", receipt.plan,
+      JSON.stringify({ checkedAt: receipt.checkedAt, expiresAt: receipt.expiresAt, sandbox: receipt.sandbox })]);
+
+    const active = subscriptionAccess(current).active;
+    if (!receipt.active) {
+      if (same) await writeSubscription(client, userId, current, {
+        isActive: false, lastVerifiedAt: receipt.checkedAt,
+      });
+      return "inactive";
+    }
+    const currentEndsLater = new Date(current.expiresAt || 0) > receipt.expiresAt;
+    const incomingPremium = receipt.plan !== "remove_ads";
+    const currentPremium = current.plan !== "remove_ads";
+    const currentIsSandbox = current.platform === "huawei" && current.huaweiSandbox === true;
+    const keepCurrent = active && !same &&
+      ((receipt.sandbox && !currentIsSandbox) || (currentIsSandbox === receipt.sandbox &&
+      (current.plan === "premium_lifetime" || (currentPremium && !incomingPremium) ||
+        (currentPremium === incomingPremium && currentEndsLater))));
+    if (!keepCurrent) await writeSubscription(client, userId, current, {
+      platform: "huawei", plan: receipt.plan, productId: receipt.productId,
+      transactionId: receipt.identity, originalTransactionId: receipt.identity, purchaseToken: null,
+      isActive: true, isTrial: false, huaweiSandbox: receipt.sandbox,
+      expiresAt: receipt.expiresAt, startedAt: receipt.startedAt, lastVerifiedAt: receipt.checkedAt,
+      renewsAt: receipt.autoRenewing ? receipt.expiresAt : null, cancelledAt: null,
+    });
     return "active";
   });
 }
@@ -379,7 +442,14 @@ async function insertBillingEvent(client: Pick<PoolClient, "query">, event: Bill
     `INSERT INTO payment_events(id,provider,provider_event_id,user_id,event_type,status,plan,
        amount_minor,currency,occurred_at,payload)
      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
-     ON CONFLICT (provider,provider_event_id) DO NOTHING RETURNING id`,
+     ON CONFLICT (provider,provider_event_id) DO UPDATE SET
+       user_id=COALESCE(payment_events.user_id,EXCLUDED.user_id),
+       payload=EXCLUDED.payload || payment_events.payload
+     WHERE payment_events.event_type='admin_order_purchase' AND EXCLUDED.event_type='admin_order_purchase'
+       AND (payment_events.user_id IS NULL OR EXCLUDED.user_id IS NULL OR payment_events.user_id=EXCLUDED.user_id)
+       AND ((payment_events.user_id IS NULL AND EXCLUDED.user_id IS NOT NULL)
+         OR NOT payment_events.payload @> EXCLUDED.payload)
+     RETURNING id`,
     [crypto.randomUUID(), event.provider, event.providerEventId, event.userId || null,
       event.eventType, event.status, event.plan || null, event.amountMinor ?? null,
       event.currency || null, event.occurredAt || new Date(), JSON.stringify(event.payload)],
@@ -409,7 +479,14 @@ export async function pgListIapAuditEvents(filters: IapAuditFilters): Promise<{ 
   const values: unknown[] = [];
   const conditions = [iapAuditPredicate];
   const bind = (candidate: unknown) => { values.push(candidate); return `$${values.length}`; };
-  if (filters.userId) conditions.push(`e.user_id=${bind(filters.userId)}`);
+  const resolvedOwner = `COALESCE(e.user_id, claimed.user_id)`;
+  // Keep the original notification immutable. Resolve its owner only if this
+  // exact Apple purchase has since been claimed by an account.
+  const appleClaims = `LEFT JOIN subscriptions claimed ON e.user_id IS NULL
+    AND e.provider='apple' AND right(e.payload->>'providerCode', 8)=':no_user'
+    AND claimed.platform IN ('ios', 'tvos', 'macos')
+    AND claimed.original_transaction_id=NULLIF(e.payload->>'originalTransactionId', '')`;
+  if (filters.userId) conditions.push(`${resolvedOwner}=${bind(filters.userId)}`);
   if (filters.result) conditions.push(`COALESCE(NULLIF(e.payload->>'result',''),e.status)=${bind(filters.result)}`);
   if (filters.platform) conditions.push(`${iapPlatformExpression}=${bind(filters.platform)}`);
   if (filters.productId) conditions.push(`e.payload->>'productId'=${bind(filters.productId)}`);
@@ -418,13 +495,14 @@ export async function pgListIapAuditEvents(filters: IapAuditFilters): Promise<{ 
   if (filters.to) conditions.push(`e.occurred_at<=${bind(filters.to)}`);
   const where = `WHERE ${conditions.join(" AND ")}`;
   const count = await getPostgresPool().query<{ count: string }>(
-    `SELECT count(*)::text count FROM payment_events e ${where}`,
+    `SELECT count(*)::text count FROM payment_events e ${filters.userId ? appleClaims : ""} ${where}`,
     values,
   );
   const rowValues = [...values, limit, (page - 1) * limit];
   const result = await getPostgresPool().query(
-    `SELECT e.*,${iapPlatformExpression} normalized_platform,u.email,u.full_name
-     FROM payment_events e LEFT JOIN users u ON u.id=e.user_id ${where}
+    `SELECT e.*,${iapPlatformExpression} normalized_platform,u.email,u.full_name,
+       ${resolvedOwner} AS resolved_user_id, claimed.user_id IS NOT NULL AS linked_after_event
+     FROM payment_events e ${appleClaims} LEFT JOIN users u ON u.id=${resolvedOwner} ${where}
      ORDER BY e.occurred_at DESC,e.id DESC
      LIMIT $${rowValues.length - 1} OFFSET $${rowValues.length}`,
     rowValues,
@@ -432,10 +510,10 @@ export async function pgListIapAuditEvents(filters: IapAuditFilters): Promise<{ 
   return {
     total: Number(count.rows[0]?.count || 0),
     items: result.rows.map((row) => ({
-      ...(row.payload || {}), _id: row.id, userId: row.user_id,
+      ...(row.payload || {}), _id: row.id, userId: row.resolved_user_id, linkedAfterEvent: row.linked_after_event,
       platform: row.normalized_platform, result: row.payload?.result || row.status,
       plan: row.plan || row.payload?.plan || "", createdAt: row.occurred_at,
-      user: row.user_id ? { email: row.email, fullName: row.full_name } : null,
+      user: row.resolved_user_id ? { email: row.email, fullName: row.full_name } : null,
     })),
   };
 }

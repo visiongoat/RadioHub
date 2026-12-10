@@ -1,3 +1,4 @@
+import { observeLoginDevice } from "../auth/admin-device-history";
 import { registerFacebookAuthRoutes } from './facebook-auth-routes';
 import { desktopOAuthFailure, finishDesktopOAuth, isDesktopOAuthReturn, readDesktopOAuth, registerDesktopAuthRoutes } from './desktop-auth-routes';
 import {publishStoredNotification} from '../services/notification-events';
@@ -942,6 +943,7 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
             }
             const deviceType = platform === 'tv' ? 'tv' : 'mobile';
             const token = await generateAuthToken(user._id.toString(), deviceType);
+            observeLoginDevice(String(user._id), req.headers, deviceType, platform);
             res.json({
                 success: true,
                 token,
@@ -1031,6 +1033,7 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
             }
             const deviceType = platform === 'tv' ? 'tv' : 'mobile';
             const token = await generateAuthToken(user._id.toString(), deviceType);
+            observeLoginDevice(String(user._id), req.headers, deviceType, platform);
             res.json({
                 success: true,
                 token,
@@ -1079,6 +1082,7 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
             user.lastLoginAt = new Date();
             Object.assign(user, await pgUpdateUser(String(user._id), { lastLoginAt: user.lastLoginAt }));
             const token = await generateAuthToken(user._id.toString(), deviceType, deviceName);
+            observeLoginDevice(String(user._id), req.headers, deviceType, req.body.platform);
             void logAuthEvent(req, { method: 'mobile-email', event: 'token_issued', ok: true, email, userId: user._id?.toString(), message: `device=${deviceType} tokenLen=${token.length}` });
             res.json({
                 success: true,
@@ -1265,6 +1269,7 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
                 const deviceName = req.body.deviceName || req.headers['x-device-name'] as string;
                 if (deviceType === 'mobile' || deviceType === 'tv') {
                     const authToken = await generateAuthToken(user._id.toString(), deviceType, deviceName);
+                    observeLoginDevice(String(user._id), req.headers, deviceType, req.body.platform);
                     void logAuthEvent(req, { method: 'email', event: 'login_success_with_token', ok: true, email, userId: user._id?.toString(), message: `device=${deviceType} tokenLen=${authToken.length}` });
                     res.json({
                         message: 'Login successful',
@@ -1275,6 +1280,7 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
                     });
                 }
                 else {
+                    observeLoginDevice(String(user._id), req.headers, 'web');
                     void logAuthEvent(req, { method: 'email', event: 'login_success_session', ok: true, email, userId: user._id?.toString(), message: `sessionId=${req.sessionID?.slice(0, 12) || '?'}` });
                     res.json({
                         message: 'Login successful',
@@ -1358,6 +1364,7 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
     // Get current user (check authentication)
     app.get("/api/auth/me", async (req, res) => {
         try {
+            let tokenType: string | undefined;
             let userId: string | undefined = req.session?.user?.userId ||
                 (req as any).user?._id?.toString() ||
                 undefined;
@@ -1374,6 +1381,7 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
                         const tokenDoc = await findActiveAuthToken(bearerToken);
                         if (tokenDoc) {
                             userId = tokenDoc.userId;
+                            tokenType = tokenDoc.deviceType;
                             // Restore session so future requests use the cookie instead of Bearer.
                             if (req.session) {
                                 (req.session as any).user = { userId };
@@ -1397,6 +1405,7 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
                 return void res.json({ user: null, authenticated: false });
             }
             if (['inactive', 'suspended', 'banned', 'deleted'].includes(user.status) || user.isActive === false) return void res.status(403).json({ error: 'Account is not active' });
+            observeLoginDevice(String(user._id), req.headers, tokenType);
             if (needsGeneratedHandle(user.username, user)) {
                 Object.assign(user, await pgUpdateUser(String(user._id), {}));
             }

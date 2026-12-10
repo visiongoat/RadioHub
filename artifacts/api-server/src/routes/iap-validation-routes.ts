@@ -1,3 +1,5 @@
+import { pgRecordStorePurchase, withReportedPurchaseDevice } from "../data/admin-order-events";
+import { recordVerifiedGoogleOrder } from "../services/google-play-order-reporting";
 import type { Express, Request, Response } from "express";
 import { createHash } from "crypto";
 import { logger } from "../utils/logger";
@@ -266,6 +268,7 @@ export function registerIapValidationRoutes(app: Express) {
                                 "subscription.isActive": true,
                                 "subscription.lastVerifiedAt": new Date(),
                                 "subscription.expiresAt": expiresAtDate,
+                                "subscription.renewsAt": result.renewsAt ? new Date(result.renewsAt) : null,
                             };
                             if (result.signedDate) {
                                 update['subscription.appleSignedProof'] = true;
@@ -278,8 +281,9 @@ export function registerIapValidationRoutes(app: Express) {
                             else {
                                 update["subscription.receipt"] = receipt;
                             }
-                            if (!existingSub?.startedAt)
-                                update["subscription.startedAt"] = new Date();
+                            const subscriptionStart = result.purchase?.subscriptionStartedAt ?? result.subscriptionStartedAt;
+                            if (existingSub?.originalTransactionId !== result.originalTransactionId || !existingSub?.startedAt)
+                                update["subscription.startedAt"] = subscriptionStart ? new Date(subscriptionStart) : new Date();
                             const { $unset, ...setFields } = update as any;
                             const op: any = { $set: setFields };
                             if ($unset)
@@ -293,6 +297,8 @@ export function registerIapValidationRoutes(app: Express) {
                                 "subscription.lastVerifiedAt": new Date(),
                                 "subscription.expiresAt": expiresAtDate,
                             };
+                            if (result.renewsAt !== undefined)
+                                sameTxnSet["subscription.renewsAt"] = result.renewsAt ? new Date(result.renewsAt) : null;
                             if (result.signedDate) {
                                 sameTxnSet['subscription.appleSignedProof'] = true;
                                 sameTxnSet['subscription.lastSignedDate'] = new Date(result.signedDate);
@@ -331,6 +337,19 @@ export function registerIapValidationRoutes(app: Express) {
                     transactionId: result.originalTransactionId, originalTransactionId: result.originalTransactionId,
                     errorMessage: attachError, plan, expiresAt: expiresAtDate, isLifetime: result.isLifetime,
                 });
+            }
+            if (attached && targetUserId) {
+                try {
+                    if (result.purchase) await pgRecordStorePurchase({
+                        provider: "apple", userId: targetUserId, plan, productId: result.productId,
+                        originalTransactionId: result.originalTransactionId, purchase: withReportedPurchaseDevice(result.purchase, req.headers, platformTyped),
+                    });
+                    if (result.googleOrder) await recordVerifiedGoogleOrder(result.googleOrder, targetUserId, plan, result.productId, undefined, req.headers);
+                } catch (error) {
+                    logger.error("[IAP] Verified order could not be recorded", error);
+                    return finish(503, { valid: true, code: "persist_error", error: "Could not record verified order" },
+                        { result: "persist_error", userId: targetUserId, productId: result.productId, plan });
+                }
             }
             return finish(200, {
                 valid: true,

@@ -1,3 +1,4 @@
+import { registerAccountAcquisition } from "./auth/account-acquisition";
 import {registerTvAtmosphereRoutes} from './routes/tv-atmosphere-routes';
 import {registerStationChatRoutes} from './routes/station-chat-routes';
 import { pruneExpiredStationChatMessages } from './data/station-chat-retention';
@@ -79,6 +80,9 @@ import { registerPublicFeedbackRoutes } from './routes/public-feedback-routes';
 import { registerStationSubmissionRoutes } from './routes/station-submission-routes';
 import { registerWebPushRoutes } from './routes/web-push-routes';
 import { registerIapValidationRoutes } from './routes/iap-validation-routes';
+import { registerAmazonIapNotifications } from './routes/amazon-iap-notifications';
+import { registerHuaweiIapNotifications } from './routes/huawei-iap-notifications';
+import { registerHuaweiIapRoutes } from './routes/huawei-iap-routes';
 import { registerAmazonIapRoutes } from './routes/amazon-iap-routes';
 import { registerAdminIapRoutes } from './routes/admin-iap-routes';
 import { registerAppleWebhookRoutes } from './routes/iap-apple-webhook';
@@ -779,11 +783,15 @@ export async function registerRoutes(app: Express, options?: RegisterRoutesOptio
   }
   registerRegionsRecommendationsRoutes(app, deps);
   registerWebPushRoutes(app, deps);
+  registerAccountAcquisition(app);
   registerMiscRoutes(app, deps, { apiOnly: isApiOnly });
   registerPublicFeedbackRoutes(app);
   registerStationSubmissionRoutes(app);
   registerIapValidationRoutes(app);
   registerAmazonIapRoutes(app);
+  registerAmazonIapNotifications(app);
+  registerHuaweiIapRoutes(app);
+  registerHuaweiIapNotifications(app);
   registerAdminIapRoutes(app, deps);
   registerAppleWebhookRoutes(app);
   registerGooglePlayRtdnRoutes(app);

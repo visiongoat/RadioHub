@@ -1,6 +1,10 @@
+import { pgRecordStorePurchase, withReportedPurchaseDevice } from "../data/admin-order-events";
+import { recordVerifiedGoogleOrder } from "../services/google-play-order-reporting";
+import { pgAdminOrders } from "../data/postgres-admin-orders";
+import { registerAdminOrderFinance } from "./admin-order-finance";
 import { adminProfileDiscovery } from '../utils/admin-profile-discovery';
 import { subscriptionAccess } from '@workspace/db-shared/subscription-access';
-import { refreshAmazonSubscription } from '../services/amazon-subscription';
+import { refreshAmazonSubscription } from "../services/amazon-subscription";
 import { adminSubscriptionPatch } from '../utils/admin-subscription-patch';
 import type { Express } from "express";
 import { socialLinkInput } from '../admin-social-link-input';
@@ -367,6 +371,32 @@ export function registerMiscRoutes(
       }
     }
   });
+  registerAdminOrderFinance(app, requireAdmin);
+  app.get("/api/admin/orders", requireAdmin, async (req, res) => {
+    const filter = (value: unknown, allowed: string[]) =>
+      typeof value === "string" && allowed.includes(value) ? value : "all";
+    const page = Math.max(1, Math.min(100000, Math.floor(Number(req.query.page) || 1)));
+    try {
+      res.json(await pgAdminOrders({
+        provider: filter(req.query.provider, ["apple", "google", "amazon", "huawei", "paddle", "stripe", "legacy", "admin"]),
+        environment: filter(req.query.environment, ["production", "sandbox", "unknown"]),
+        device: filter(req.query.device, ["iphone", "ipad", "ios", "android", "android-tablet", "androidtv",
+          "firetv", "macos", "tvos", "tizen", "webos", "web", "tv"]),
+        status: filter(req.query.status, ["paid", "trial", "unpriced", "refunded", "partially_refunded", "revoked", "unverified", "grant"]),
+        period: Number(filter(req.query.period, ["1", "7", "30", "90"])) || 0,
+        plan: filter(req.query.plan, ["premium_monthly", "premium_quarterly", "premium_yearly", "premium_lifetime", "remove_ads"]),
+        kind: filter(req.query.kind, ["initial", "renewal", "trial_conversion", "plan_change", "one_time", "trial", "grant", "unknown"]),
+        countries: typeof req.query.country === "string" && /^[A-Z]{2,3}(,[A-Z]{2,3})?$/.test(req.query.country)
+          ? req.query.country.split(",") : [],
+        groupTrialConversions: req.query.groupTrialConversions === "true",
+        search: typeof req.query.search === "string" ? req.query.search.trim().slice(0, 200) : "",
+        page, limit: 50,
+      }));
+    } catch (error) {
+      logger.error({ err: error }, "Could not load admin orders");
+      res.status(503).json({ error: "Could not load orders" });
+    }
+  });
   app.get("/api/admin/users", requireAdmin, async (req, res) => {
     try {
       const page = Math.max(1, parseInt(req.query.page as string) || 1);
@@ -440,6 +470,8 @@ export function registerMiscRoutes(
             profilePicture: user.profilePicture || "",
             ...adminProfileDiscovery(user),
             authProvider: user.authProvider || "email",
+            username: user.username || null,
+            devices: user.devices || [],
             googleId: user.googleId || "",
             followers: user.followersCount || 0,
             favorites: user.favoriteCount || 0,
@@ -719,6 +751,8 @@ export function registerMiscRoutes(
         "subscription.expiresAt": expiresAtDate,
       };
       const unsetFields: any = {};
+      if (result.renewsAt !== undefined || !isSameTxn)
+        setFields["subscription.renewsAt"] = result.renewsAt ? new Date(result.renewsAt) : null;
       if (result.signedDate) {
         setFields['subscription.appleSignedProof'] = true;
         setFields['subscription.lastSignedDate'] = new Date(result.signedDate);
@@ -729,8 +763,9 @@ export function registerMiscRoutes(
       } else {
         setFields["subscription.receipt"] = credential;
       }
-      if (!isSameTxn && !existingSub?.startedAt)
-        setFields["subscription.startedAt"] = new Date();
+      const subscriptionStart = result.purchase?.subscriptionStartedAt ?? result.subscriptionStartedAt;
+      if (existingSub?.originalTransactionId !== result.originalTransactionId || !existingSub?.startedAt)
+        setFields["subscription.startedAt"] = subscriptionStart ? new Date(subscriptionStart) : new Date();
       const op: any = { $set: setFields };
       if (Object.keys(unsetFields).length) op.$unset = unsetFields;
       {
@@ -739,6 +774,11 @@ export function registerMiscRoutes(
           subscriptionPatch(setFields, unsetFields),
         );
       }
+      if (result.purchase) await pgRecordStorePurchase({
+        provider: "apple", userId, plan, productId: result.productId,
+        originalTransactionId: result.originalTransactionId, purchase: withReportedPurchaseDevice(result.purchase, req.headers, platform),
+      });
+      if (result.googleOrder) await recordVerifiedGoogleOrder(result.googleOrder, userId, plan, result.productId, undefined, req.headers);
       res.json({
         success: true,
         plan,
@@ -866,6 +906,7 @@ export function registerMiscRoutes(
           await pgUpsertSubscription(
             req.params.id,
             update.patch!,
+            { adminGrant: true, actor: (req.session as any).adminAuth?.username },
           );
           const identity = await pgFindUserById(req.params.id);
           const subscription = await pgGetSubscription(req.params.id);

@@ -1,3 +1,4 @@
+import { recordVerifiedGoogleOrder } from "../services/google-play-order-reporting";
 import type { Express, Request, Response } from "express";
 import express from "express";
 import * as jose from "jose";
@@ -117,6 +118,7 @@ interface OneTimePurchaseNotification {
 }
 interface VoidedPurchaseNotification {
     purchaseToken: string;
+    orderId?: string;
     purchaseType?: number;
     refundType?: number;
 }
@@ -395,6 +397,8 @@ async function handleSubscriptionNotification(res: Response, sub: SubscriptionNo
         "subscription.productId": productId,
     };
     const unsetOps: Record<string, string> = {};
+    if (isDowngrade || notificationType === SUB_IN_GRACE_PERIOD)
+        setOps["subscription.renewsAt"] = null;
     if (eventTimeMs > 0)
         setOps["subscription.lastGoogleEventTime"] = new Date(Math.max(eventTimeMs, storedMs || 0));
     let auditPlan = plan ?? existingSub.plan ?? "";
@@ -405,11 +409,15 @@ async function handleSubscriptionNotification(res: Response, sub: SubscriptionNo
     // and confirm the purchase is genuine. Downgrades (CANCELED, REVOKED, etc.)
     // are trusted from the RTDN alone — they reduce access, which is safe.
     const isActiveEvent = [SUB_PURCHASED, SUB_RENEWED, SUB_RECOVERED, SUB_RESTARTED].includes(notificationType);
+    let order: import("../services/iap-verify").ValidationSuccess["googleOrder"];
     if (isActiveEvent) {
         try {
             const verified = await verifyGoogleReceipt(purchaseToken, subscriptionId);
             if (verified.valid && verified.expiresAt) {
+                order = verified.googleOrder;
                 setOps["subscription.expiresAt"] = new Date(verified.expiresAt);
+                if (verified.renewsAt !== undefined)
+                    setOps["subscription.renewsAt"] = verified.renewsAt ? new Date(verified.renewsAt) : null;
                 if (verified.originalTransactionId) {
                     setOps["subscription.transactionId"] = verified.originalTransactionId;
                 }
@@ -492,6 +500,10 @@ async function handleSubscriptionNotification(res: Response, sub: SubscriptionNo
             logger.log(`[play-rtdn] No-op notificationType=${notificationType} — updating lastVerifiedAt only`);
     }
     try {
+        if (order && plan && [SUB_PURCHASED, SUB_RENEWED, SUB_RECOVERED].includes(notificationType)) {
+            await recordVerifiedGoogleOrder(order, String(userId), plan, productId, eventTimeMs ? new Date(eventTimeMs) : undefined,
+                undefined, notificationType === SUB_PURCHASED ? (existingSub.plan && existingSub.plan !== "none" ? undefined : "initial") : "renewal");
+        }
         const op: Record<string, unknown> = { $set: setOps };
         if (Object.keys(unsetOps).length)
             op.$unset = unsetOps;
@@ -609,6 +621,12 @@ async function handleOneTimePurchaseNotification(res: Response, otp: OneTimePurc
         auditPlan = "none";
     }
     try {
+        if (notificationType === OTP_PURCHASED && plan) {
+            const verified = await verifyGoogleReceipt(purchaseToken, sku);
+            if (verified.valid && verified.googleOrder) await recordVerifiedGoogleOrder(
+                verified.googleOrder, userId, plan, sku, eventTimeMs ? new Date(eventTimeMs) : undefined,
+            );
+        }
         const op: Record<string, unknown> = { $set: setOps };
         if (Object.keys(unsetOps).length)
             op.$unset = unsetOps;
@@ -664,6 +682,15 @@ async function handleVoidedPurchaseNotification(res: Response, voided: VoidedPur
     const { purchaseToken } = voided;
     logger.log(`[play-rtdn] voidedPurchaseNotification msgId=${messageId}`);
     const user = await findUserByPurchaseToken(purchaseToken);
+    if (voided.orderId && (voided.refundType === 1 || voided.refundType === 2)) {
+        await pgRecordBillingEvent({
+            provider: "google", providerEventId: `refund:${messageId}`, userId: user?._id,
+            eventType: "admin_order_adjustment", status: voided.refundType === 2 ? "partially_refunded" : "refunded",
+            occurredAt: eventTimeMs ? new Date(eventTimeMs) : new Date(),
+            payload: { transactionId: voided.orderId },
+        });
+        if (voided.refundType === 2) return void res.status(200).json({ ok: true });
+    }
     if (!user) {
         logger.log(`[play-rtdn] voidedPurchase — no user for token, acking msgId=${messageId}`);
         await safeAudit({

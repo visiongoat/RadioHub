@@ -16,7 +16,7 @@ export interface AmazonProof {
 }
 
 export type AmazonVerification =
-  | { kind: "active"; plan: PremiumPlan; sku: string; expiresAt: Date; purchaseDate: Date; checkedAt: Date; isTest: boolean }
+  | { kind: "active"; plan: PremiumPlan; sku: string; expiresAt: Date; purchaseDate: Date; freeTrialEndDate?: Date; checkedAt: Date; isTest: boolean }
   | { kind: "expired"; checkedAt: Date; testOnly?: boolean }
   | { kind: "invalid"; checkedAt: Date }
   | { kind: "unavailable"; checkedAt: Date };
@@ -72,15 +72,18 @@ export function interpretAmazonReceipt(
   if (value.cancelDate !== null && !cancelAt) return { kind: "invalid", checkedAt };
   const paidThrough = Math.max(dateMillis(value.renewalDate), dateMillis(value.gracePeriodEndDate));
   const expiresAt = Math.min(cancelAt || Infinity, paidThrough > now ? paidThrough : now + ACTIVE_LEASE_MS);
-  return { kind: "active", plan: term.plan, sku, checkedAt, expiresAt: new Date(expiresAt), purchaseDate: new Date(purchaseDate), isTest };
+  const trialEnd = dateMillis(value.freeTrialEndDate);
+  return { kind: "active", plan: term.plan, sku, checkedAt, expiresAt: new Date(expiresAt),
+    purchaseDate: new Date(purchaseDate), ...(trialEnd && { freeTrialEndDate: new Date(trialEnd) }), isTest };
 }
 
-export async function verifyAmazonReceipt(proof: AmazonProof, userId: string): Promise<AmazonVerification> {
+export async function verifyAmazonReceipt(proof: AmazonProof, userId: string, signedTestNotification = false): Promise<AmazonVerification> {
   const checkedAt = new Date();
-  const allowTestReceipt = isAmazonBillingTestAccount(userId);
+  const allowTestReceipt = signedTestNotification || isAmazonBillingTestAccount(userId);
   const productionSecret = process.env.AMAZON_IAP_SHARED_SECRET?.trim();
-  const testOnly = !productionSecret;
-  const secret = productionSecret || (allowTestReceipt ? process.env.AMAZON_IAP_LAT_SHARED_SECRET?.trim() : undefined);
+  const testOnly = signedTestNotification || !productionSecret;
+  const latSecret = allowTestReceipt ? process.env.AMAZON_IAP_LAT_SHARED_SECRET?.trim() : undefined;
+  const secret = signedTestNotification ? latSecret || productionSecret : productionSecret || latSecret;
   if (!secret) return { kind: "unavailable", checkedAt };
   const url = `https://appstore-sdk.amazon.com/version/1.0/verifyReceiptId/developer/${encodeURIComponent(secret)}` +
     `/user/${encodeURIComponent(proof.amazonUserId)}/receiptId/${encodeURIComponent(proof.receiptId)}`;

@@ -1,3 +1,4 @@
+import { appleStorePurchase } from "../data/admin-order-events";
 import { X509Certificate } from 'node:crypto';
 import { Environment, SignedDataVerifier } from '@apple/app-store-server-library';
 import { APPLE_ROOT_CA_G3_PEM } from './apple-root';
@@ -53,5 +54,5 @@ export async function verifyAppleSignedTransaction(jws: string, productId: strin
   if (!isLifetime && (!Number.isFinite(expiresAt) || !expiresAt))
     return {valid:false,error:'Apple subscription expiry is missing',code:'apple_no_expiry'};
   if (expiresAt !== null && expiresAt <= now) return {valid:false,error:'Subscription expired',code:'expired'};
-  return {valid:true,expiresAt,originalTransactionId,isLifetime,productId,environment:environment === Environment.SANDBOX ? 'sandbox' : 'production',signedDate};
+  return {valid:true,expiresAt,originalTransactionId,isLifetime,productId,environment:environment === Environment.SANDBOX ? 'sandbox' : 'production',signedDate, purchase: appleStorePurchase(transaction)};
 }

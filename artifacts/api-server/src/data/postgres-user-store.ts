@@ -1,3 +1,4 @@
+import { loginDevice } from "../auth/admin-device-history";
 import crypto from "node:crypto";
 import { getPostgresPool } from "../postgres-runtime";
 import { isLegacyGeneratedHandle, needsGeneratedHandle, normalizePublicUserSearch } from '../utils/user-handle';
@@ -120,7 +121,7 @@ export async function pgListAdminUsers(options: AdminUserListOptions): Promise<{
   };
   if (options.search) {
     const value = bind(options.search);
-    conditions.push(`(u.email ILIKE '%' || ${value} || '%' OR u.full_name ILIKE '%' || ${value} || '%')`);
+    conditions.push(`(u.email ILIKE '%' || ${value} || '%' OR u.full_name ILIKE '%' || ${value} || '%' OR u.username ILIKE '%' || ltrim(${value}, '@') || '%')`);
   }
   const effectiveAccess = `(s.is_active=true AND (s.plan='premium_lifetime' OR
     (s.plan='remove_ads' AND s.platform='paddle' AND s.provider_data->>'paddleBillingKind'='one_time'
@@ -158,18 +159,41 @@ export async function pgListAdminUsers(options: AdminUserListOptions): Promise<{
     `SELECT u.*,to_jsonb(s) AS normalized_subscription,
        (SELECT count(*)::int FROM user_follows f WHERE f.following_id=u.id) followers_count,
        (SELECT count(*)::int FROM user_favorites f WHERE f.user_id=u.id) favorite_count,
-       ${authExpression} auth_provider
+       ${authExpression} auth_provider,
+       ARRAY(SELECT d.device FROM (
+         SELECT device,last_seen_at FROM user_login_devices WHERE user_id=u.id
+         UNION ALL SELECT platform,last_seen_at FROM user_devices
+           WHERE user_id=u.id AND platform IN ('tizen','webos','tvos','androidtv','firetv','tv')
+         UNION ALL SELECT device_type,MAX(created_at) FROM auth_tokens
+           WHERE user_id=u.id AND device_type IN ('web','desktop','tv','mobile') GROUP BY device_type
+       ) d GROUP BY d.device ORDER BY MAX(d.last_seen_at) DESC NULLS LAST,d.device) login_devices,
+       ARRAY(SELECT DISTINCT a.user_agent FROM (
+         SELECT user_agent FROM auth_event_logs
+           WHERE user_id=u.id AND ok AND user_agent IS NOT NULL
+             AND event IN ('token_issued','login_success_with_token','login_success_session','session_fallback_redirect','browser_session_created')
+           ORDER BY ts DESC LIMIT 50
+       ) a) historical_login_agents
      FROM users u LEFT JOIN subscriptions s ON s.user_id=u.id ${where}
      ORDER BY ${sortColumn} ${sortDirection},u.id ASC
      LIMIT $${rowValues.length - 1} OFFSET $${rowValues.length}`,
     rowValues,
   );
   return {
-    users: result.rows.map((row) => ({
-      ...shape(row), authProvider: row.auth_provider, followersCount: row.followers_count,
-      favoriteCount: row.favorite_count,
-      isActive: typeof row.source?.isActive === "boolean" ? row.source.isActive : row.status !== "inactive",
-    })),
+    users: result.rows.map((row) => {
+      const devices = new Set<string>(row.login_devices);
+      for (const agent of row.historical_login_agents ?? []) {
+        const device = loginDevice({ "user-agent": agent });
+        if (device) devices.add(device);
+      }
+      if (["ios", "ipad", "iphone", "android", "android-tablet"].some(device => devices.has(device))) devices.delete("mobile");
+      if (["macos", "windows"].some(device => devices.has(device))) devices.delete("desktop");
+      if (["tv", "tvos", "androidtv", "firetv", "webos", "tizen"].filter(device => devices.has(device)).length > 1) devices.delete("tv");
+      return {
+        ...shape(row), authProvider: row.auth_provider, followersCount: row.followers_count,
+        favoriteCount: row.favorite_count, devices: [...devices],
+        isActive: typeof row.source?.isActive === "boolean" ? row.source.isActive : row.status !== "inactive",
+      };
+    }),
     total: Number(count.rows[0]?.count || 0),
   };
 }

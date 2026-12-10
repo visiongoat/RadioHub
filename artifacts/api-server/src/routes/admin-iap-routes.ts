@@ -252,7 +252,7 @@ export function registerAdminIapRoutes(app: Express, deps: any) {
             };
             let user: any = null;
             {
-                await pgUpsertSubscription(id, grantPatch);
+                await pgUpsertSubscription(id, grantPatch, { adminGrant: true, actor: (req.session as any).adminAuth?.username });
                 const identity = await pgFindUserById(id);
                 user = identity ? { ...identity, subscription: await pgGetSubscription(id) } : null;
             }
