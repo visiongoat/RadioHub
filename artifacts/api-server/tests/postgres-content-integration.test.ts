@@ -574,11 +574,11 @@ describe(
       result = await request(
         "/api/admin/feedback/" + feedback._id,
         "PATCH",
-        { status: "in-progress", response: " Working ", userId: "attacker" },
+        { status: "in-progress", userId: "attacker" },
         adminHeaders,
       );
       assert.equal(result.body.status, "in-progress");
-      assert.equal(result.body.response, "Working");
+      assert.equal(result.body.response, null);
       assert.equal(result.body.userId, "owner");
       assert.ok(result.body.updatedAt);
       assert.equal((await store.pgContentCounts()).feedback, 2);
@@ -604,6 +604,64 @@ describe(
         ).status,
         404,
       );
+    });
+    it("emails only the recorded feedback recipient and saves the reply after provider acceptance", async (context) => {
+      const fetchOriginal = globalThis.fetch;
+      const deliveries: Array<{ key: string | null; to: string[]; text: string }> = [];
+      context.mock.method(globalThis, 'fetch', async (input: string, init?: RequestInit) => {
+        if (input !== 'https://api.resend.com/emails') return fetchOriginal(input, init);
+        const { to, text } = JSON.parse(String(init?.body));
+        deliveries.push({ key: new Headers(init?.headers).get('idempotency-key'), to, text });
+        if (deliveries.length === 1) return new Response(null, { status: 503 });
+        return Response.json({ id: 'test-provider-id' });
+      });
+      const previousKey = process.env.RESEND_API_KEY;
+      process.env.RESEND_API_KEY = 'test-key';
+      try {
+        const feedback = await store.pgSaveFeedback(null, {
+          type: 'general', subject: 'Station submission: Test Radio', message: 'Test stream',
+          email: 'requester@example.invalid', status: 'resolved',
+        });
+        const path = `/api/admin/feedback/${feedback._id}`;
+        const reply = { recipient: feedback.email, response: 'Your test station is ready.' };
+        assert.equal((await request(`${path}/reply`, 'POST', reply)).status, 403);
+        assert.equal((await request(`${path}/reply`, 'POST', { ...reply, recipient: 'different@example.invalid' }, adminHeaders)).status, 409);
+        assert.equal((await request(path, 'PATCH', { status: 'open', response: reply.response }, adminHeaders)).status, 400);
+        assert.equal(deliveries.length, 0);
+
+        assert.equal((await request(`${path}/reply`, 'POST', reply, adminHeaders)).status, 502);
+        const pending = (await store.pgListFeedback()).feedback.find((row: any) => row._id === feedback._id);
+        assert.equal(pending.response, null);
+        assert.equal(pending.replySentAt, null);
+
+        const sent = await request(`${path}/reply`, 'POST', reply, adminHeaders);
+        assert.equal(sent.status, 200);
+        assert.equal(sent.body.alreadySent, false);
+        assert.deepEqual(deliveries[0], deliveries[1]);
+        assert.deepEqual(deliveries[1].to, [feedback.email]);
+        assert.match(deliveries[1].text, /^Your test station is ready\./);
+        const repeated = await request(`${path}/reply`, 'POST', reply, adminHeaders);
+        assert.equal(repeated.body.alreadySent, true);
+        assert.equal(deliveries.length, 2);
+
+        const listed = (await store.pgListFeedback()).feedback.find((row: any) => row._id === feedback._id);
+        assert.equal(listed.status, 'resolved');
+        assert.equal(listed.response, reply.response);
+        assert.equal(listed.replyRecipient, feedback.email);
+        assert.equal(listed.replySentAt.toISOString(), sent.body.sentAt);
+
+        await pool.query(`INSERT INTO users (id, username, email, full_name)
+          VALUES ('feedback-member', 'feedback-member', 'member@example.invalid', 'Feedback Member')`);
+        const linked = await store.pgSaveFeedback(null, { type: 'general', subject: 'Linked feedback', message: 'Test', userId: 'feedback-member' });
+        const anonymous = await store.pgSaveFeedback(null, { type: 'general', subject: 'Anonymous feedback', message: 'Test' });
+        const rows = (await store.pgListFeedback()).feedback;
+        assert.equal(rows.find((row: any) => row._id === linked._id).replyRecipient, 'member@example.invalid');
+        assert.equal(rows.find((row: any) => row._id === anonymous._id).replyRecipient, null);
+        assert.equal((await request(`/api/admin/feedback/${anonymous._id}/reply`, 'POST', reply, adminHeaders)).status, 422);
+      } finally {
+        if (previousKey === undefined) delete process.env.RESEND_API_KEY;
+        else process.env.RESEND_API_KEY = previousKey;
+      }
     });
     it("returns only minimal populated listening users and streams bounded PostgreSQL CSV pages", async () => {
       await pool.query(`INSERT INTO users(id,username,email,full_name,password_hash,source) VALUES
