@@ -23,6 +23,7 @@ interface Feedback {
   status: 'open' | 'in-progress' | 'resolved' | 'closed';
   response?: string;
   replyRecipient?: string | null;
+  replyName?: string | null;
   replySentAt?: string | null;
   createdAt: string;
   updatedAt?: string;
@@ -41,9 +42,12 @@ const typeColors = {
   general: 'bg-gray-100 text-gray-800',
 };
 
+const stationLinkPlaceholder = '[MegaRadio station link]';
+
 export default function AdminFeedback() {
   const [selectedFeedback, setSelectedFeedback] = useState<Feedback | null>(null);
   const [response, setResponse] = useState('');
+  const [stationTemplateActive, setStationTemplateActive] = useState(false);
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [typeFilter, setTypeFilter] = useState<string>('all');
   const [page, setPage] = useState(1);
@@ -91,6 +95,7 @@ export default function AdminFeedback() {
         setSelectedFeedback(current => current?._id === id ? { ...current, response: reply, replySentAt: sentAt } : current);
       }
       setResponse('');
+      setStationTemplateActive(false);
       queryClient.invalidateQueries({ queryKey: ['/api/admin/feedback'] });
     },
   });
@@ -114,6 +119,18 @@ export default function AdminFeedback() {
     updateStatusMutation.mutate({ id: selectedFeedback._id, status });
   };
   const isUpdating = updateStatusMutation.isPending || sendReplyMutation.isPending;
+  const stationName = selectedFeedback?.subject.match(/^Station (?:request|submission):\s*(.+)$/)?.[1]?.trim();
+  const needsStationLink = stationTemplateActive && (
+    response.includes(stationLinkPlaceholder) || !/\bhttps:\/\/(?:www\.)?themegaradio\.com\/[^\s]+/i.test(response)
+  );
+
+  const useStationReplyTemplate = () => {
+    if (!stationName || response.trim()) return;
+    const name = selectedFeedback?.replyName?.replace(/\s+/g, ' ').trim();
+    const greeting = name ? `Hi ${name},` : 'Hello,';
+    setStationTemplateActive(true);
+    setResponse(`${greeting}\n\nThank you for requesting ${stationName}. The station is now available on MegaRadio.\n\nYou can listen and share the station using the link below.\n${stationLinkPlaceholder}`);
+  };
 
   if (isLoading) {
     return (
@@ -309,6 +326,7 @@ export default function AdminFeedback() {
                           if (isUpdating) return;
                           setSelectedFeedback(open ? feedback : null);
                           setResponse('');
+                          setStationTemplateActive(false);
                           sendReplyMutation.reset();
                         }}>
                           <DialogTrigger asChild>
@@ -368,7 +386,14 @@ export default function AdminFeedback() {
                                 )}
                                 
                                 <div>
-                                  <label className="text-sm font-medium text-gray-500" htmlFor="admin-feedback-reply">Email reply</label>
+                                  <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <label className="text-sm font-medium text-gray-500" htmlFor="admin-feedback-reply">Email reply</label>
+                                    {stationName && selectedFeedback.replyRecipient && (
+                                      <Button type="button" variant="outline" size="sm" disabled={isUpdating || !!response.trim()} onClick={useStationReplyTemplate}>
+                                        Use station reply template
+                                      </Button>
+                                    )}
+                                  </div>
                                   <p className="mt-1 break-all text-sm text-gray-600">
                                     {selectedFeedback.replyRecipient ? `To ${selectedFeedback.replyRecipient}` : 'No email address is available for this feedback.'}
                                   </p>
@@ -376,23 +401,30 @@ export default function AdminFeedback() {
                                     id="admin-feedback-reply"
                                     disabled={isUpdating || !selectedFeedback.replyRecipient}
                                     value={response}
-                                    onChange={(e) => setResponse(e.target.value)}
+                                    onChange={(e) => {
+                                      setResponse(e.target.value);
+                                      if (!e.target.value.trim()) setStationTemplateActive(false);
+                                    }}
                                     placeholder="Write your reply…"
                                     className="mt-1"
                                     rows={3}
                                     maxLength={10000}
+                                    aria-describedby={needsStationLink ? 'admin-feedback-station-link-help' : undefined}
                                   />
+                                  {needsStationLink && <p id="admin-feedback-station-link-help" className="mt-2 text-sm text-gray-600">
+                                    Add the station’s published MegaRadio URL to this reply.
+                                  </p>}
                                   {sendReplyMutation.isError && <p role="alert" className="mt-2 text-sm text-red-700">{sendReplyMutation.error.message}</p>}
                                 </div>
                                 
                                 <div className="flex flex-wrap gap-2">
                                   <Button
                                     onClick={() => {
-                                      if (selectedFeedback.replyRecipient) sendReplyMutation.mutate({
+                                      if (selectedFeedback.replyRecipient && !needsStationLink) sendReplyMutation.mutate({
                                         id: selectedFeedback._id, recipient: selectedFeedback.replyRecipient, reply: response.trim(),
                                       });
                                     }}
-                                    disabled={isUpdating || !selectedFeedback.replyRecipient || !response.trim()}
+                                    disabled={isUpdating || !selectedFeedback.replyRecipient || !response.trim() || needsStationLink}
                                   >
                                     {sendReplyMutation.isPending ? 'Sending…' : 'Send email reply'}
                                   </Button>
