@@ -65,6 +65,7 @@ const playbackReports: Record<string, any>[] = [];
 mock.module(new URL('../src/data/postgres-station-debug-store.ts', import.meta.url).href, {namedExports: {
   pgReportStationDebugLog: async (input: Record<string, any>) => { const row = {...input, _id: 'test-report-receipt'}; playbackReports.push(row); return {row, created: true}; },
   pgResolveStationDebugLogs: async () => [],
+  pgReopenStationDebugLog: async () => false,
   pgListStationDebugLogs: async (filter: {stationId?:string}) => { const errors=playbackReports.filter(row=>!filter.stationId||row.stationId===filter.stationId); return {errors,total:errors.length}; },
 }});
 

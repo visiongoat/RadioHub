@@ -8,7 +8,7 @@ import { getLegacyStationGuideRoute } from '@workspace/seo-shared/legacy-station
 import { BLOG_SITEMAP_UPDATED } from '@workspace/seo-shared/blog-manifest';
 import { SITEMAP_STYLESHEET, withSitemapStylesheet } from '../seo/sitemap-presentation';
 import { INDEXING_PILOT, matchingPilotProfile, type IndexingPilotProfile } from '../seo/indexing-pilot';
-import { pgReportStationDebugLog, pgListStationDebugLogs, pgResolveStationDebugLogs, type StationDebugLogResolution } from '../data/postgres-station-debug-store';
+import { pgReportStationDebugLog, pgListStationDebugLogs, pgReopenStationDebugLog, pgResolveStationDebugLogs, type StationDebugLogResolution } from '../data/postgres-station-debug-store';
 import { pgActiveManifests, pgSeoGenres, pgTouchSitemapStations, pgSitemapStationDiagnostics, pgSitemapStationBatch, SITEMAP_STATION_READ_BATCH_SIZE } from '../data/postgres-seo-indexing-store';
 import { markSeoTemporarilyUnavailable } from '../seo/temporary-unavailable';
 import { manualSitemapRebuildTimeout } from '../middleware/manual-sitemap-rebuild-timeout';
@@ -381,6 +381,24 @@ export async function registerSeoSitemapRoutes(app: Express, deps: any, options?
     } catch (error) {
       console.error('Error resolving error logs:', error);
       res.status(500).json({ error: 'Failed to resolve error logs' });
+    }
+  });
+
+  app.patch("/api/admin/error-logs/:id/reopen", requireAdmin, async (req, res) => {
+    const id = req.params.id;
+    const resolvedAt: unknown = req.body?.resolvedAt;
+    const resolutionDate = typeof resolvedAt === 'string' ? new Date(resolvedAt) : null;
+    if (typeof id !== 'string' || !id.trim() || id.length > 256 || id.includes('\0') ||
+        (resolvedAt !== null && (!resolutionDate || !Number.isFinite(resolutionDate.getTime())))) {
+      return void res.status(400).json({ error: 'Provide the error log ID and its resolution timestamp' });
+    }
+
+    try {
+      const reopened = await pgReopenStationDebugLog(id, resolutionDate);
+      res.json({ reopened });
+    } catch (error) {
+      console.error('Error reopening error log:', error);
+      res.status(500).json({ error: 'Failed to reopen error log' });
     }
   });
 

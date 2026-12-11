@@ -72,6 +72,17 @@ export async function pgResolveStationDebugLogs(
   return rows.map(row => row.id);
 }
 
+export async function pgReopenStationDebugLog(id: string, resolvedAt: Date | null): Promise<boolean> {
+  // The admin list serializes timestamps to millisecond precision.
+  const { rowCount } = await getPostgresPool().query(`
+    UPDATE station_debug_logs
+    SET is_resolved = false, resolved_at = NULL, resolved_by = NULL
+    WHERE id = $1 AND is_resolved
+      AND date_trunc('milliseconds', resolved_at) IS NOT DISTINCT FROM $2::timestamptz
+  `, [id, resolvedAt]);
+  return rowCount === 1;
+}
+
 export async function pgPurgeStationDebugLogs(cutoff:Date):Promise<{deletedCount:number}> {
   if(!(cutoff instanceof Date)||!Number.isFinite(cutoff.getTime()))throw new Error('A valid station-debug retention cutoff is required');
   return {deletedCount:(await getPostgresPool().query('DELETE FROM station_debug_logs WHERE timestamp<$1',[cutoff])).rowCount||0};

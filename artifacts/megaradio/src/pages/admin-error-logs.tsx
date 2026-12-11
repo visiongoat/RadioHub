@@ -45,6 +45,7 @@ interface ErrorLog {
   };
   timestamp: string;
   isResolved: boolean;
+  resolvedAt?: string | null;
   uniqueUserCount: number;
   totalOccurrences: number;
 }
@@ -60,6 +61,7 @@ interface ErrorLogsResponse {
 }
 
 const errorLogsPath = '/api/admin/error-logs';
+type ErrorLogStatusChange = { resolve: ErrorLog[] } | { reopen: ErrorLog };
 
 export function AdminErrorLogs() {
   const queryClient = useQueryClient();
@@ -86,17 +88,26 @@ export function AdminErrorLogs() {
     staleTime: 30000 // Refresh every 30 seconds
   });
 
-  const resolveLogs = useMutation({
-    mutationFn: async (logs: ErrorLog[]) => {
-      const entries = logs.map(log => ({ id: log._id, totalOccurrences: log.totalOccurrences }));
+  const updateStatus = useMutation({
+    mutationFn: async (change: ErrorLogStatusChange) => {
+      if ('reopen' in change) {
+        const log = change.reopen;
+        const response = await apiRequest('PATCH', `${errorLogsPath}/${encodeURIComponent(log._id)}/reopen`, {
+          body: { resolvedAt: log.resolvedAt ?? null },
+        });
+        const { reopened }: { reopened: boolean } = await response.json();
+        return { changed: reopened ? 1 : 0, skipped: reopened ? 0 : 1, action: 'reopened' };
+      }
+
+      const entries = change.resolve.map(log => ({ id: log._id, totalOccurrences: log.totalOccurrences }));
       const response = await apiRequest('PATCH', errorLogsPath, { body: { entries } });
       const { resolvedIds }: { resolvedIds: string[] } = await response.json();
-      return { changed: resolvedIds.length, skipped: entries.length - resolvedIds.length };
+      return { changed: resolvedIds.length, skipped: entries.length - resolvedIds.length, action: 'marked resolved' };
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: [errorLogsPath] }),
   });
   const unresolvedLogs = data?.errors.filter(log => !log.isResolved) ?? [];
-  const resolveDisabled = isFetching || isError || resolveLogs.isPending;
+  const statusChangeDisabled = isFetching || isError || updateStatus.isPending;
 
   const getErrorTypeIcon = (type: string) => {
     switch (type) {
@@ -142,7 +153,7 @@ export function AdminErrorLogs() {
           <div className="flex flex-wrap items-center gap-2">
             {unresolvedLogs.length > 1 && (
               <AlertDialogTrigger asChild>
-                <Button onClick={() => setBulkSelection(unresolvedLogs)} disabled={resolveDisabled} variant="outline">
+                <Button onClick={() => setBulkSelection(unresolvedLogs)} disabled={statusChangeDisabled} variant="outline">
                   <CheckCircle className="mr-2 size-4" aria-hidden="true" />
                   Resolve this page ({unresolvedLogs.length})
                 </Button>
@@ -163,18 +174,18 @@ export function AdminErrorLogs() {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={() => resolveLogs.mutate(bulkSelection)}>Mark resolved</AlertDialogAction>
+            <AlertDialogAction onClick={() => updateStatus.mutate({ resolve: bulkSelection })}>Mark resolved</AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
 
       {isError && <Alert variant="destructive"><AlertDescription>Unable to load playback error logs. Refresh to retry.</AlertDescription></Alert>}
-      {resolveLogs.isError && <Alert variant="destructive"><AlertDescription>Unable to mark the error logs as resolved. Try again.</AlertDescription></Alert>}
-      {resolveLogs.isSuccess && (
+      {updateStatus.isError && <Alert variant="destructive"><AlertDescription>Unable to update the error log status. Try again.</AlertDescription></Alert>}
+      {updateStatus.isSuccess && (
         <Alert role="status">
           <AlertDescription>
-            {resolveLogs.data.changed} {resolveLogs.data.changed === 1 ? 'log' : 'logs'} marked resolved.
-            {resolveLogs.data.skipped > 0 && ` ${resolveLogs.data.skipped} had already been resolved or received new reports. Review the refreshed list.`}
+            {updateStatus.data.changed} {updateStatus.data.changed === 1 ? 'log' : 'logs'} {updateStatus.data.action}.
+            {updateStatus.data.skipped > 0 && ` ${updateStatus.data.skipped} changed since loading. Review the refreshed list.`}
           </AlertDescription>
         </Alert>
       )}
@@ -356,17 +367,15 @@ export function AdminErrorLogs() {
                         {error.totalOccurrences} occurrences
                       </span>
                     </div>
-                    {!error.isResolved && (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={resolveDisabled}
-                        onClick={() => resolveLogs.mutate([error])}
-                        aria-label={`Mark resolved: ${error.stationName}`}
-                      >
-                        Mark resolved
-                      </Button>
-                    )}
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      disabled={statusChangeDisabled}
+                      onClick={() => updateStatus.mutate(error.isResolved ? { reopen: error } : { resolve: [error] })}
+                      aria-label={`${error.isResolved ? 'Reopen' : 'Mark resolved'}: ${error.stationName}`}
+                    >
+                      {error.isResolved ? 'Reopen' : 'Mark resolved'}
+                    </Button>
                   </div>
                 </div>
                 

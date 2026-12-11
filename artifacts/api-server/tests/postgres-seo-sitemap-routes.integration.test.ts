@@ -100,6 +100,40 @@ describe('PostgreSQL public sitemap and playback diagnostics',{skip:!connectionS
     assert.ok(errors[0].resolvedAt);
     assert.equal(errors[0].totalOccurrences, 1);
   });
+  it('lets admins reopen and resolve a specific playback log again without losing its details', async () => {
+    const stationId = randomUUID();
+    const { row } = await debug.pgReportStationDebugLog(report(stationId));
+    const entries = [{ id: row._id, totalOccurrences: row.totalOccurrences }];
+    const patch = (suffix: string, body: unknown, admin = true) => fetch(`${base}/api/admin/error-logs${suffix}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', ...(admin ? { 'x-offline-admin': 'allowed' } : {}) },
+      body: JSON.stringify(body),
+    });
+    const reopenPath = `/${row._id}/reopen`;
+    const originalResolution = await patch('', { entries });
+    assert.deepEqual(await originalResolution.json(), { resolvedIds: [row._id] });
+    const { errors: [resolved] } = await debug.pgListStationDebugLogs({ stationId, isResolved: true });
+    const version = { resolvedAt: resolved.resolvedAt };
+
+    assert.equal((await patch(reopenPath, version, false)).status, 401);
+    assert.equal((await patch(reopenPath, { resolvedAt: 'invalid' })).status, 400);
+    assert.deepEqual(await (await patch(reopenPath, { resolvedAt: '2020-01-01T00:00:00.000Z' })).json(), { reopened: false });
+    assert.deepEqual(await (await patch(reopenPath, version)).json(), { reopened: true });
+    assert.deepEqual(await (await patch(reopenPath, version)).json(), { reopened: false });
+
+    const { errors: [unresolved] } = await debug.pgListStationDebugLogs({ stationId, isResolved: false });
+    assert.equal(unresolved._id, row._id);
+    assert.equal(unresolved.totalOccurrences, row.totalOccurrences);
+    assert.deepEqual(unresolved.errorDetails, row.errorDetails);
+    assert.equal(unresolved.resolvedAt, null);
+    assert.equal(unresolved.resolvedBy, null);
+
+    assert.deepEqual(await (await patch('', { entries })).json(), { resolvedIds: [row._id] });
+    assert.equal(await debug.pgCountStationDebugLogs({ stationId, isResolved: true }), 1);
+
+    await pool.query('UPDATE station_debug_logs SET resolved_at = NULL WHERE id = $1', [row._id]);
+    assert.deepEqual(await (await patch(reopenPath, { resolvedAt: null })).json(), { reopened: true });
+  });
   it('accepts legacy mobile USER_REPORT and persists a valid stream-unavailable diagnostic',async()=>{
     const stationId=randomUUID();
     const response=await fetch(`${base}/api/stations/report-error`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...report(stationId),errorType:'USER_REPORT',errorDetails:{userInitiated:true}})});
