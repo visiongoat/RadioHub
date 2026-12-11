@@ -24,7 +24,11 @@ describe('PostgreSQL public sitemap and playback diagnostics',{skip:!connectionS
     for(const file of(await readdir(dir)).filter(file=>/^\d+.*\.sql$/.test(file)).sort())await pool.query(await readFile(path.join(dir,file),'utf8'));
     const {registerSeoSitemapRoutes}=await import('../src/routes/seo-sitemap-routes');
     const app=express();app.use(express.json());
-    await registerSeoSitemapRoutes(app,{requireAdmin:(req:any,res:any,next:any)=>req.headers['x-offline-admin']==='allowed'?next():res.status(401).json({error:'unauthorized'})});
+    await registerSeoSitemapRoutes(app,{requireAdmin:(req:any,res:any,next:any)=>{
+      if(req.headers['x-offline-admin']!=='allowed') return res.status(401).json({error:'unauthorized'});
+      req.session = { adminAuth: { username: 'test-admin' } };
+      next();
+    }});
     server=await new Promise<Server>(resolve=>{const listener=app.listen(0,'127.0.0.1',()=>resolve(listener));});
     base=`http://127.0.0.1:${(server.address() as any).port}`;
   });
@@ -57,6 +61,44 @@ describe('PostgreSQL public sitemap and playback diagnostics',{skip:!connectionS
     assert.equal((await fetch(`${base}/api/admin/error-logs`)).status,401);
     const response=await fetch(`${base}/api/admin/error-logs?stationId=${stationId}&resolved=false&limit=1`,{headers:{'x-offline-admin':'allowed'}});
     const body=await response.json() as any;assert.equal(response.status,200);assert.equal(body.pagination.total,1);assert.equal(body.errors[0]._id,firstBody.errorId);
+  });
+  it('resolves reviewed versions only and logs recurring errors as new unresolved rows', async () => {
+    const stationId = randomUUID();
+    const reviewed = await debug.pgReportStationDebugLog(report(stationId));
+    const changed = await debug.pgReportStationDebugLog(report(randomUUID()));
+    await debug.pgReportStationDebugLog(report(changed.row.stationId, 1));
+    const entries = [reviewed, changed].map(({ row }) => ({ id: row._id, totalOccurrences: row.totalOccurrences }));
+    const patch = (selection: unknown, admin = true) => fetch(`${base}/api/admin/error-logs`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', ...(admin ? { 'x-offline-admin': 'allowed' } : {}) },
+      body: JSON.stringify({ entries: selection }),
+    });
+    assert.equal((await patch(entries, false)).status, 401);
+    assert.equal((await patch([])).status, 400);
+    assert.equal((await patch([entries[0], entries[0]])).status, 400);
+    assert.equal((await patch([{ ...entries[0], totalOccurrences: '1' }])).status, 400);
+
+    const resolution = await patch(entries);
+    assert.equal(resolution.status, 200);
+    assert.deepEqual(await resolution.json(), { resolvedIds: [reviewed.row._id] });
+    assert.deepEqual(await (await patch(entries)).json(), { resolvedIds: [] });
+    assert.equal(await debug.pgCountStationDebugLogs({ stationId: changed.row.stationId, isResolved: false }), 1);
+
+    const recurrence = await debug.pgReportStationDebugLog(report(stationId));
+    assert.equal(recurrence.created, true);
+    assert.notEqual(recurrence.row._id, reviewed.row._id);
+    assert.equal(recurrence.row.isResolved, false);
+
+    const saved = await fetch(`${base}/api/admin/error-logs?stationId=${stationId}&resolved=true`, {
+      headers: { 'x-offline-admin': 'allowed' },
+    });
+    assert.equal(saved.status, 200);
+    const { errors, pagination } = await saved.json() as any;
+    assert.equal(pagination.total, 1);
+    assert.equal(errors[0]._id, reviewed.row._id);
+    assert.equal(errors[0].resolvedBy, 'test-admin');
+    assert.ok(errors[0].resolvedAt);
+    assert.equal(errors[0].totalOccurrences, 1);
   });
   it('accepts legacy mobile USER_REPORT and persists a valid stream-unavailable diagnostic',async()=>{
     const stationId=randomUUID();

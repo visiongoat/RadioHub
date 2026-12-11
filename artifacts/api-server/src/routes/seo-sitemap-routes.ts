@@ -8,7 +8,7 @@ import { getLegacyStationGuideRoute } from '@workspace/seo-shared/legacy-station
 import { BLOG_SITEMAP_UPDATED } from '@workspace/seo-shared/blog-manifest';
 import { SITEMAP_STYLESHEET, withSitemapStylesheet } from '../seo/sitemap-presentation';
 import { INDEXING_PILOT, matchingPilotProfile, type IndexingPilotProfile } from '../seo/indexing-pilot';
-import { pgReportStationDebugLog, pgListStationDebugLogs } from '../data/postgres-station-debug-store';
+import { pgReportStationDebugLog, pgListStationDebugLogs, pgResolveStationDebugLogs, type StationDebugLogResolution } from '../data/postgres-station-debug-store';
 import { pgActiveManifests, pgSeoGenres, pgTouchSitemapStations, pgSitemapStationDiagnostics, pgSitemapStationBatch, SITEMAP_STATION_READ_BATCH_SIZE } from '../data/postgres-seo-indexing-store';
 import { markSeoTemporarilyUnavailable } from '../seo/temporary-unavailable';
 import { manualSitemapRebuildTimeout } from '../middleware/manual-sitemap-rebuild-timeout';
@@ -356,6 +356,31 @@ export async function registerSeoSitemapRoutes(app: Express, deps: any, options?
     } catch (error) {
       console.error('Error fetching error logs:', error);
       res.status(500).json({ error: 'Failed to fetch error logs' });
+    }
+  });
+
+  app.patch("/api/admin/error-logs", requireAdmin, async (req, res) => {
+    const username = (req.session as { adminAuth?: { username?: string } } | undefined)?.adminAuth?.username;
+    if (!username) {
+      return void res.status(401).json({ error: 'Admin authentication required' });
+    }
+
+    const entries: unknown = req.body?.entries;
+    if (!Array.isArray(entries) || entries.length < 1 || entries.length > 20 ||
+        !entries.every((entry): entry is StationDebugLogResolution =>
+          entry && typeof entry.id === 'string' && entry.id.trim().length > 0 && entry.id.length <= 256 &&
+          !entry.id.includes('\0') && Number.isInteger(entry.totalOccurrences) &&
+          entry.totalOccurrences >= 1 && entry.totalOccurrences <= 2147483647
+        ) || new Set(entries.map(entry => entry.id)).size !== entries.length) {
+      return void res.status(400).json({ error: 'Provide 1 to 20 distinct error log IDs with their occurrence counts' });
+    }
+
+    try {
+      const resolvedIds = await pgResolveStationDebugLogs(entries, username);
+      res.json({ resolvedIds });
+    } catch (error) {
+      console.error('Error resolving error logs:', error);
+      res.status(500).json({ error: 'Failed to resolve error logs' });
     }
   });
 

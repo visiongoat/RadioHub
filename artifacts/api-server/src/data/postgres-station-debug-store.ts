@@ -3,6 +3,7 @@ import { getPostgresPool } from '../postgres-runtime';
 import { seoShape, seoTransaction } from './postgres-seo-indexing-store';
 
 export type StationDebugFilter = { stationId?: string; errorType?: string; isResolved?: boolean; before?: Date };
+export type StationDebugLogResolution = { id: string; totalOccurrences: number };
 
 function shape(row:any):any {
   const out=seoShape(row);
@@ -15,7 +16,8 @@ export async function pgReportStationDebugLog(input:Record<string,any>, detailsP
   return seoTransaction(async client=>{
     await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[`station-debug:${JSON.stringify([input.stationId,input.errorType])}`]);
     const existing=(await client.query(`SELECT * FROM station_debug_logs WHERE station_id=$1 AND error_type=$2
-      AND timestamp>=now()-interval '24 hours' ORDER BY timestamp DESC,id DESC LIMIT 1 FOR UPDATE`,[input.stationId,input.errorType])).rows[0];
+      AND NOT is_resolved AND timestamp>=now()-interval '24 hours'
+      ORDER BY timestamp DESC,id DESC LIMIT 1 FOR UPDATE`,[input.stationId,input.errorType])).rows[0];
     if(existing){
       const reporters=existing.reporting_users as any[];
       if(!reporters.some(user=>user.userAgent===input.userAgent&&user.clientIP===input.clientIP)) {
@@ -53,6 +55,23 @@ export async function pgListStationDebugLogs(filter:StationDebugFilter = {},limi
   ]);
   return {errors:rows.rows.map(shape),total};
 }
+
+export async function pgResolveStationDebugLogs(
+  entries: StationDebugLogResolution[],
+  resolvedBy: string,
+): Promise<string[]> {
+  // An occurrence reported after the admin loaded the list still needs review.
+  const { rows } = await getPostgresPool().query<{ id: string }>(`
+    UPDATE station_debug_logs AS log
+    SET is_resolved = true, resolved_at = now(), resolved_by = $3
+    FROM unnest($1::text[], $2::integer[]) AS requested(id, total_occurrences)
+    WHERE log.id = requested.id AND NOT log.is_resolved
+      AND log.total_occurrences = requested.total_occurrences
+    RETURNING log.id
+  `, [entries.map(entry => entry.id), entries.map(entry => entry.totalOccurrences), resolvedBy]);
+  return rows.map(row => row.id);
+}
+
 export async function pgPurgeStationDebugLogs(cutoff:Date):Promise<{deletedCount:number}> {
   if(!(cutoff instanceof Date)||!Number.isFinite(cutoff.getTime()))throw new Error('A valid station-debug retention cutoff is required');
   return {deletedCount:(await getPostgresPool().query('DELETE FROM station_debug_logs WHERE timestamp<$1',[cutoff])).rowCount||0};
