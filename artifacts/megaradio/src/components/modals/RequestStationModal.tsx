@@ -19,7 +19,7 @@ export default function RequestStationModal({ onClose, returnFocusTo }: { onClos
     ([code, name]) => ({ code, name, title: getLocalizedCountryDisplayName(name, language || 'en') }),
   ).sort((a, b) => a.title.localeCompare(b.title, language || 'en')), [language]);
   const { mutate, isPending, isSuccess, isError } = useMutation({
-    mutationFn: async (body: { name: string; stream_url: string; country: string; description: string }) => {
+    mutationFn: async (body: { name: string; email: string; stream_url: string; country: string; description: string }) => {
       const response = await apiRequest('POST', '/api/station-requests', { body });
       if (!(await response.json()).success) throw new Error('Station request was not saved');
     },
@@ -27,6 +27,7 @@ export default function RequestStationModal({ onClose, returnFocusTo }: { onClos
   const title = t('modal_request_station_title', tr ? 'İstasyon Talep Et' : 'Request a Station');
   const name = t('modal_station_name_placeholder', tr ? 'İstasyon adı' : 'Station name');
   const url = t('modal_station_url_placeholder', tr ? 'İstasyon adresi' : 'Station URL');
+  const email = t('auth_email_label', tr ? 'E-posta adresi' : 'Email address');
   const description = t('modal_description_placeholder', tr ? 'Eklemek istedikleriniz' : 'Anything you want to say');
 
   function submit(event: FormEvent<HTMLFormElement>) {
@@ -35,6 +36,7 @@ export default function RequestStationModal({ onClose, returnFocusTo }: { onClos
     const data = new FormData(event.currentTarget);
     mutate({
       name: String(data.get('name') ?? '').trim(),
+      email: String(data.get('email') ?? '').trim(),
       stream_url: String(data.get('stream_url') ?? '').trim(),
       country,
       description: String(data.get('description') ?? '').trim(),
@@ -60,6 +62,8 @@ export default function RequestStationModal({ onClose, returnFocusTo }: { onClos
             <div className={styles.fields}>
               <input className={styles.control} name="name" aria-label={name} placeholder={name} required maxLength={160} readOnly={isPending || isSuccess} />
               <input className={styles.control} type="url" name="stream_url" aria-label={url} placeholder={url} required maxLength={2048} readOnly={isPending || isSuccess} />
+              <input className={styles.control} type="email" name="email" aria-label={email} placeholder={email}
+                required autoComplete="email" maxLength={254} readOnly={isPending || isSuccess} />
               <StationChoiceField field={{
                 'aria-label': t('modal_select_country', tr ? 'Ülke' : 'Country'), 'data-station-field': 'country',
               }} value={country} onChange={setCountry} disabled={isPending || isSuccess} container={dialog} choices={choices}
