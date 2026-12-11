@@ -43,17 +43,20 @@ async function withServer(run: (url: string) => Promise<void>) {
   }
 }
 
-test('stores a listener station request without requiring broadcaster details', async () => {
+test('stores the listener email and keeps older requests without an address compatible', async () => {
   await withServer(async submissionUrl => {
     const url = new URL('/api/station-requests', submissionUrl);
     const send = (body: object) => fetch(url, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     });
-    assert.equal((await send({ name: 'Test Radyo', stream_url: 'https://radio.example.invalid', country: 'Turkey', description: 'A new station.' })).status, 201);
+    assert.equal((await send({ name: 'Test Radyo', email: ' listener@example.invalid ', stream_url: 'https://radio.example.invalid', country: 'Turkey', description: 'A new station.' })).status, 201);
     assert.deepEqual(saved, [{ type: 'general', subject: 'Station request: Test Radyo',
-      message: 'Station URL: https://radio.example.invalid\nCountry: Turkey\nA new station.', status: 'open' }]);
+      message: 'Station URL: https://radio.example.invalid\nCountry: Turkey\nA new station.', email: 'listener@example.invalid', status: 'open' }]);
+    assert.equal((await send({ name: 'Invalid address', email: 'invalid address', stream_url: 'https://radio.example.invalid' })).status, 400);
     assert.equal((await send({ name: 'Test Radyo', stream_url: 'ftp://radio.example.invalid' })).status, 400);
-    assert.equal(saved.length, 1);
+    assert.equal((await send({ name: 'Older client', stream_url: 'https://radio.example.invalid' })).status, 201);
+    assert.equal(saved.length, 2);
+    assert.equal(saved[1].email, undefined);
   });
 });
 

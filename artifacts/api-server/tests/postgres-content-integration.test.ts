@@ -656,6 +656,7 @@ describe(
         const anonymous = await store.pgSaveFeedback(null, { type: 'general', subject: 'Anonymous feedback', message: 'Test' });
         const rows = (await store.pgListFeedback()).feedback;
         assert.equal(rows.find((row: any) => row._id === linked._id).replyRecipient, 'member@example.invalid');
+        assert.equal(rows.find((row: any) => row._id === linked._id).replyName, 'Feedback Member');
         assert.equal(rows.find((row: any) => row._id === anonymous._id).replyRecipient, null);
         assert.equal((await request(`/api/admin/feedback/${anonymous._id}/reply`, 'POST', reply, adminHeaders)).status, 422);
       } finally {
