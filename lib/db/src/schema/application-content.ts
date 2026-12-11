@@ -147,3 +147,18 @@ export const feedback = pgTable(
     ),
   ],
 );
+
+export const feedbackEmailReplies = pgTable(
+  "feedback_email_replies",
+  {
+    id: text("id").primaryKey(),
+    feedbackId: text("feedback_id").notNull().references(() => feedback.id, { onDelete: "cascade" }),
+    recipient: text("recipient").notNull(),
+    subject: text("subject").notNull(),
+    body: text("body").notNull(),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    sentAt: ts("sent_at"),
+    providerMessageId: text("provider_message_id"),
+  },
+  (t) => [index("feedback_email_replies_feedback_idx").on(t.feedbackId, t.sentAt.desc()).where(sql`${t.sentAt} IS NOT NULL`)],
+);

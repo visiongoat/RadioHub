@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { getPostgresPool } from "../postgres-runtime";
+import { feedbackReplyAddress, feedbackRecipientSql } from "./postgres-feedback-replies";
 const newId = () => crypto.randomBytes(12).toString("hex");
 const limitOf = (value: unknown, fallback = 50, max = 500) =>
   Math.max(1, Math.min(max, Math.trunc(Number(value)) || fallback));
@@ -406,7 +407,15 @@ export async function pgListFeedback(
   const currentPage = pageOf(page);
   const rows = (
     await getPostgresPool().query(
-      "SELECT * FROM feedback WHERE ($1::text IS NULL OR status=$1) AND ($2::text IS NULL OR type=$2) ORDER BY created_at DESC,id LIMIT $3 OFFSET $4",
+      `SELECT f.*, ${feedbackRecipientSql} AS reply_recipient, reply.sent_at AS reply_sent_at
+      FROM feedback f LEFT JOIN users u ON u.id = f.user_id
+      LEFT JOIN LATERAL (
+        SELECT sent_at FROM feedback_email_replies
+        WHERE feedback_id = f.id AND body = f.response AND sent_at IS NOT NULL
+        ORDER BY sent_at DESC LIMIT 1
+      ) reply ON true
+      WHERE ($1::text IS NULL OR f.status=$1) AND ($2::text IS NULL OR f.type=$2)
+      ORDER BY f.created_at DESC,f.id LIMIT $3 OFFSET $4`,
       [filter.status || null, filter.type || null, pageSize, (currentPage - 1) * pageSize],
     )
   ).rows;
@@ -425,7 +434,11 @@ export async function pgListFeedback(
     byType[row.type] = (byType[row.type] || 0) + row.count;
   }
   return {
-    feedback: rows.map((row) => shape("feedback", row)),
+    feedback: rows.map(row => ({
+      ...shape("feedback", row),
+      replyRecipient: feedbackReplyAddress(row.reply_recipient),
+      replySentAt: row.reply_sent_at ?? null,
+    })),
     total: filteredTotal,
     page: currentPage,
     limit: pageSize,

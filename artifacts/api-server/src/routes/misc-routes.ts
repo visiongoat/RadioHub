@@ -7,6 +7,7 @@ import { subscriptionAccess } from '@workspace/db-shared/subscription-access';
 import { refreshAmazonSubscription } from "../services/amazon-subscription";
 import { adminSubscriptionPatch } from '../utils/admin-subscription-patch';
 import type { Express } from "express";
+import { registerAdminFeedbackReplyRoutes } from './admin-feedback-reply-routes';
 import { socialLinkInput } from '../admin-social-link-input';
 import {
   pgListAdvertisements,
@@ -1299,6 +1300,7 @@ export function registerMiscRoutes(
       res.status(500).json({ error: "Failed to fetch feedback" });
     }
   });
+  registerAdminFeedbackReplyRoutes(app, requireAdmin);
   app.patch("/api/admin/feedback/:id", requireAdmin, async (req, res) => {
     try {
       const FEEDBACK_STATUSES = new Set([
@@ -1315,9 +1317,8 @@ export function registerMiscRoutes(
         }
         update.status = status;
       }
-      if (typeof response === "string") {
-        const trimmed = response.trim();
-        if (trimmed.length > 0) update.response = trimmed;
+      if (typeof response === "string" && response.trim()) {
+        return void res.status(400).json({ error: "Refresh the panel and select Send email reply to send a response." });
       }
       const updated = await pgSaveFeedback(String(req.params.id), update);
       if (!updated)

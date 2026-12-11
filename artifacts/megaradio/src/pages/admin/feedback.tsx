@@ -11,7 +11,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { useToast } from "@/hooks/use-toast";
 import { Mail, MessageSquare, User, Calendar, Clock, CheckCircle, AlertCircle, Eye, Reply } from "lucide-react";
 import { format } from "date-fns";
-import { apiRequest, queryClient } from "@/lib/queryClient";
+import { apiFetch, apiRequest, queryClient } from "@/lib/queryClient";
 
 interface Feedback {
   _id: string;
@@ -22,6 +22,8 @@ interface Feedback {
   userId?: string;
   status: 'open' | 'in-progress' | 'resolved' | 'closed';
   response?: string;
+  replyRecipient?: string | null;
+  replySentAt?: string | null;
   createdAt: string;
   updatedAt?: string;
 }
@@ -56,18 +58,40 @@ export default function AdminFeedback() {
   useEffect(() => { if (feedbackData && page > totalPages) setPage(totalPages); }, [feedbackData, page, totalPages]);
 
   const updateStatusMutation = useMutation({
-    mutationFn: async ({ id, status, response }: { id: string; status: string; response?: string }) => {
-      const res = await apiRequest('PATCH', `/api/admin/feedback/${id}`, { body: { status, response } });
+    mutationFn: async ({ id, status }: { id: string; status: Feedback['status'] }) => {
+      const res = await apiRequest('PATCH', `/api/admin/feedback/${encodeURIComponent(id)}`, { body: { status } });
       return res.json();
     },
-    onSuccess: () => {
+    onSuccess: (_result, { id, status }) => {
       toast({ title: "Success", description: "Feedback updated successfully" });
+      setSelectedFeedback(current => current?._id === id ? { ...current, status } : current);
       queryClient.invalidateQueries({ queryKey: ['/api/admin/feedback'] });
-      setSelectedFeedback(null);
-      setResponse('');
     },
     onError: () => {
       toast({ title: "Error", description: "Failed to update feedback", variant: "destructive" });
+    },
+  });
+
+  const sendReplyMutation = useMutation({
+    mutationFn: async ({ id, recipient, reply }: { id: string; recipient: string; reply: string }) => {
+      const res = await apiFetch(`/api/admin/feedback/${encodeURIComponent(id)}/reply`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ response: reply, recipient }),
+      });
+      const result = await res.json().catch(() => null);
+      if (!res.ok || !result?.sentAt) {
+        throw new Error(result?.error || 'Could not confirm sending. Retry the same reply.');
+      }
+      return result as { sentAt: string; alreadySent: boolean };
+    },
+    onSuccess: ({ sentAt, alreadySent }, { id, reply }) => {
+      toast({ title: alreadySent ? 'Email reply already sent' : 'Email reply sent' });
+      if (!alreadySent) {
+        setSelectedFeedback(current => current?._id === id ? { ...current, response: reply, replySentAt: sentAt } : current);
+      }
+      setResponse('');
+      queryClient.invalidateQueries({ queryKey: ['/api/admin/feedback'] });
     },
   });
 
@@ -85,14 +109,11 @@ export default function AdminFeedback() {
     },
   });
 
-  const handleStatusUpdate = (status: string) => {
+  const handleStatusUpdate = (status: Feedback['status']) => {
     if (!selectedFeedback) return;
-    updateStatusMutation.mutate({
-      id: selectedFeedback._id,
-      status,
-      response: response.trim() || undefined,
-    });
+    updateStatusMutation.mutate({ id: selectedFeedback._id, status });
   };
+  const isUpdating = updateStatusMutation.isPending || sendReplyMutation.isPending;
 
   if (isLoading) {
     return (
@@ -285,24 +306,25 @@ export default function AdminFeedback() {
                     <TableCell>
                       <div className="flex space-x-2">
                         <Dialog open={selectedFeedback?._id === feedback._id} onOpenChange={(open) => {
-                          if (updateStatusMutation.isPending) return;
+                          if (isUpdating) return;
                           setSelectedFeedback(open ? feedback : null);
                           setResponse('');
+                          sendReplyMutation.reset();
                         }}>
                           <DialogTrigger asChild>
                             <Button 
                               variant="outline" 
                               size="sm"
                               aria-label={`View feedback: ${feedback.subject}`}
-                              disabled={updateStatusMutation.isPending || deleteFeedbackMutation.isPending}
+                              disabled={isUpdating || deleteFeedbackMutation.isPending}
                             >
                               <Eye className="w-4 h-4" />
                             </Button>
                           </DialogTrigger>
-                          <DialogContent className="max-w-2xl bg-white border border-gray-200 shadow-lg text-gray-900">
+                          <DialogContent className="max-h-[85dvh] max-w-2xl overflow-y-auto bg-white border border-gray-200 shadow-lg text-gray-900">
                             <DialogHeader>
                               <DialogTitle className="text-gray-900">Feedback Details</DialogTitle>
-                              <DialogDescription>Review this report and update its response or status.</DialogDescription>
+                              <DialogDescription>Review the report, reply by email, or update its status.</DialogDescription>
                             </DialogHeader>
                             {selectedFeedback && (
                               <div className="space-y-4">
@@ -328,64 +350,76 @@ export default function AdminFeedback() {
                                 
                                 <div>
                                   <label className="text-sm font-medium text-gray-500">Message</label>
-                                  <p className="mt-1 bg-gray-50 p-3 rounded-lg text-gray-900">
+                                  <p className="mt-1 whitespace-pre-wrap break-words bg-gray-50 p-3 rounded-lg text-gray-900">
                                     {selectedFeedback.message}
                                   </p>
                                 </div>
                                 
                                 {selectedFeedback.response && (
                                   <div>
-                                    <label className="text-sm font-medium text-gray-500">Admin Response</label>
-                                    <p className="mt-1 bg-blue-50 p-3 rounded-lg text-gray-900">
+                                    <label className="text-sm font-medium text-gray-500">
+                                      {selectedFeedback.replySentAt ? 'Last email reply' : 'Saved response'}
+                                    </label>
+                                    {selectedFeedback.replySentAt && <p className="text-xs text-gray-500">Sent {format(new Date(selectedFeedback.replySentAt), 'PPp')}</p>}
+                                    <p className="mt-1 whitespace-pre-wrap break-words bg-blue-50 p-3 rounded-lg text-gray-900">
                                       {selectedFeedback.response}
                                     </p>
                                   </div>
                                 )}
                                 
                                 <div>
-                                  <label className="text-sm font-medium text-gray-500">Add Response</label>
+                                  <label className="text-sm font-medium text-gray-500" htmlFor="admin-feedback-reply">Email reply</label>
+                                  <p className="mt-1 break-all text-sm text-gray-600">
+                                    {selectedFeedback.replyRecipient ? `To ${selectedFeedback.replyRecipient}` : 'No email address is available for this feedback.'}
+                                  </p>
                                   <Textarea
-                                    aria-label="Admin response"
-                                    disabled={updateStatusMutation.isPending}
+                                    id="admin-feedback-reply"
+                                    disabled={isUpdating || !selectedFeedback.replyRecipient}
                                     value={response}
                                     onChange={(e) => setResponse(e.target.value)}
-                                    placeholder="Enter your response..."
+                                    placeholder="Write your reply…"
                                     className="mt-1"
                                     rows={3}
+                                    maxLength={10000}
                                   />
+                                  {sendReplyMutation.isError && <p role="alert" className="mt-2 text-sm text-red-700">{sendReplyMutation.error.message}</p>}
                                 </div>
                                 
                                 <div className="flex flex-wrap gap-2">
                                   <Button
-                                    onClick={() => handleStatusUpdate(selectedFeedback.status)}
-                                    disabled={updateStatusMutation.isPending || !response.trim()}
+                                    onClick={() => {
+                                      if (selectedFeedback.replyRecipient) sendReplyMutation.mutate({
+                                        id: selectedFeedback._id, recipient: selectedFeedback.replyRecipient, reply: response.trim(),
+                                      });
+                                    }}
+                                    disabled={isUpdating || !selectedFeedback.replyRecipient || !response.trim()}
                                   >
-                                    Save Response
+                                    {sendReplyMutation.isPending ? 'Sending…' : 'Send email reply'}
                                   </Button>
                                   {selectedFeedback.status !== 'open' && <Button
                                     onClick={() => handleStatusUpdate('open')}
-                                    disabled={updateStatusMutation.isPending}
+                                    disabled={isUpdating}
                                     variant="outline"
                                   >
                                     Reopen
                                   </Button>}
                                   <Button
                                     onClick={() => handleStatusUpdate('in-progress')}
-                                    disabled={updateStatusMutation.isPending}
+                                    disabled={isUpdating}
                                     variant="outline"
                                   >
                                     Mark In Progress
                                   </Button>
                                   <Button
                                     onClick={() => handleStatusUpdate('resolved')}
-                                    disabled={updateStatusMutation.isPending}
+                                    disabled={isUpdating}
                                     className="bg-green-600 hover:bg-green-700"
                                   >
                                     Mark Resolved
                                   </Button>
                                   <Button
                                     onClick={() => handleStatusUpdate('closed')}
-                                    disabled={updateStatusMutation.isPending}
+                                    disabled={isUpdating}
                                     variant="secondary"
                                   >
                                     Close
@@ -399,7 +433,7 @@ export default function AdminFeedback() {
                           variant="outline"
                           size="sm"
                           onClick={() => { if (window.confirm(`Delete feedback “${feedback.subject}”? This cannot be undone.`)) deleteFeedbackMutation.mutate(feedback._id); }}
-                          disabled={deleteFeedbackMutation.isPending || updateStatusMutation.isPending}
+                          disabled={deleteFeedbackMutation.isPending || isUpdating}
                           className="text-red-600 hover:text-red-700"
                         >
                           Delete

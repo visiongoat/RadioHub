@@ -18,7 +18,7 @@ beforeEach(() => { calls.length = 0; });
 
 test('feedback queue uses a bounded database offset and filtered total without changing global statistics', async () => {
   const result = await pgListFeedback({ status: 'open', type: 'bug' }, 50, 3);
-  assert.match(calls[0].sql, /ORDER BY created_at DESC,id LIMIT \$3 OFFSET \$4/);
+  assert.match(calls[0].sql, /ORDER BY f\.created_at DESC,f\.id LIMIT \$3 OFFSET \$4/);
   assert.deepEqual(calls[0].values, ['open', 'bug', 50, 100]);
   assert.equal(result.feedback[0]._id, 'older-report');
   assert.equal(result.total, 120);
