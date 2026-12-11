@@ -32,10 +32,10 @@ export function registerStationSubmissionRoutes(app: Express) {
     if (!req.is('application/json')) return void res.status(415).json({ success: false });
     const parsed = stationRequestInput.safeParse(req.body);
     if (!parsed.success) return void res.status(400).json({ success: false });
-    const { name, stream_url, country, description } = parsed.data;
+    const { name, email, stream_url, country, description } = parsed.data;
     const message = [`Station URL: ${stream_url}`, country && `Country: ${country}`, description].filter(Boolean).join('\n');
     try {
-      await pgSaveFeedback(null, { type: 'general', subject: `Station request: ${name}`, message, status: 'open' });
+      await pgSaveFeedback(null, { type: 'general', subject: `Station request: ${name}`, message, email, status: 'open' });
       res.status(201).json({ success: true });
     } catch (error) {
       logger.error('[station-requests] Submission persistence failed');

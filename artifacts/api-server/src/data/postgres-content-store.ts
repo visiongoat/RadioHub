@@ -407,7 +407,8 @@ export async function pgListFeedback(
   const currentPage = pageOf(page);
   const rows = (
     await getPostgresPool().query(
-      `SELECT f.*, ${feedbackRecipientSql} AS reply_recipient, reply.sent_at AS reply_sent_at
+      `SELECT f.*, ${feedbackRecipientSql} AS reply_recipient, reply.sent_at AS reply_sent_at,
+        CASE WHEN LOWER(BTRIM(u.email)) = LOWER(${feedbackRecipientSql}) THEN u.full_name END AS reply_name
       FROM feedback f LEFT JOIN users u ON u.id = f.user_id
       LEFT JOIN LATERAL (
         SELECT sent_at FROM feedback_email_replies
@@ -437,6 +438,7 @@ export async function pgListFeedback(
     feedback: rows.map(row => ({
       ...shape("feedback", row),
       replyRecipient: feedbackReplyAddress(row.reply_recipient),
+      replyName: row.reply_name ?? null,
       replySentAt: row.reply_sent_at ?? null,
     })),
     total: filteredTotal,
