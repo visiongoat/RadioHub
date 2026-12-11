@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from '@/components/ui/alert-dialog';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -58,14 +59,18 @@ interface ErrorLogsResponse {
   };
 }
 
+const errorLogsPath = '/api/admin/error-logs';
+
 export function AdminErrorLogs() {
+  const queryClient = useQueryClient();
   const [page, setPage] = useState(1);
   const [errorType, setErrorType] = useState('');
   const [resolved, setResolved] = useState('');
   const [stationSearch, setStationSearch] = useState('');
+  const [bulkSelection, setBulkSelection] = useState<ErrorLog[]>([]);
 
-  const { data, isLoading, isError, refetch } = useQuery<ErrorLogsResponse>({
-    queryKey: ['/api/admin/error-logs', page, errorType, resolved, stationSearch],
+  const { data, isLoading, isFetching, isError, refetch } = useQuery<ErrorLogsResponse>({
+    queryKey: [errorLogsPath, page, errorType, resolved, stationSearch],
     queryFn: async ({ signal }) => {
       const params = new URLSearchParams();
       params.set('page', page.toString());
@@ -74,12 +79,24 @@ export function AdminErrorLogs() {
       if (resolved) params.set('resolved', resolved);
       if (stationSearch) params.set('stationId', stationSearch);
 
-      const response = await apiRequest('GET', `/api/admin/error-logs?${params}`, { signal });
+      const response = await apiRequest('GET', `${errorLogsPath}?${params}`, { signal });
       if (!response.ok) throw new Error('Failed to fetch error logs');
       return response.json();
     },
     staleTime: 30000 // Refresh every 30 seconds
   });
+
+  const resolveLogs = useMutation({
+    mutationFn: async (logs: ErrorLog[]) => {
+      const entries = logs.map(log => ({ id: log._id, totalOccurrences: log.totalOccurrences }));
+      const response = await apiRequest('PATCH', errorLogsPath, { body: { entries } });
+      const { resolvedIds }: { resolvedIds: string[] } = await response.json();
+      return { changed: resolvedIds.length, skipped: entries.length - resolvedIds.length };
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: [errorLogsPath] }),
+  });
+  const unresolvedLogs = data?.errors.filter(log => !log.isResolved) ?? [];
+  const resolveDisabled = isFetching || isError || resolveLogs.isPending;
 
   const getErrorTypeIcon = (type: string) => {
     switch (type) {
@@ -116,18 +133,51 @@ export function AdminErrorLogs() {
 
   return (
     <div className="mx-auto w-full max-w-[1600px] px-4 py-5 sm:px-6 sm:py-6 lg:px-8 space-y-5 sm:space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-bold">Error Logs</h1>
-          <p className="text-gray-600 mt-2">Monitor client-side playback errors from all users</p>
+      <AlertDialog open={bulkSelection.length > 0} onOpenChange={open => { if (!open) setBulkSelection([]); }}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 className="text-3xl font-bold">Error Logs</h1>
+            <p className="text-gray-600 mt-2">Monitor client-side playback errors from all users</p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {unresolvedLogs.length > 1 && (
+              <AlertDialogTrigger asChild>
+                <Button onClick={() => setBulkSelection(unresolvedLogs)} disabled={resolveDisabled} variant="outline">
+                  <CheckCircle className="mr-2 size-4" aria-hidden="true" />
+                  Resolve this page ({unresolvedLogs.length})
+                </Button>
+              </AlertDialogTrigger>
+            )}
+            <Button onClick={() => refetch()} variant="outline">
+              <RefreshCw className="w-4 h-4 mr-2" />
+              Refresh
+            </Button>
+          </div>
         </div>
-        <Button onClick={() => refetch()} variant="outline">
-          <RefreshCw className="w-4 h-4 mr-2" />
-          Refresh
-        </Button>
-      </div>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Resolve {bulkSelection.length} error logs?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This marks the unresolved logs shown on this page as resolved and keeps their history.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => resolveLogs.mutate(bulkSelection)}>Mark resolved</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {isError && <Alert variant="destructive"><AlertDescription>Unable to load playback error logs. Refresh to retry.</AlertDescription></Alert>}
+      {resolveLogs.isError && <Alert variant="destructive"><AlertDescription>Unable to mark the error logs as resolved. Try again.</AlertDescription></Alert>}
+      {resolveLogs.isSuccess && (
+        <Alert role="status">
+          <AlertDescription>
+            {resolveLogs.data.changed} {resolveLogs.data.changed === 1 ? 'log' : 'logs'} marked resolved.
+            {resolveLogs.data.skipped > 0 && ` ${resolveLogs.data.skipped} had already been resolved or received new reports. Review the refreshed list.`}
+          </AlertDescription>
+        </Alert>
+      )}
       {/* Summary Stats */}
       {data && (
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
@@ -164,7 +214,7 @@ export function AdminErrorLogs() {
                 <div className="ml-3">
                   <p className="text-sm font-medium text-gray-600">Unresolved (this page)</p>
                   <p className="text-2xl font-bold">
-                    {data.errors.filter(e => !e.isResolved).length}
+                    {unresolvedLogs.length}
                   </p>
                 </div>
               </div>
@@ -274,8 +324,8 @@ export function AdminErrorLogs() {
           {data?.errors.map((error) => (
             <Card key={error._id} className={`border-l-4 ${error.isResolved ? 'border-l-green-500' : 'border-l-red-500'}`}>
               <CardContent className="p-6">
-                <div className="flex items-start justify-between mb-4">
-                  <div className="flex-1">
+                <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+                  <div className="w-full min-w-0 sm:w-auto sm:flex-1">
                     <div className="flex items-center gap-3 mb-2">
                       {getErrorTypeBadge(error.errorType)}
                       {error.isResolved ? (
@@ -296,9 +346,9 @@ export function AdminErrorLogs() {
                     <p className="text-sm text-gray-500">Station ID: {error.stationId}</p>
                   </div>
                   
-                  <div className="text-right">
+                  <div className="flex flex-col items-start gap-2 sm:items-end">
                     <p className="text-sm text-gray-500">{formatTime(error.timestamp)}</p>
-                    <div className="flex gap-4 mt-2 text-sm">
+                    <div className="flex flex-wrap gap-2 text-sm">
                       <span className="bg-blue-100 text-blue-800 px-2 py-1 rounded">
                         {error.uniqueUserCount} users
                       </span>
@@ -306,6 +356,17 @@ export function AdminErrorLogs() {
                         {error.totalOccurrences} occurrences
                       </span>
                     </div>
+                    {!error.isResolved && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={resolveDisabled}
+                        onClick={() => resolveLogs.mutate([error])}
+                        aria-label={`Mark resolved: ${error.stationName}`}
+                      >
+                        Mark resolved
+                      </Button>
+                    )}
                   </div>
                 </div>
                 
