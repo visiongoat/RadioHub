@@ -49,12 +49,16 @@ export async function getTvCode(kind: TvCodeKind, code: string, deviceId?: strin
     ORDER BY created_at DESC,id DESC LIMIT 1`, [kind,code,deviceId || null]);
   return shape(result.rows[0]);
 }
-export async function activateTvLogin(code: string, userId: string): Promise<any> {
+export async function activateTvLogin(code: string, userId: string, chromebook = false): Promise<any> {
   return transaction(async (client) => {
-    const result = await client.query("SELECT * FROM tv_device_codes WHERE kind='login' AND code=$1 AND status IN ('pending','activated') AND expires_at>now() FOR UPDATE", [code]);
+    const result = await client.query("SELECT * FROM tv_device_codes WHERE kind='login' AND code=$1 AND (platform='chromebook')=$2 AND status IN ('pending','activated') AND expires_at>now() FOR UPDATE", [code,chromebook]);
     const row = result.rows[0];
     if (!row || (row.status === "activated" && row.user_id !== userId)) return null;
     if (row.status === "activated") return shape(row);
+    if (chromebook) {
+      const approved = await client.query("UPDATE tv_device_codes SET status='activated', user_id=$2 WHERE id=$1 RETURNING *", [row.id,userId]);
+      return shape(approved.rows[0]);
+    }
     const deviceName = row.platform === "tizen" ? "Samsung TV" : row.platform === "webos" ? "LG TV" : "TV";
     const token = await mintTvToken(client,userId,`${deviceName}-${row.device_id.slice(-6)}`);
     await client.query(`INSERT INTO user_devices(id,user_id,device_id,device_name,platform)
@@ -63,6 +67,13 @@ export async function activateTvLogin(code: string, userId: string): Promise<any
     const updated = await client.query("UPDATE tv_device_codes SET status='activated',user_id=$2,token=$3,completed_at=now() WHERE id=$1 RETURNING *", [row.id,userId,token]);
     return shape(updated.rows[0]);
   });
+}
+
+export async function claimChromebookLogin(code: string, deviceId: string): Promise<string | undefined> {
+  const result = await getPostgresPool().query(`UPDATE tv_device_codes SET status='completed', completed_at=now()
+    WHERE kind='login' AND platform='chromebook' AND code=$1 AND device_id=$2 AND status='activated' AND expires_at>now()
+    RETURNING user_id`, [code,deviceId]);
+  return result.rows[0]?.user_id;
 }
 /** Atomically reserve the checkout owner and plan before contacting a payment provider. */
 export async function bindTvSubscriptionCheckout(codeId: string, userId: string, plan: string): Promise<boolean> {
