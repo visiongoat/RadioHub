@@ -335,7 +335,7 @@ export function PublicRouter({ selectedCountry, onCountryChange }: { selectedCou
     }
     if (pathToUse === '/profile' || pathToUse === '/profile/') return <LazyRoutes.ProfileRedirect />;
 
-    if (pathToUse === '/tv') return <LazyRoutes.TvLogin />;
+    if (pathToUse === '/tv' || pathToUse === '/auth/phone') return <LazyRoutes.TvLogin />;
     if (pathToUse === '/activate/success') return <LazyRoutes.ActivateSuccessPage />;
     if (pathToUse === '/activate') return <LazyRoutes.ActivatePage />;
     if (pathToUse === '/premium/success') return <LazyRoutes.PremiumSuccessPage />;
@@ -494,7 +494,7 @@ function PlayerWrapper() {
 
   // Reference: Profile pages do NOT have footer (user.vue layout)
   const isProfilePage = englishPath === '/profile' || englishPath.startsWith('/profile/');
-  const isTvPairingPage = englishPath === '/tv';
+  const isTvPairingPage = englishPath === '/tv' || englishPath === '/auth/phone';
   const isTvPurchasePage = englishPath === '/activate' || englishPath === '/activate/success';
   const isStandaloneTvFlow = isTvPairingPage || isTvPurchasePage;
   const isAuthPage = /^(?:\/auth)?\/(?:login|signup|forgot-password|reset-password|change-password)$/.test(englishPath);
@@ -703,6 +703,7 @@ export const SeoMainRouter = React.memo(() => {
           <Route path={`/${langConfig.code}/request-station`} component={PlayerWrapper} />
           <Route path={`/${langConfig.code}/recommendations`} component={PlayerWrapper} />
           <Route path={`/${langConfig.code}/tv`} component={PlayerWrapper} />
+          <Route path={`/${langConfig.code}/auth/phone`} component={PlayerWrapper} />
           
           {/* TRANSLATED URL ROUTES - Programmatically generated for ALL 37 languages */}
           {(() => {

@@ -12,7 +12,8 @@ export default function TvLogin(){
  return params.get('flow')==='premium'?<ActivatePage/>:<TvPairingPage/>;
 }
 function TvPairingPage(){
- const [chromebook] = useState(() => new URLSearchParams(window.location.search).get('flow') === 'chromebook');
+ const browserOnly = /\/auth\/phone\/?$/.test(window.location.pathname);
+ const [chromebook] = useState(() => browserOnly || new URLSearchParams(window.location.search).get('flow') === 'chromebook');
  const {user,isAuthenticated,isLoading:authLoading}=useAuth(),{currentLanguage,getLocalizedUrl}=useSeoRouting(),c=tvPairingCopy(currentLanguage||'en', chromebook);
  const preview=import.meta.env.DEV?new URLSearchParams(window.location.search).get('preview'):null;
  const signedIn=preview?preview==='confirm'||preview==='success':isAuthenticated;
@@ -22,7 +23,7 @@ function TvPairingPage(){
  useEffect(()=>{revision.current++;request.current?.abort();lock.current=false;setBusy(false);setLinked('');setError('');return()=>{revision.current++;request.current?.abort();};},[owner]);
  const initial=new URLSearchParams(window.location.search);
  const binding=code===initial.get('code')?tvReceiverQuery(initial):'';
- const target=chromebook ? `?flow=chromebook${code ? `&code=${code}` : ''}` : code?`?code=${code}${binding}`:'';
+ const target = chromebook && !browserOnly ? `?flow=chromebook${code ? `&code=${code}` : ''}` : code ? `?code=${code}${binding}` : '';
  const returnUrl=`${window.location.pathname}${target}`;
  const login=`${getLocalizedUrl('/login')}?returnTo=${encodeURIComponent(returnUrl)}`;
  const signup=`${getLocalizedUrl('/signup')}?returnTo=${encodeURIComponent(returnUrl)}`;

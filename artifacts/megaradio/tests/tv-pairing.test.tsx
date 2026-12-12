@@ -45,13 +45,13 @@ describe('TV pairing confirmation',()=>{
   auth.isAuthenticated=false;result.rerender(<TvLogin/>);expect(screen.getByRole('link',{name:'Sign in or create an account'})).toHaveAttribute('href','/en/login?returnTo=%2Fen%2Ftv%3Fcode%3D123456');
  });
  it('requires explicit Chromebook approval and preserves its code through sign-in', async () => {
-  window.history.replaceState(null, '', '/en/tv?flow=chromebook&code=123456');
+  window.history.replaceState(null, '', '/en/auth/phone?code=123456');
   const fetch = vi.fn(async (_url: string, _options: RequestInit) => new Response(JSON.stringify({success:true,deviceName:'Chromebook'}),{status:200}));
   vi.stubGlobal('fetch', fetch);
   auth.isAuthenticated = false;
   const view = render(<TvLogin/>);
   expect(screen.getByLabelText('Sign-in code')).toHaveValue('123456');
-  expect(screen.getByRole('link',{name:'Sign in or create an account'})).toHaveAttribute('href','/en/login?returnTo=%2Fen%2Ftv%3Fflow%3Dchromebook%26code%3D123456');
+  expect(screen.getByRole('link',{name:'Sign in or create an account'})).toHaveAttribute('href','/en/login?returnTo=%2Fen%2Fauth%2Fphone%3Fcode%3D123456');
   expect(screen.queryByRole('link', {name:'Open in MegaRadio'})).not.toBeInTheDocument();
   auth.isAuthenticated = true;
   view.rerender(<TvLogin/>);
