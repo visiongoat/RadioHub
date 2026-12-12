@@ -29,6 +29,22 @@ describe('PostgreSQL TV and cast state',{skip:!connectionString},async()=>{
   async function user(){const id=`tv-user-${randomUUID()}`;await pool.query("INSERT INTO users(id,username,email,full_name) VALUES($1,$1,$2,'TV integration')",[id,`${id}@example.invalid`]);return id;}
   async function pairedDevice(userId:string){const deviceId=randomUUID();const code=await tv.createTvCode('login',deviceId,'tizen');await tv.activateTvLogin(code.code,userId);return deviceId;}
 
+  it('approves a Chromebook from a signed-in phone and allows only one claim for the initiating device', async () => {
+    const owner = await user();
+    const other = await user();
+    const device = `chromebook:${randomUUID()}`;
+    const { code } = await tv.createTvCode('login', device, 'chromebook');
+    assert.equal(await tv.claimChromebookLogin(code, device), undefined);
+    assert.equal(await tv.activateTvLogin(code, owner), null);
+    assert.equal((await tv.activateTvLogin(code, owner, true)).status, 'activated');
+    assert.equal(await tv.activateTvLogin(code, other, true), null);
+    assert.equal(await tv.claimChromebookLogin(code, 'another-chromebook'), undefined);
+    const claims = await Promise.all([tv.claimChromebookLogin(code, device), tv.claimChromebookLogin(code, device)]);
+    assert.deepEqual(claims.filter(Boolean), [owner]);
+    assert.deepEqual(await tv.listTvDevices(owner), []);
+    assert.equal((await pool.query('SELECT count(*)::int AS count FROM auth_tokens WHERE user_id=$1', [owner])).rows[0].count, 0);
+  });
+
   it('recovers receiver identity only for already-paired accounts without changing TV tokens or profile',async()=>{
     const a=await user(),b=await user(),stranger=await user(),deviceId=await pairedDevice(a);
     const code=await tv.createTvCode('login',deviceId,'tizen');await tv.activateTvLogin(code.code,b);

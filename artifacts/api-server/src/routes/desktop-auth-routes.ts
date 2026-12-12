@@ -4,6 +4,7 @@ import { rateLimit } from 'express-rate-limit';
 import { getSocialAuthStatus } from '../auth/social-auth-simple';
 import { getPostgresPool } from '../postgres-runtime';
 import { pgFindUserById } from '../data/postgres-user-store';
+import { claimChromebookLogin, createTvCode, getTvCode } from '../data/postgres-tv-store';
 import { publicUserIdentity } from '../utils/public-user-identity';
 
 const proof = /^[A-Za-z0-9_-]{43}$/;
@@ -94,6 +95,38 @@ export async function finishDesktopOAuth(req: Request, res: Response, flow: Desk
 
 export function registerDesktopAuthRoutes(app: Express, generateAuthToken: (id: string, type: 'desktop', name: string) => Promise<string>) {
   const limiter = rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: true, legacyHeaders: false });
+  const pollLimiter = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: true, legacyHeaders: false });
+  app.post('/api/auth/desktop/phone/start', limiter, async (req, res) => {
+    callbackHeaders(res);
+    const { challenge } = req.body || {};
+    if (!isProof(challenge)) return void res.sendStatus(400);
+    try {
+      const request = await createTvCode('login', `chromebook:${challenge}`, 'chromebook');
+      res.json({ code: request.code, expiresIn: 600, interval: 5 });
+    } catch {
+      res.sendStatus(503);
+    }
+  });
+  app.post('/api/auth/desktop/phone/poll', pollLimiter, async (req, res) => {
+    callbackHeaders(res);
+    const { code, codeVerifier } = req.body || {};
+    if (typeof code !== 'string' || !/^\d{6}$/.test(code) || !isProof(codeVerifier)) return void res.sendStatus(400);
+    try {
+      const deviceId = `chromebook:${digest(codeVerifier)}`;
+      const request = await getTvCode('login', code, deviceId);
+      if (request?.platform !== 'chromebook' || !['pending', 'activated'].includes(request.status)) {
+        return void res.json({ status: 'expired' });
+      }
+      if (request.status === 'pending') return void res.json({ status: 'pending' });
+      const userId = await claimChromebookLogin(code, deviceId);
+      const user = userId && await pgFindUserById(userId);
+      if (!user || user.status !== 'active' || user.isActive === false) return void res.json({ status: 'expired' });
+      const token = await generateAuthToken(user._id, 'desktop', 'MegaRadio Chromebook');
+      res.json({ status: 'activated', token, user: { _id: user._id, ...publicUserIdentity(user), email: user.email } });
+    } catch {
+      res.sendStatus(503);
+    }
+  });
   app.get('/api/auth/desktop/status', (_req, res) => {
     callbackHeaders(res);
     res.json(getSocialAuthStatus());

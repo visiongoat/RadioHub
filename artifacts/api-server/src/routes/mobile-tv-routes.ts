@@ -458,7 +458,7 @@ If you have any questions about this privacy policy or our data practices, pleas
       // expired doc and the TV sees "expired" immediately after code creation.
       const loginCode = await getTvCode('login', code, String(deviceId));
 
-      if (!loginCode) {
+      if (!loginCode || loginCode.platform === 'chromebook') {
         return void res.status(404).json({ status: 'expired', message: 'Code expired, request a new one' });
       }
 
@@ -525,17 +525,19 @@ If you have any questions about this privacy policy or our data practices, pleas
         return void res.status(401).json({ error: 'Authentication required. Please login on mobile first.' });
       }
 
-      const { code } = req.body;
+      const { code, platform } = req.body;
       if (!code) {
         return void res.status(400).json({ error: 'code is required' });
       }
 
-      const loginCode = await activateTvLogin(String(code), userId);
+      const chromebook = platform === 'chromebook';
+      const loginCode = await activateTvLogin(String(code), userId, chromebook);
 
       if (!loginCode) {
         return void res.status(404).json({ success: false, message: 'Invalid code or code expired' });
       }
 
+      if (chromebook) return void res.set('Cache-Control', 'no-store').json({ success: true, deviceName: 'Chromebook' });
       const deviceName = loginCode.platform === 'tizen' ? 'Samsung TV' : loginCode.platform === 'webos' ? 'LG TV' : 'TV';
       const user: any = await pgFindUserById(userId);
 
