@@ -28,6 +28,10 @@ export function tvReceiverQuery(params:URLSearchParams):string {
 export function tvPairingLoginReturnTo(pathname: string, search: string): string {
   const target = safeAuthReturnTo(pathname) || '/';
   if (!/^\/(?:[a-z]{2}\/)?tv\/?$/.test(target)) return target;
-  const code = new URLSearchParams(search).get('code');
-  return code && /^\d{6}$/.test(code) ? `${target}?code=${code}${tvReceiverQuery(new URLSearchParams(search))}` : target;
+  const params = new URLSearchParams(search);
+  const code = params.get('code');
+  if (params.get('flow') === 'chromebook') {
+    return `${target}?flow=chromebook${code && /^\d{6}$/.test(code) ? `&code=${code}` : ''}`;
+  }
+  return code && /^\d{6}$/.test(code) ? `${target}?code=${code}${tvReceiverQuery(params)}` : target;
 }

@@ -44,6 +44,22 @@ describe('TV pairing confirmation',()=>{
   const result=render(<TvLogin/>);fireEvent.click(screen.getByRole('button',{name:'Sign in on this TV'}));expect(await screen.findByRole('alert')).toHaveTextContent('expired');expect(screen.getByLabelText('TV code')).toHaveValue('123456');
   auth.isAuthenticated=false;result.rerender(<TvLogin/>);expect(screen.getByRole('link',{name:'Sign in or create an account'})).toHaveAttribute('href','/en/login?returnTo=%2Fen%2Ftv%3Fcode%3D123456');
  });
+ it('requires explicit Chromebook approval and preserves its code through sign-in', async () => {
+  window.history.replaceState(null, '', '/en/tv?flow=chromebook&code=123456');
+  const fetch = vi.fn(async (_url: string, _options: RequestInit) => new Response(JSON.stringify({success:true,deviceName:'Chromebook'}),{status:200}));
+  vi.stubGlobal('fetch', fetch);
+  auth.isAuthenticated = false;
+  const view = render(<TvLogin/>);
+  expect(screen.getByLabelText('Sign-in code')).toHaveValue('123456');
+  expect(screen.getByRole('link',{name:'Sign in or create an account'})).toHaveAttribute('href','/en/login?returnTo=%2Fen%2Ftv%3Fflow%3Dchromebook%26code%3D123456');
+  expect(screen.queryByRole('link', {name:'Open in MegaRadio'})).not.toBeInTheDocument();
+  auth.isAuthenticated = true;
+  view.rerender(<TvLogin/>);
+  expect(fetch).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button',{name:'Approve Chromebook sign-in'}));
+  expect(await screen.findByRole('heading', {name:'Chromebook signed in'})).toBeInTheDocument();
+  expect(JSON.parse(String(fetch.mock.calls[0]?.[1].body))).toEqual({code:'123456',platform:'chromebook'});
+ });
 });
 
 it('Premium intent on the TV link never opens the TV login confirmation',()=>{

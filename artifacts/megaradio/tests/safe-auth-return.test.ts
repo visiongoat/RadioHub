@@ -34,10 +34,14 @@ describe('same-origin auth return targets', () => {
     expect(tvPairingLoginReturnTo('/api/admin', '?returnTo=/en/tv&code=123456')).toBe('/api/admin');
     expect(tvPairingLoginReturnTo('/\\external.example', '?code=123456')).toBe('/');
   });
+  it('keeps Chromebook approval on the same origin through login', () => {
+    expect(tvPairingLoginReturnTo('/tr/tv', '?flow=chromebook&code=123456&auth_token=discard')).toBe('/tr/tv?flow=chromebook&code=123456');
+    expect(tvPairingLoginReturnTo('/tr/tv', '?flow=chromebook&code=invalid')).toBe('/tr/tv?flow=chromebook');
+  });
 });
 
- it('keeps only a known paired receiver on the header login return',()=>{
- const receiver='uuid:5196ead7-40d7-481f-8739-ff866eb19fba',application='MgRadioDev.MegaRadioTVAPP';
+ it.each(['MgRadioDev.MegaRadioTVAPP', 'lJoKY533ah.MegaRadioTVAPP', 'MRtvTxhOUS.MegaRadioTVAPP'])('keeps only a known paired receiver on the header login return for %s',(application)=>{
+ const receiver='uuid:5196ead7-40d7-481f-8739-ff866eb19fba';
  expect(tvPairingLoginReturnTo('/tr/tv','?code=123456&receiver='+encodeURIComponent(receiver)+'&application='+application+'&auth_token=secret')).toBe('/tr/tv?code=123456&receiver='+encodeURIComponent(receiver)+'&application='+application);
  expect(tvPairingLoginReturnTo('/tr/tv','?code=123456&receiver='+encodeURIComponent(receiver)+'&application=OtherApp')).toBe('/tr/tv?code=123456');
  });
