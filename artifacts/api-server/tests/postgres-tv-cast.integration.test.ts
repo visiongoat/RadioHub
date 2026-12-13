@@ -291,4 +291,19 @@ describe('PostgreSQL TV and cast state',{skip:!connectionString},async()=>{
     await pool.query("UPDATE push_tokens SET updated_at=now()-interval '31 days' WHERE token=$1",[inactive]);
     assert.equal(await pgCleanupPushTokens(),1);assert.equal((await pgPushStatus()).tokens.total,2);
   });
+
+  it('keeps push registrations associated with their authenticated account', async () => {
+    const owner = await user();
+    const nextOwner = await user();
+    const registration = { token: `push-${randomUUID()}`, platform: 'ios', tokenType: 'expo' };
+    assert.equal(await tv.savePushToken({ ...registration, userId: null }), true);
+    assert.equal(await tv.savePushToken({ ...registration, userId: owner, language: 'tr' }), true);
+    assert.equal(await tv.savePushToken({ ...registration, userId: null }), false);
+    assert.equal(await tv.deactivatePushToken(registration.token, null), false);
+    assert.deepEqual((await pool.query('SELECT user_id, is_active, language FROM push_tokens WHERE token=$1',
+      [registration.token])).rows, [{ user_id: owner, is_active: true, language: 'tr' }]);
+    assert.equal(await tv.savePushToken({ ...registration, userId: nextOwner, language: 'en' }), true);
+    assert.equal(await tv.deactivatePushToken(registration.token, owner), false);
+    assert.equal(await tv.deactivatePushToken(registration.token, nextOwner), true);
+  });
 });

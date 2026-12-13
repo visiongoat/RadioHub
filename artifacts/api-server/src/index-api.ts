@@ -484,6 +484,7 @@ app.use(session(sessionConfig));
   initLogCollector();
   await initializePostgres();
   (await import('./services/push-receipts')).startPushReceiptWorker();
+  (await import('./services/admin-push-campaigns')).startPushCampaignWorker();
   await seedPostgresDefaultLanguages();
 
   const server = await registerRoutes(app, { mode: 'api-only' });
