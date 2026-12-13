@@ -14,10 +14,17 @@ interface ListeningData {
   throughDate: string;
   firstRecordedDate: string | null;
   partial: boolean;
+  today?: { date: string; seconds: number | null };
 }
 
 const isDate = (value: unknown) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value));
 const isSeconds = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0;
+
+function isCurrentDay(value: unknown): value is NonNullable<ListeningData['today']> {
+  if (!value || typeof value !== 'object') return false;
+  const day = value as Record<string, unknown>;
+  return isDate(day.date) && (day.seconds === null || isSeconds(day.seconds));
+}
 
 function isListeningData(value: unknown): value is ListeningData {
   if (!value || typeof value !== 'object') return false;
@@ -25,7 +32,8 @@ function isListeningData(value: unknown): value is ListeningData {
   return (data.source === 'account-history' || data.source === 'google-analytics')
     && isSeconds(data.allTimeSeconds) && isSeconds(data.recentSeconds)
     && isDate(data.recentStartsOn) && isDate(data.throughDate)
-    && (data.firstRecordedDate === null || isDate(data.firstRecordedDate)) && typeof data.partial === 'boolean';
+    && (data.firstRecordedDate === null || isDate(data.firstRecordedDate)) && typeof data.partial === 'boolean'
+    && (data.today === undefined || isCurrentDay(data.today));
 }
 
 function conciseDuration(seconds: number) {
@@ -54,6 +62,7 @@ export function useListeningTotals() {
       return data;
     },
     staleTime: 60_000,
+    refetchInterval: 60_000,
     retry: false,
   });
 }
@@ -62,6 +71,7 @@ export function ListeningTotals({ query }: { query: ReturnType<typeof useListeni
   const totals = query.isError ? undefined : query.data;
   const analytics = totals?.source === 'google-analytics';
   const firstRecordedDate = totals?.firstRecordedDate;
+  const today = analytics ? totals?.today : undefined;
   const partialWindow = Boolean(totals && firstRecordedDate && firstRecordedDate > totals.recentStartsOn);
   const recentStartsOn = partialWindow ? firstRecordedDate : totals?.recentStartsOn;
   return <section aria-labelledby="dashboard-listening-heading" className="space-y-3">
@@ -85,6 +95,12 @@ export function ListeningTotals({ query }: { query: ReturnType<typeof useListeni
               {' '}Recent period {dateLabel(recentStartsOn)} to {dateLabel(totals.throughDate)}.
               {partialWindow && ' Less than three months of data available.'}</p>
           : <p>No dated listening records are available through {dateLabel(totals.throughDate)}.</p>}
+        {today && <p>
+          {today.seconds === null
+            ? <>Waiting for Google Analytics to report listening for <time dateTime={today.date}>{dateLabel(today.date)}</time>.</>
+            : <>Today so far (<time dateTime={today.date}>{dateLabel(today.date)}</time>) adds <strong>{conciseDuration(today.seconds)}</strong> to the totals above.</>}
+          {' '}Google Analytics updates with a delay.
+        </p>}
         {analytics && totals.partial && <p>Google Analytics flagged this report as partial.</p>}
       </div>}
   </section>;

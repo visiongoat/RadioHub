@@ -82,6 +82,20 @@ it('shows the measurement start when listening coverage is shorter than three mo
   expect(section.querySelector('time[datetime="2026-11-12"]')).toBeInTheDocument();
 });
 
+it('shows processed listening for today as part of the total', async () => {
+  values[listeningPath] = {
+    ...values[listeningPath] as object,
+    allTimeSeconds: 90000, recentSeconds: 90000, throughDate: '2026-12-13',
+    today: { date: '2026-12-13', seconds: 3600 },
+  };
+  show();
+  await screen.findByText('Total measured listening');
+  const section = screen.getByRole('region', { name: 'Listening time' });
+  expect(within(section).getAllByText('25 total hours')).toHaveLength(2);
+  expect(section).toHaveTextContent(/Today so far .* adds 1 hr 0 min to the totals above/);
+  expect(section).toHaveTextContent('Google Analytics updates with a delay.');
+});
+
 it('does not announce a healthy system while the latest sync failed', async () => {
   values[flagPath] = { last: { status: 'failed', autoFlagged: 0 }, lastCompleted: null };
   show(); expect(await screen.findByText('System Degraded')).toBeInTheDocument();
