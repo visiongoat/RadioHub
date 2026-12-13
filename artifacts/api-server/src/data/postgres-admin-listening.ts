@@ -9,6 +9,7 @@ export interface AdminListeningTotals {
   throughDate: string;
   firstRecordedDate: string | null;
   partial: boolean;
+  today?: { date: string; seconds: number | null };
 }
 
 type Reader = Pick<ReturnType<typeof getPostgresPool>, 'query'>;
