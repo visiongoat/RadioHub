@@ -547,6 +547,55 @@
       "when": 1795610835498,
       "tag": "0074_station_chat_reactions",
       "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1796604195000,
+      "tag": "0076_chat_view_once_caption",
+      "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "7",
+      "when": 1796854933000,
+      "tag": "0079_admin_login_devices",
+      "breakpoints": true
+    },
+    {
+      "idx": 80,
+      "version": "7",
+      "when": 1796854933001,
+      "tag": "0080_admin_orders",
+      "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "7",
+      "when": 1796857681000,
+      "tag": "0081_admin_order_context",
+      "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1796864440000,
+      "tag": "0082_admin_order_reporting",
+      "breakpoints": true
+    },
+    {
+      "idx": 83,
+      "version": "7",
+      "when": 1796989560000,
+      "tag": "0083_feedback_email_replies",
+      "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "7",
+      "when": 1797127200000,
+      "tag": "0084_tv_diagnostic_platforms",
+      "breakpoints": true
     }
   ]
 }

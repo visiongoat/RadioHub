@@ -1,8 +1,12 @@
-import type { TvDiagnosticBatch } from "../lib/tv-diagnostics-policy";
+import { isDesktopAnalyticsPlatform, type TvDiagnosticBatch } from "../lib/tv-diagnostics-policy";
 const CLIENT_SURFACE: Record<TvDiagnosticBatch["platform"], string> = {
   tizen: "samsung_tizen",
   webos: "lg_webos",
+  androidtv: "android_tv",
+  firetv: "amazon_fire_tv",
   macos: "macos",
+  windows: "windows",
+  tvos: "apple_tv",
 };
 const USAGE = new Set([
   "app_open",
@@ -29,7 +33,7 @@ export function tvGa4Payload(batch: TvDiagnosticBatch) {
     batch.events.some((e) => !USAGE.has(e.event))
   )
     return null;
-  const desktop = batch.platform === "macos";
+  const desktop = isDesktopAnalyticsPlatform(batch.platform);
   return {
     // Preserve all 128 random bits, without Number rounding or a new identity.
     // GA4 Web documents two positive decimal components separated by a dot.

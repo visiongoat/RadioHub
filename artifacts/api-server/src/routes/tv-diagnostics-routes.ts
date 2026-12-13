@@ -5,6 +5,7 @@ import {
   TV_DIAGNOSTICS_PATH,
 } from "../lib/tv-diagnostics-cors";
 import {
+  isAnalyticsOnlyPlatform,
   isTvDiagnosticPlatform,
   validateTvDiagnosticBatch,
   type TvCounterBatch,
@@ -70,8 +71,8 @@ export function createTvDiagnosticHandlers(
     try {
       // Keep pseudonymous GA4 metadata out of persistence, even the store boundary.
       const { analytics, batchId, ...anonymous } = batch;
-      if (batch.platform === "macos") {
-        // Desktop usage goes to GA4 without creating TV diagnostic counts.
+      if (isAnalyticsOnlyPlatform(batch.platform)) {
+        // These clients send consented usage without writing TV diagnostics.
         if (!relayTvUsage(batch)) return void res.sendStatus(503);
       } else {
         await store.record({ ...anonymous, platform: batch.platform, events });

@@ -247,3 +247,36 @@ test('foreground activity heartbeat is accepted without claiming any listening d
  const value=validateTvDiagnosticBatch({...usage,events:[{event:'activity_heartbeat',code:'none',route:'favorites'}]})!;assert.ok(value);
  const event=tvGa4Payload(value)!.events[0];assert.equal(event.name,'tv_activity_heartbeat');assert.equal(event.params.engagement_time_msec,1533);assert.equal(event.params.duration_seconds,undefined);assert.equal(event.params.playback_state,undefined);
 });
+
+test("listening heartbeats reach the shared aggregate with the correct device surface", () => {
+  for (const [platform, surface, eventName] of [
+    ["webos", "lg_webos", "tv_listening_heartbeat"],
+    ["androidtv", "android_tv", "tv_listening_heartbeat"],
+    ["firetv", "amazon_fire_tv", "tv_listening_heartbeat"],
+    ["tvos", "apple_tv", "tv_listening_heartbeat"],
+    ["windows", "windows", "desktop_listening_heartbeat"],
+  ]) {
+    const candidate = {
+      ...usage,
+      platform,
+      events: [{
+        event: "listening_heartbeat",
+        code: "none",
+        route: "radio-playing",
+        module: "audio",
+        durationMsec: 61250,
+      }],
+    };
+    const accepted = validateTvDiagnosticBatch(candidate);
+    assert.ok(accepted, platform);
+    const payload = tvGa4Payload(accepted);
+    assert.ok(payload, platform);
+    assert.equal(payload.events[0].name, eventName);
+    assert.equal(payload.events[0].params.client_surface, surface);
+    assert.equal(payload.events[0].params.duration_seconds, 61.25);
+    assert.equal(validateTvDiagnosticBatch({
+      ...candidate,
+      consent: { diagnostics: false, analytics: false },
+    }), null, platform);
+  }
+});
