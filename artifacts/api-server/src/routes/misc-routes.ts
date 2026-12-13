@@ -1133,7 +1133,7 @@ export function registerMiscRoutes(
   // country-language-mappings, url-translations, and performance routers are registered by the thin routes.ts orchestrator
   app.get("/api/admin/seo-metadata", requireAdmin, async (req, res) => {
     try {
-      const { pageType, language, status } = req.query;
+      const { pageType, routeKey, language, status } = req.query;
       const page = Math.max(1, parseInt(String(req.query.page), 10) || 1),
         limit = Math.max(
           1,
@@ -1142,6 +1142,7 @@ export function registerMiscRoutes(
       const { items, total } = await pgListSeoMetadata(
         {
           pageType: pageType ? String(pageType) : undefined,
+          routeKey: typeof routeKey === "string" ? routeKey : undefined,
           language: language ? String(language) : undefined,
           status: status ? String(status) : undefined,
         },
@@ -1193,11 +1194,16 @@ export function registerMiscRoutes(
   app.post("/api/admin/seo-metadata", requireAdmin, async (req, res) => {
     try {
       const { pageType, routeKey, language, title, description } = req.body;
-      if (!pageType || !routeKey || !language || !title || !description)
+      if (!pageType || typeof routeKey !== "string" || (!routeKey.trim() && pageType !== "homepage")
+        || !language || typeof title !== "string" || !title.trim()
+        || typeof description !== "string" || !description.trim())
         return void res.status(400).json({ error: "Missing required fields" });
       const entry = await pgSaveSeoMetadata(null, req.body);
       res.status(201).json(entry);
     } catch (error) {
+      if ((error as { code?: string })?.code === "23505") {
+        return void res.status(409).json({ error: "SEO metadata already exists for this page and language" });
+      }
       res.status(500).json({ error: "Failed to create SEO metadata" });
     }
   });
