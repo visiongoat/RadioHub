@@ -12,6 +12,7 @@ let client: QueryClient;
 let values: Record<string, unknown>;
 const statsPath = '/api/dashboard/stats';
 const visitorsPath = '/api/admin/visitor-metrics';
+const listeningPath = '/api/admin/listening-totals';
 const languagePath = '/api/admin/translation-languages';
 const flagPath = '/api/admin/sync/auto-flagged-report';
 const statusPath = '/api/admin/maintenance/scheduled-backfill/status';
@@ -27,6 +28,8 @@ beforeEach(() => {
       computedAt: '2026-09-21T12:00:00.000Z', collectionStartedAt: '2026-09-21T10:00:00.000Z',
       activeWindowMinutes: 30, timezone: 'Europe/Berlin', identity: 'unique-ip',
       source: 'qualified-http-requests', retentionDays: 30 },
+    [listeningPath]: { source: 'google-analytics', allTimeSeconds: 86400, recentSeconds: 86400,
+      recentStartsOn: '2026-09-13', throughDate: '2026-12-12', firstRecordedDate: '2026-11-12', partial: false },
   };
   client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0, queryFn: async ({ queryKey }) => {
     const value = values[String(queryKey[0])]; if (value instanceof Error) throw value; return value;
@@ -66,6 +69,17 @@ it('refreshes all dashboard panels and recovers partial failures without inventi
   expect(client.getQueryData([languagePath])).toEqual(values[languagePath]);
   expect(vi.mocked(fetch).mock.calls.filter(([url]) => String(url).startsWith(runsPath))).toHaveLength(2);
   expect(vi.mocked(fetch).mock.calls.filter(([url]) => url === visitorsPath)).toHaveLength(2);
+  expect(vi.mocked(fetch).mock.calls.filter(([url]) => url === listeningPath)).toHaveLength(2);
+});
+
+it('shows the measurement start when listening coverage is shorter than three months', async () => {
+  show();
+  await screen.findByText('Total measured listening');
+  const section = screen.getByRole('region', { name: 'Listening time' });
+  expect(within(section).getByText('Last 3 months')).toBeInTheDocument();
+  expect(section).toHaveTextContent('including guests');
+  expect(section).toHaveTextContent('Less than three months of data available.');
+  expect(section.querySelector('time[datetime="2026-11-12"]')).toBeInTheDocument();
 });
 
 it('does not announce a healthy system while the latest sync failed', async () => {
