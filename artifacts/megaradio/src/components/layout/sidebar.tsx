@@ -44,6 +44,7 @@ const navigation: NavigationItem[] = [
   { name: "Dashboard", href: "/admin/dashboard", icon: BarChart3 },
   { name: "Users", href: "/admin/users", icon: Users },
   { name: "Orders", href: "/admin/orders", icon: ReceiptText },
+  { name: "Push Campaigns", href: "/admin/push-campaigns", icon: Megaphone },
 
   {
     name: "Apps & Devices",
