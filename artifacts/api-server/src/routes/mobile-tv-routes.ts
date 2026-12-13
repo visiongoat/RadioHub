@@ -1,5 +1,5 @@
 import {parseTvDeviceCommand} from '../utils/tv-device-command';
-import type { Express } from "express";
+import type { Express, Request } from "express";
 import { stationVisibilityFields } from '../utils/station-visibility';
 import { findActiveAuthToken, revokeAuthToken, revokeUserAuthTokens } from '../data/auth-token-store';
 import { logger } from '../utils/logger';
@@ -13,6 +13,16 @@ import { expireCastSessions } from '../data/postgres-cast-store';
 import { getPostgresPool } from '../postgres-runtime';
 import { resolveToDbName } from '../utils/normalize-country';
 import { normalizePushLocale, recordCampaignOpen } from '../services/admin-push-campaigns';
+
+async function pushRegistrationOwner(req: Request): Promise<string | null | undefined> {
+  const authorization = req.get('authorization');
+  if (authorization !== undefined) {
+    const bearer = authorization.match(/^Bearer (\S+)$/i)?.[1];
+    return bearer ? (await findActiveAuthToken(bearer))?.userId : undefined;
+  }
+  const session = req.session as typeof req.session & { userId?: string; passport?: { user?: string } };
+  return session?.userId || session?.passport?.user || null;
+}
 
 export function registerMobileTvRoutes(app: Express, deps: any) {
   app.use('/api/tv/init', publicStationResponseCache);
@@ -248,14 +258,9 @@ If you have any questions about this privacy policy or our data practices, pleas
         return void res.status(400).json({ success: false, message: "platform must be 'ios' or 'android'" });
       }
 
-      let resolvedUserId = null;
-      const authHeader = req.headers['authorization'];
-      const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
-      if (bearerToken) {
-        const tokenDoc = await findActiveAuthToken(bearerToken);
-        if (tokenDoc) resolvedUserId = tokenDoc.userId;
-      } else if ((req as any).session?.passport?.user) {
-        resolvedUserId = (req as any).session.passport.user;
+      const resolvedUserId = await pushRegistrationOwner(req);
+      if (resolvedUserId === undefined) {
+        return void res.status(401).json({ success: false, message: 'Sign in again to register notifications.' });
       }
 
       let detectedTokenType = tokenType || 'expo';
@@ -269,8 +274,9 @@ If you have any questions about this privacy policy or our data practices, pleas
         }
       }
 
-      await savePushToken({ token, userId: resolvedUserId, platform, tokenType: detectedTokenType, deviceName, country,
+      const saved = await savePushToken({ token, userId: resolvedUserId, platform, tokenType: detectedTokenType, deviceName, country,
         language: normalizePushLocale(language) });
+      if (!saved) return void res.status(401).json({ success: false, message: 'Sign in to update this notification registration.' });
 
       res.json({ success: true, message: "Push token saved successfully" });
     } catch (error) {
@@ -295,14 +301,9 @@ If you have any questions about this privacy policy or our data practices, pleas
         return void res.status(400).json({ success: false, message: "token is required" });
       }
 
-      let resolvedUserId = null;
-      const authHeader = req.headers['authorization'];
-      const bearerToken = authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null;
-      if (bearerToken) {
-        const tokenDoc = await findActiveAuthToken(bearerToken);
-        if (tokenDoc) resolvedUserId = tokenDoc.userId;
-      } else if ((req as any).session?.passport?.user) {
-        resolvedUserId = (req as any).session.passport.user;
+      const resolvedUserId = await pushRegistrationOwner(req);
+      if (resolvedUserId === undefined) {
+        return void res.status(401).json({ success: false, message: 'Sign in again to update notifications.' });
       }
 
       const result = await deactivatePushToken(token, resolvedUserId);
