@@ -18,6 +18,7 @@ test('preserves the requested period and exposes the first measured day separate
     recentSeconds: 9000,
     recentStartsOn: '2026-09-13',
     throughDate: '2026-12-12',
+    today: { date: '2026-12-13', seconds: null },
     firstRecordedDate: '2026-11-12',
     partial: false,
   });
@@ -33,4 +34,21 @@ test('excludes older days from the recent total and surfaces sampling', () => {
   assert.equal(report.allTimeSeconds, 80.5);
   assert.equal(report.recentSeconds, 75.5);
   assert.equal(report.partial, true);
+});
+
+
+test('includes available listening for the current property day exactly once', () => {
+  const report = summarizeGaListening({
+    metadata: { timeZone: 'Europe/Vienna' },
+    rowCount: 2,
+    rows: [day('20261212', 7200), day('20261213', 204.337)],
+  }, new Date('2026-12-12T23:15:00Z'));
+  assert.ok(Math.abs(report.allTimeSeconds - 7404.337) < 1e-9);
+  assert.ok(Math.abs(report.recentSeconds - 7404.337) < 1e-9);
+  assert.equal(report.throughDate, '2026-12-13');
+  assert.deepEqual(report.today, { date: '2026-12-13', seconds: 204.337 });
+  assert.throws(() => summarizeGaListening({
+    metadata: { timeZone: 'Europe/Vienna' },
+    rows: [day('20261214', 1)],
+  }, new Date('2026-12-12T23:15:00Z')), /Unexpected listening report date/);
 });
