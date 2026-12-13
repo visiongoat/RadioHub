@@ -11,7 +11,7 @@ type GoogleWindow = Window & {
   dataLayer?: unknown[];
   gtag?: (...args: unknown[]) => void;
   googlefc?: GoogleConsentApi;
-  __tcfapi?: (command: string, version: number, callback: (data: { eventStatus?: string }, success: boolean) => void) => void;
+  __tcfapi?: (command: string, version: number, callback: (data: { eventStatus?: string; cmpStatus?: string } | null, success: boolean) => void) => void;
   __MEGARADIO_GOOGLE_ALLOWED__?: () => boolean;
   readonly __MEGARADIO_GOOGLE_ALLOWED_VALUE__?: boolean;
 };
@@ -61,6 +61,7 @@ export function createGoogleTagManager(options: {
   let initialized = false;
   let started = false;
   let locked = false;
+  let cmpPaused = false;
   let lastPage: string | null = null;
   let tcfRegistered = false;
   let unsubscribe: (() => void) | undefined;
@@ -108,7 +109,7 @@ export function createGoogleTagManager(options: {
         if (started || !path) suspend();
         return false;
       }
-      return true;
+      return !cmpPaused;
     } catch { if (started) suspend(); return false; }
   };
   const push = (value: Record<string, unknown>) => host.dataLayer?.push(value);
@@ -155,6 +156,35 @@ export function createGoogleTagManager(options: {
     pageView();
     } catch { suspend(); }
   };
+  const pauseForCmp = () => {
+    if (!initialized || locked || cmpPaused) return;
+    cmpPaused = true;
+    disableGoogle(true);
+    if (!started) return;
+    try {
+      host.gtag?.('consent', 'update', { analytics_storage: 'denied' });
+    } catch { suspend(); }
+  };
+  const finishCmpInteraction = () => {
+    if (!cmpPaused || locked) return;
+    cmpPaused = false;
+    // The CMP only ends the hold. A current, independently stored website
+    // opt-in and a public page are still required by allowed().
+    if (!allowed()) return;
+    if (!started) {
+      start();
+      return;
+    }
+    try {
+      disableGoogle(false);
+      host.gtag?.('consent', 'update', {
+        analytics_storage: 'granted', ad_storage: 'denied',
+        ad_user_data: 'denied', ad_personalization: 'denied',
+      });
+      identify();
+      pageView();
+    } catch { suspend(); }
+  };
   const initialize = () => {
     if (!configured || initialized || locked) return;
     if (!publicMeasurementUrl(host.location.href, host.location.origin)) { suspend(); return; }
@@ -181,24 +211,26 @@ export function createGoogleTagManager(options: {
       tcfRegistered = true;
       try {
         host.__tcfapi('addEventListener', 2, (data, success) => {
-          if (started && (!success || data?.eventStatus === 'cmpuishown' || data?.eventStatus === 'useractioncomplete')) suspend();
+          if (!success || data?.cmpStatus === 'error') suspend();
+          else if (data?.eventStatus === 'cmpuishown') pauseForCmp();
+          else if (data?.eventStatus === 'useractioncomplete' && data.cmpStatus === 'loaded') finishCmpInteraction();
         });
       } catch { suspend(); }
     };
     registerTcf();
     const api = host.googlefc ||= {};
     api.callbackQueue ||= [];
-    // CMP callbacks may register a conservative stop signal, never grant/start.
+    // The CMP can hold measurement but cannot grant website analytics consent.
     api.callbackQueue.push({ CONSENT_API_READY: registerTcf });
     api.callbackQueue.push({ CONSENT_MODE_DATA_READY: registerTcf });
     start();
     } catch { suspend(); }
   };
   return {
-    initialize, suspend,
+    initialize, suspend, pauseForCmp,
     isConfigured: () => configured,
     isLocked: () => locked,
-    isRunning: () => started && !locked,
+    isRunning: () => started && !locked && !cmpPaused,
     dispose: () => { unsubscribe?.(); unsubscribe = undefined; },
     pageView: () => { initialize(); start(); pageView(); },
     structuredEvent: (name:string,params:Record<string,string|number>={})=>{
@@ -237,7 +269,7 @@ const runtime = typeof window === 'undefined' ? undefined : createGoogleTagManag
   measurementId: import.meta.env.VITE_GA_MEASUREMENT_ID || '',
 });
 export const initializeGoogleTagManager = () => runtime?.initialize();
-export const suspendGoogleMeasurement = () => runtime?.suspend();
+export const pauseGoogleMeasurementForCmp = () => runtime?.pauseForCmp();
 export const isGoogleMeasurementConfigured = (): boolean => runtime?.isConfigured() ?? false;
 export const isGoogleMeasurementLocked = (): boolean => runtime?.isLocked() ?? false;
 export const isGoogleMeasurementRunning = (): boolean => runtime?.isRunning() ?? false;

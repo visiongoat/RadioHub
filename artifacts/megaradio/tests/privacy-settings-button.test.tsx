@@ -3,10 +3,10 @@ import { act, fireEvent, render, screen, cleanup } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest';
 import PrivacySettingsButton, { PRIVACY_SETTINGS_LABELS } from '../src/components/ads/PrivacySettingsButton';
 import { ACTIVE_SITEMAP_LANGUAGES } from '@workspace/seo-shared/seo-config';
-import { suspendGoogleMeasurement } from '../src/lib/google-tag-manager';
+import { pauseGoogleMeasurementForCmp } from '../src/lib/google-tag-manager';
 
 vi.mock('../src/lib/google-tag-manager', () => ({
-  suspendGoogleMeasurement: vi.fn(),
+  pauseGoogleMeasurementForCmp: vi.fn(),
   isGoogleMeasurementConfigured: () => false,
   isGoogleMeasurementLocked: () => false,
   publicMeasurementUrl: () => null,
@@ -38,8 +38,8 @@ it('uses the documented queue only after a visitor clicks, keeping the Google in
   fireEvent.click(screen.getByRole('button', { name: PRIVACY_SETTINGS_LABELS.de }));
   expect(host.googlefc).toBe(api);
   expect(show).toHaveBeenCalledTimes(1);
-  expect(suspendGoogleMeasurement).toHaveBeenCalledTimes(1);
-  expect(vi.mocked(suspendGoogleMeasurement).mock.invocationCallOrder[0]).toBeLessThan(show.mock.invocationCallOrder[0]);
+  expect(pauseGoogleMeasurementForCmp).toHaveBeenCalledTimes(1);
+  expect(vi.mocked(pauseGoogleMeasurementForCmp).mock.invocationCallOrder[0]).toBeLessThan(show.mock.invocationCallOrder[0]);
   expect(queue.push).toHaveBeenCalledTimes(3);
 });
 
