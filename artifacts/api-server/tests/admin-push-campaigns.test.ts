@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  campaignCopy, cancelPushCampaign, configuredCampaignTargets, listCampaignTargets,
-  listPushCampaigns, parseCampaignDraft, savePushDraft, schedulePushCampaign, sendNextCampaign,
+  campaignCopy, cancelPushCampaign, configuredCampaignTargets, listCampaignAudiences, listCampaignTargets,
+  listPushCampaigns, normalizePushLocale, parseCampaignDraft, recordCampaignOpen, savePushDraft, schedulePushCampaign, sendNextCampaign,
 } from '../src/services/admin-push-campaigns';
 import { createNativePostgresFixture } from './helpers/native-postgres-fixture';
 
@@ -23,6 +23,61 @@ test('requires complete localized copy and selects exact, base or fallback langu
   assert.equal(campaignCopy(draft, 'TR-tr').title, 'Deneme');
   assert.equal(campaignCopy(draft, 'de-AT').title, 'Test');
   assert.equal(campaignCopy(draft, 'constructor').title, 'Test');
+  assert.equal(normalizePushLocale(' TR_tr '), 'tr-tr');
+  assert.equal(normalizePushLocale('Türkiye'), '');
+  assert.equal(normalizePushLocale('tr;q=0.1'), '');
+});
+
+test('language campaigns target only confirmed locales and count an open once for its owner', {
+  skip: !process.env.PG_TEST_DATABASE_URL,
+}, async () => {
+  const fixture = await createNativePostgresFixture('pushlanguage');
+  try {
+    for (const owner of ['owner-a', 'owner-b', 'opted-out']) {
+      await fixture.insert('users', { id: owner, username: owner, email: owner + '@example.invalid', fullName: owner,
+        source: { notificationSettings: { pushEnabled: owner !== 'opted-out' } } });
+    }
+    const devices = [
+      { id: 'regional-tr', userId: 'owner-a', language: 'tr_TR' },
+      { id: 'tr-changed', userId: 'owner-a', language: 'tr' },
+      { id: 'tr-reassigned', userId: 'owner-a', language: 'tr' },
+      { id: 'english', userId: 'owner-b', language: 'en' },
+      { id: 'turkey-unknown', userId: 'owner-b', language: '', country: 'TR' },
+      { id: 'opted-out-tr', userId: 'opted-out', language: 'tr' },
+    ];
+    for (const device of devices) {
+      await fixture.insert('push_tokens', { ...device, platform: 'ios', tokenType: 'expo', token: `ExpoPushToken[${device.id}]` });
+    }
+    assert.deepEqual(await listCampaignAudiences(), {
+      languages: [{ language: 'en', devices: 1 }, { language: 'tr', devices: 3 }], unknown: 1,
+    });
+    const { id } = await savePushDraft(draft);
+    assert.equal(await schedulePushCampaign(id, { language: 'fr', expectedCount: 1 }, new Date()), 'missing-translation');
+    assert.equal(await schedulePushCampaign(id, { language: 'tr', expectedCount: 2 }, new Date()), 'audience-changed');
+    assert.equal(await schedulePushCampaign(id, { language: 'tr', expectedCount: 3 }, new Date()), 'scheduled');
+    await fixture.pool.query("UPDATE push_tokens SET language='en' WHERE id='tr-changed'");
+    await fixture.pool.query("UPDATE push_tokens SET user_id='owner-b' WHERE id='tr-reassigned'");
+    await fixture.pool.query("UPDATE push_tokens SET language='tr' WHERE id='turkey-unknown'");
+
+    await sendNextCampaign(async (_action, payload: any) => {
+      assert.equal(payload.length, 1);
+      const { to, title, data } = payload[0];
+      assert.equal(to, 'ExpoPushToken[regional-tr]');
+      assert.equal(title, 'Deneme');
+      assert.equal(data.campaignId, id);
+      assert.equal(data.type, 'admin_push_campaign');
+      assert.equal(await recordCampaignOpen(id, data.deliveryId, 'owner-b'), true);
+      assert.equal((await listPushCampaigns())[0].openedCount, 0);
+      await Promise.all([recordCampaignOpen(id, data.deliveryId, 'owner-a'), recordCampaignOpen(id, data.deliveryId, 'owner-a')]);
+      return { data: [{ status: 'ok', id: 'language-ticket' }] };
+    });
+    const [result] = await listPushCampaigns();
+    assert.equal(result.audienceLanguage, 'tr');
+    assert.equal(result.targetCount, 3);
+    assert.equal(result.acceptedCount, 1);
+    assert.equal(result.failedCount, 2);
+    assert.equal(result.openedCount, 1);
+  } finally { await fixture.close(); }
 });
 
 test('rejects invalid or ambiguous allowlists without creating an audience', () => {

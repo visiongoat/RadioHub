@@ -603,6 +603,13 @@
       "when": 1797170400000,
       "tag": "0085_admin_push_campaigns",
       "breakpoints": true
+    },
+    {
+      "idx": 86,
+      "version": "7",
+      "when": 1797180000000,
+      "tag": "0086_admin_push_campaign_audiences",
+      "breakpoints": true
     }
   ]
 }

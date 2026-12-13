@@ -2,6 +2,7 @@ import type { Express, RequestHandler } from 'express';
 import { getPublicStationByIdentifier } from '../data/station-read-store';
 import {
   cancelPushCampaign,
+  listCampaignAudiences,
   listCampaignTargets,
   listPushCampaigns,
   parseCampaignDraft,
@@ -23,8 +24,8 @@ const jsonMutation: RequestHandler = (req, res, next) => {
 
 export function registerAdminPushCampaignRoutes(app: Express, requireAdmin: RequestHandler) {
   app.get(path, requireAdmin, async (_req, res) => {
-    const [campaigns, targets] = await Promise.all([listPushCampaigns(), listCampaignTargets()]);
-    res.json({ campaigns, targets });
+    const [campaigns, targets, audiences] = await Promise.all([listPushCampaigns(), listCampaignTargets(), listCampaignAudiences()]);
+    res.json({ campaigns, targets, audiences });
   });
   const save: RequestHandler = async (req, res) => {
     const id = req.params.id;
@@ -49,20 +50,29 @@ export function registerAdminPushCampaignRoutes(app: Express, requireAdmin: Requ
   app.post(`${path}/:id/schedule`, requireAdmin, jsonMutation, async (req, res) => {
     const id = req.params.id;
     const ids = req.body?.targetDeviceIds;
+    const audience = req.body?.audience;
     const when = req.body?.scheduledAt;
     const at = typeof when === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(when)
       ? new Date(when) : new Date(NaN);
     const now = Date.now();
-    if (!isId(id) || !Array.isArray(ids) || !ids.length || ids.length > 10 || new Set(ids).size !== ids.length
-      || ids.some(target => typeof target !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(target))
-      || !Number.isFinite(at.getTime()) || at.toISOString() !== when
+    const validTest = audience === undefined && Array.isArray(ids) && ids.length > 0 && ids.length <= 10
+      && new Set(ids).size === ids.length && ids.every(target => typeof target === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(target));
+    const validAudience = ids === undefined && audience != null && typeof audience.language === 'string'
+      && /^[a-z]{2,3}$/.test(audience.language) && Number.isSafeInteger(audience.expectedCount) && audience.expectedCount > 0;
+    if (!isId(id) || (!validTest && !validAudience) || !Number.isFinite(at.getTime()) || at.toISOString() !== when
       || at.getTime() < now - 60_000 || at.getTime() > now + 90 * 86_400_000) {
-      res.status(400).json({ error: 'Select approved test devices and a valid send time within 90 days.' });
+      res.status(400).json({ error: 'Select test devices or a language audience and a valid send time within 90 days.' });
       return;
     }
-    const result = await schedulePushCampaign(id, ids, at);
+    const result = await schedulePushCampaign(id, validTest ? ids : audience, at);
     if (result !== 'scheduled') {
-      res.status(409).json({ error: result === 'conflict' ? 'Only drafts can be scheduled.' : 'A selected test device is no longer available.' });
+      const errors = {
+        conflict: 'Only drafts can be scheduled.',
+        'unavailable-target': 'A selected test device is no longer available.',
+        'audience-changed': 'The audience has changed. Refresh its device count and try again.',
+        'missing-translation': 'Add a message in the audience language before scheduling.',
+      };
+      res.status(409).json({ error: errors[result] });
       return;
     }
     res.json({ state: result });

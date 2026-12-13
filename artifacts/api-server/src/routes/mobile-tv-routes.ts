@@ -12,6 +12,7 @@ import { activateTvLogin,cleanupTvState,createTvCode,deactivatePushToken,enqueue
 import { expireCastSessions } from '../data/postgres-cast-store';
 import { getPostgresPool } from '../postgres-runtime';
 import { resolveToDbName } from '../utils/normalize-country';
+import { normalizePushLocale, recordCampaignOpen } from '../services/admin-push-campaigns';
 
 export function registerMobileTvRoutes(app: Express, deps: any) {
   app.use('/api/tv/init', publicStationResponseCache);
@@ -268,13 +269,22 @@ If you have any questions about this privacy policy or our data practices, pleas
         }
       }
 
-      await savePushToken({ token, userId: resolvedUserId, platform, tokenType: detectedTokenType, deviceName, country, language });
+      await savePushToken({ token, userId: resolvedUserId, platform, tokenType: detectedTokenType, deviceName, country,
+        language: normalizePushLocale(language) });
 
       res.json({ success: true, message: "Push token saved successfully" });
     } catch (error) {
       console.error("Error saving push token:", error);
       res.status(500).json({ success: false, message: "Failed to save push token" });
     }
+  });
+
+  app.post('/api/user/push-campaign-open', requireAuth, async (req, res) => {
+    const userId = (req.session as any).userId;
+    if (!req.is('application/json') || !await recordCampaignOpen(req.body?.campaignId, req.body?.deliveryId, userId)) {
+      return void res.status(400).json({ error: 'A valid campaign and delivery ID are required.' });
+    }
+    res.sendStatus(204);
   });
 
   app.delete("/api/user/push-token", async (req, res) => {
