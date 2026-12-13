@@ -57,14 +57,17 @@ export function registerAdminPushCampaignRoutes(app: Express, requireAdmin: Requ
     const now = Date.now();
     const validTest = audience === undefined && Array.isArray(ids) && ids.length > 0 && ids.length <= 10
       && new Set(ids).size === ids.length && ids.every(target => typeof target === 'string' && /^[a-zA-Z0-9_-]{1,128}$/.test(target));
-    const validAudience = ids === undefined && audience != null && typeof audience.language === 'string'
-      && /^[a-z]{2,3}$/.test(audience.language) && Number.isSafeInteger(audience.expectedCount) && audience.expectedCount > 0;
+    const validLanguage = typeof audience?.language === 'string' && /^[a-z]{2,3}$/.test(audience.language);
+    const validPlatform = ['all', 'ios', 'android'].includes(audience?.platform);
+    const validAudience = ids === undefined && audience != null
+      && ((validLanguage && audience.platform === undefined) || (validPlatform && (validLanguage || audience.language === null)))
+      && Number.isSafeInteger(audience.expectedCount) && audience.expectedCount > 0;
     if (!isId(id) || (!validTest && !validAudience) || !Number.isFinite(at.getTime()) || at.toISOString() !== when
       || at.getTime() < now - 60_000 || at.getTime() > now + 90 * 86_400_000) {
       res.status(400).json({ error: 'Select test devices or a language audience and a valid send time within 90 days.' });
       return;
     }
-    const result = await schedulePushCampaign(id, validTest ? ids : audience, at);
+    const result = await schedulePushCampaign(id, validTest ? ids : audience, at, validTest && req.body.keepDraft === true);
     if (result !== 'scheduled') {
       const errors = {
         conflict: 'Only drafts can be scheduled.',

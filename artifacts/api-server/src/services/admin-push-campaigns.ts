@@ -15,6 +15,7 @@ type TargetConfig = { id: string; userId: string; label: string };
 type Device = TargetConfig & { platform: 'ios' | 'android'; language: string; token: string };
 type Recipient = { id: string; userId: string };
 type Delivery = Omit<Device, 'label'> & { deliveryId?: string };
+type AudiencePlatform = 'all' | 'ios' | 'android';
 const idPattern = /^[a-zA-Z0-9_-]{1,128}$/;
 const languagePattern = /^[a-z]{2,3}(?:-[a-z0-9]{2,8}){0,2}$/;
 const uuidPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
@@ -23,6 +24,8 @@ const localeSql = "lower(replace(trim(p.language), '_', '-'))";
 const languageSql = `CASE WHEN ${localeSql} ~ '^[a-z]{2,3}(-[a-z0-9]{2,8}){0,2}$' THEN split_part(${localeSql}, '-', 1) END`;
 const pushEligible = `p.is_active AND p.token_type = 'expo' AND p.platform IN ('ios', 'android')
   AND p.token ~ '${tokenPattern}' AND u.source->'notificationSettings'->'pushEnabled' IS DISTINCT FROM 'false'::jsonb`;
+const audienceFilters = `($1::text IS NULL OR (${languageSql})=$1)
+  AND ($2::text='all' OR p.platform=$2)`;
 
 export function normalizePushLocale(value: unknown): string {
   const locale = typeof value === 'string' ? value.trim().toLowerCase().replaceAll('_', '-') : '';
@@ -93,21 +96,36 @@ export async function listCampaignTargets() {
 const fields = `id, name, translations, fallback_language AS "fallbackLanguage", station_id AS "stationId",
   state, target_device_ids AS "targetDeviceIds", scheduled_at AS "scheduledAt", created_at AS "createdAt",
   accepted_count AS "acceptedCount", failed_count AS "failedCount", uncertain_count AS "uncertainCount",
-  audience_language AS "audienceLanguage", COALESCE(target_count, cardinality(target_device_ids)) AS "targetCount"`;
+  audience_language AS "audienceLanguage", audience_platform AS "audiencePlatform",
+  COALESCE(target_count, cardinality(target_device_ids)) AS "targetCount"`;
 
 export async function listPushCampaigns() {
   return (await getPostgresPool().query(`SELECT ${fields},
-    (SELECT count(*)::int FROM admin_push_campaign_recipients r WHERE r.campaign_id=c.id AND r.opened_at IS NOT NULL) AS "openedCount"
-    FROM admin_push_campaigns c ORDER BY created_at DESC, id DESC LIMIT 100`)).rows;
+    counts.*
+    FROM (SELECT * FROM admin_push_campaigns ORDER BY created_at DESC, id DESC LIMIT 100) c
+    CROSS JOIN LATERAL (
+      SELECT count(*) FILTER(WHERE r.opened_at IS NOT NULL)::int AS "openedCount",
+        count(*) FILTER(WHERE r.provider_state='provider_accepted')::int AS "providerAcceptedCount",
+        count(*) FILTER(WHERE r.provider_state='error')::int AS "providerFailedCount",
+        count(*) FILTER(WHERE r.provider_state='pending')::int AS "providerPendingCount",
+        count(*) FILTER(WHERE r.provider_state='expired')::int AS "providerExpiredCount"
+      FROM admin_push_campaign_recipients r WHERE r.campaign_id=c.id
+    ) counts ORDER BY c.created_at DESC, c.id DESC`)).rows;
 }
 
 export async function listCampaignAudiences() {
-  const { rows } = await getPostgresPool().query<{ language: string | null; devices: number }>(
-    `SELECT ${languageSql} AS language, count(*)::int AS devices
+  const { rows } = await getPostgresPool().query<{ platform: 'ios' | 'android'; language: string | null; devices: number }>(
+    `SELECT p.platform, ${languageSql} AS language, count(*)::int AS devices
      FROM push_tokens p JOIN users u ON u.id=p.user_id WHERE ${pushEligible}
-     GROUP BY 1 ORDER BY 1`,
+     GROUP BY 1, 2 ORDER BY 1, 2`,
   );
-  return { languages: rows.filter(row => row.language !== null), unknown: rows.find(row => row.language === null)?.devices ?? 0 };
+  const counts = new Map<string, number>();
+  let unknown = 0;
+  for (const row of rows) {
+    if (row.language) counts.set(row.language, (counts.get(row.language) ?? 0) + row.devices);
+    else unknown += row.devices;
+  }
+  return { platforms: rows, languages: [...counts].map(([language, devices]) => ({ language, devices })), unknown };
 }
 
 export async function savePushDraft(draft: Draft, id?: string) {
@@ -120,21 +138,22 @@ export async function savePushDraft(draft: Draft, id?: string) {
   return (await getPostgresPool().query(`${query} RETURNING ${fields}`, values)).rows[0];
 }
 
-type Audience = { language: string; expectedCount: number };
+type Audience = { language: string | null; platform?: AudiencePlatform; expectedCount: number };
 type ScheduleResult = 'scheduled' | 'conflict' | 'unavailable-target' | 'audience-changed' | 'missing-translation';
 
 async function saveSchedule(
-  client: PoolClient, id: string, devices: Recipient[], at: Date, language: string | null,
+  client: PoolClient, id: string, devices: Recipient[], at: Date, audience: Audience | null,
 ) {
   await client.query(`INSERT INTO admin_push_campaign_recipients(campaign_id, push_token_id, user_id)
     SELECT $1, device, owner FROM unnest($2::text[], $3::text[]) AS targets(device, owner)`,
   [id, devices.map(device => device.id), devices.map(device => device.userId)]);
   await client.query(`UPDATE admin_push_campaigns SET state='scheduled', scheduled_at=$2, target_device_ids=$3::text[],
-    audience_language=$4, target_count=$5, updated_at=now() WHERE id=$1`,
-  [id, at, language ? [] : devices.map(device => device.id), language, devices.length]);
+    audience_language=$4, audience_platform=$5, target_count=$6, updated_at=now() WHERE id=$1`,
+  [id, at, audience ? [] : devices.map(device => device.id), audience?.language ?? null,
+    audience ? audience.platform ?? 'all' : null, devices.length]);
 }
 
-export async function schedulePushCampaign(id: string, selection: string[] | Audience, at: Date): Promise<ScheduleResult> {
+export async function schedulePushCampaign(id: string, selection: string[] | Audience, at: Date, keepDraft = false): Promise<ScheduleResult> {
   const client = await getPostgresPool().connect();
   let committed = false;
   try {
@@ -147,14 +166,21 @@ export async function schedulePushCampaign(id: string, selection: string[] | Aud
       const eligible = await eligibleDevices(configuredCampaignTargets(), client);
       const devices = eligible.filter(device => selection.includes(device.id));
       if (!selection.length || devices.length !== selection.length) return 'unavailable-target';
-      await saveSchedule(client, id, devices, at, null);
+      let testCampaignId = id;
+      if (keepDraft) {
+        testCampaignId = randomUUID();
+        await client.query(`INSERT INTO admin_push_campaigns (id, name, translations, fallback_language, station_id)
+          SELECT $2, 'Test · ' || left(name, 93), translations, fallback_language, station_id
+          FROM admin_push_campaigns WHERE id=$1`, [id, testCampaignId]);
+      }
+      await saveSchedule(client, testCampaignId, devices, at, null);
     } else {
-      if (!Object.hasOwn(draft.translations, selection.language)) return 'missing-translation';
+      if (selection.language !== null && !Object.hasOwn(draft.translations, selection.language)) return 'missing-translation';
       const { rows: devices } = await client.query<Recipient>(
         `SELECT p.id, p.user_id AS "userId" FROM push_tokens p JOIN users u ON u.id=p.user_id
-         WHERE ${pushEligible} AND (${languageSql})=$1`, [selection.language]);
+         WHERE ${pushEligible} AND ${audienceFilters}`, [selection.language, selection.platform ?? 'all']);
       if (!devices.length || devices.length !== selection.expectedCount) return 'audience-changed';
-      await saveSchedule(client, id, devices, at, selection.language);
+      await saveSchedule(client, id, devices, at, selection);
     }
 
     await client.query('COMMIT');
@@ -184,6 +210,7 @@ type ClaimedCampaign = Draft & {
   targetDeviceIds: string[];
   targetCount: number;
   audienceLanguage: string | null;
+  audiencePlatform: AudiencePlatform | null;
   tracked: boolean;
 };
 
@@ -204,9 +231,9 @@ async function listAudienceDeliveries(job: ClaimedCampaign, after: string | null
     `SELECT p.id, p.user_id AS "userId", p.platform, p.language, p.token, r.id AS "deliveryId"
      FROM admin_push_campaign_recipients r
      JOIN push_tokens p ON p.id=r.push_token_id AND p.user_id=r.user_id JOIN users u ON u.id=p.user_id
-     WHERE r.campaign_id=$1 AND ($2::uuid IS NULL OR r.id>$2::uuid) AND ${pushEligible}
-       AND (${languageSql})=$3
-     ORDER BY r.id LIMIT 100`, [job.id, after, job.audienceLanguage])).rows;
+     WHERE r.campaign_id=$3 AND ($4::uuid IS NULL OR r.id>$4::uuid) AND ${pushEligible}
+       AND ${audienceFilters}
+     ORDER BY r.id LIMIT 100`, [job.audienceLanguage, job.audiencePlatform ?? 'all', job.id, after])).rows;
 }
 
 export async function recordCampaignOpen(campaignId: unknown, deliveryId: unknown, userId: string) {
@@ -233,8 +260,10 @@ export async function sendNextCampaign(send = expoPushRequest) {
     FROM due WHERE p.id=due.id
     RETURNING p.id, p.translations, p.fallback_language AS "fallbackLanguage",
       p.station_id AS "stationId", p.target_device_ids AS "targetDeviceIds", p.audience_language AS "audienceLanguage",
+      p.audience_platform AS "audiencePlatform",
       COALESCE(p.target_count, cardinality(p.target_device_ids)) AS "targetCount", p.target_count IS NOT NULL AS tracked`);
   if (!job) return;
+  const isAudience = Boolean(job.audiencePlatform || job.audienceLanguage);
 
   let accepted = 0;
   let failed = job.targetCount;
@@ -243,14 +272,14 @@ export async function sendNextCampaign(send = expoPushRequest) {
     if (!job || !devices.length) return;
     failed -= devices.length;
     const result = await send('send', devices.map(device => ({
-      ...campaignCopy(job, job.audienceLanguage ?? device.language),
+      ...campaignCopy(job, device.language),
       to: device.token,
       sound: 'default',
       priority: 'high',
       channelId: 'default',
       ttl: 900,
       data: {
-        type: job.audienceLanguage ? 'admin_push_campaign' : 'admin_push_test',
+        type: isAudience ? 'admin_push_campaign' : 'admin_push_test',
         campaignId: job.id, deliveryId: device.deliveryId, recipientUserId: device.userId,
         ...(job.stationId ? { screen: 'player', stationId: job.stationId } : { screen: 'notifications' }),
       },
@@ -260,10 +289,10 @@ export async function sendNextCampaign(send = expoPushRequest) {
       if (ticket?.status === 'ok' && typeof ticket.id === 'string' && ticket.id) accepted++;
       else if (ticket?.status === 'error') failed++;
       else uncertain++;
-      await recordPushTicket(device, ticket).catch(() => console.warn('[push campaigns] Could not record provider ticket'));
+      await recordPushTicket(device, ticket, device.deliveryId).catch(() => console.warn('[push campaigns] Could not record provider ticket'));
     }
   }
-  if (job.audienceLanguage) {
+  if (isAudience) {
     let after: string | null = null;
     for (;;) {
       const devices = await listAudienceDeliveries(job, after);
@@ -288,7 +317,7 @@ export function startPushCampaignWorker() {
     if (ticking) return;
     ticking = true;
     try { await sendNextCampaign(); }
-    catch { console.warn('[push campaigns] Could not process scheduled test campaign'); }
+    catch { console.warn('[push campaigns] Could not process scheduled campaign'); }
     finally { ticking = false; }
   };
   void tick();

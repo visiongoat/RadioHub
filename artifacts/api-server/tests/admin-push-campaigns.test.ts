@@ -5,6 +5,7 @@ import {
   listPushCampaigns, normalizePushLocale, parseCampaignDraft, recordCampaignOpen, savePushDraft, schedulePushCampaign, sendNextCampaign,
 } from '../src/services/admin-push-campaigns';
 import { createNativePostgresFixture } from './helpers/native-postgres-fixture';
+import { drainPushReceipts } from '../src/services/push-receipts';
 
 const draft = {
   name: 'Test', fallbackLanguage: 'en', stationId: null,
@@ -48,9 +49,9 @@ test('language campaigns target only confirmed locales and count an open once fo
     for (const device of devices) {
       await fixture.insert('push_tokens', { ...device, platform: 'ios', tokenType: 'expo', token: `ExpoPushToken[${device.id}]` });
     }
-    assert.deepEqual(await listCampaignAudiences(), {
-      languages: [{ language: 'en', devices: 1 }, { language: 'tr', devices: 3 }], unknown: 1,
-    });
+    const { languages, unknown } = await listCampaignAudiences();
+    assert.deepEqual(languages, [{ language: 'en', devices: 1 }, { language: 'tr', devices: 3 }]);
+    assert.equal(unknown, 1);
     const { id } = await savePushDraft(draft);
     assert.equal(await schedulePushCampaign(id, { language: 'fr', expectedCount: 1 }, new Date()), 'missing-translation');
     assert.equal(await schedulePushCampaign(id, { language: 'tr', expectedCount: 2 }, new Date()), 'audience-changed');
@@ -77,6 +78,56 @@ test('language campaigns target only confirmed locales and count an open once fo
     assert.equal(result.acceptedCount, 1);
     assert.equal(result.failedCount, 2);
     assert.equal(result.openedCount, 1);
+  } finally { await fixture.close(); }
+});
+
+test('all-language campaigns include eligible older devices, apply platform filters and retain provider receipts', {
+  skip: !process.env.PG_TEST_DATABASE_URL,
+}, async () => {
+  const fixture = await createNativePostgresFixture('pushbroadcast');
+  try {
+    for (const owner of ['listener', 'opted-out']) {
+      await fixture.insert('users', { id: owner, username: owner, email: owner + '@example.invalid', fullName: owner,
+        source: { notificationSettings: { pushEnabled: owner !== 'opted-out' } } });
+    }
+    for (const device of [
+      { id: 'legacy-ios', platform: 'ios', language: '', userId: 'listener' },
+      { id: 'turkish-android', platform: 'android', language: 'tr', userId: 'listener' },
+      { id: 'opted-out-ios', platform: 'ios', language: 'tr', userId: 'opted-out' },
+    ]) await fixture.insert('push_tokens', { ...device, token: `ExpoPushToken[${device.id}]`, tokenType: 'expo' });
+    assert.deepEqual((await listCampaignAudiences()).platforms, [
+      { platform: 'android', language: 'tr', devices: 1 }, { platform: 'ios', language: null, devices: 1 },
+    ]);
+
+    const appleDraft = await savePushDraft(draft);
+    assert.equal(await schedulePushCampaign(appleDraft.id, { platform: 'ios', language: null, expectedCount: 2 }, new Date()), 'audience-changed');
+    assert.equal(await schedulePushCampaign(appleDraft.id, { platform: 'ios', language: null, expectedCount: 1 }, new Date()), 'scheduled');
+    await sendNextCampaign(async (_action, payload: any) => {
+      assert.deepEqual(payload.map((row: any) => [row.to, row.title]), [['ExpoPushToken[legacy-ios]', 'Test']]);
+      return { data: [{ status: 'ok', id: 'ios-only-ticket' }] };
+    });
+
+    const broadcast = await savePushDraft(draft);
+    assert.equal(await schedulePushCampaign(broadcast.id, { platform: 'all', language: null, expectedCount: 2 }, new Date()), 'scheduled');
+    await sendNextCampaign(async (_action, payload: any) => {
+      assert.deepEqual(payload.map((row: any) => [row.to, row.title]).sort(), [
+        ['ExpoPushToken[legacy-ios]', 'Test'], ['ExpoPushToken[turkish-android]', 'Deneme'],
+      ]);
+      return { data: payload.map((row: any) => ({ status: 'ok', id: row.to })) };
+    });
+    await fixture.pool.query('UPDATE push_receipts SET next_check_at=now()');
+    await drainPushReceipts(async (action, payload: any) => {
+      assert.equal(action, 'getReceipts');
+      return { data: Object.fromEntries(payload.ids.map((id: string) => [id, id.includes('turkish-android')
+        ? { status: 'error', details: { error: 'DeviceNotRegistered' } } : { status: 'ok' }])) };
+    });
+    const campaign = (await listPushCampaigns()).find(item => item.id === broadcast.id);
+    assert.equal(campaign.targetCount, 2);
+    assert.equal(campaign.acceptedCount, 2);
+    assert.equal(campaign.providerAcceptedCount, 1);
+    assert.equal(campaign.providerFailedCount, 1);
+    assert.equal(campaign.providerPendingCount, 0);
+    assert.equal((await fixture.pool.query("SELECT is_active FROM push_tokens WHERE id='turkish-android'")).rows[0].is_active, false);
   } finally { await fixture.close(); }
 });
 
@@ -136,6 +187,12 @@ test('scheduled delivery claims a draft once and rechecks the exact recipients a
     assert.equal(submissions.length, 1);
     assert.equal(await cancelPushCampaign(later.id), true);
     assert.equal(await cancelPushCampaign(later.id), false);
+    assert.equal(await schedulePushCampaign(later.id, ['ios-test'], new Date(), true), 'conflict');
+    const rehearsal = await savePushDraft(draft);
+    assert.equal(await schedulePushCampaign(rehearsal.id, ['ios-test'], new Date(Date.now() + 60_000), true), 'scheduled');
+    const campaigns = await listPushCampaigns();
+    assert.equal(campaigns.find(campaign => campaign.id === rehearsal.id)?.state, 'draft');
+    assert.equal(campaigns.find(campaign => campaign.name === 'Test · Test')?.state, 'scheduled');
   } finally {
     if (previous === undefined) delete process.env.PUSH_CAMPAIGN_TEST_DEVICES;
     else process.env.PUSH_CAMPAIGN_TEST_DEVICES = previous;
