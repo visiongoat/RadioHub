@@ -17,6 +17,7 @@ import { pgTrackQualifiedVisitor, pgPruneQualifiedVisitors } from './data/postgr
 import { createUniqueVisitorTrackingMiddleware } from './middleware/unique-visitor-tracking';
 import { registerVisitorMetricsRoutes } from './routes/visitor-metrics-routes';
 import { registerAdminListeningRoutes } from './routes/admin-listening-routes';
+import { registerAdminPushCampaignRoutes } from './routes/admin-push-campaign-routes';
 import { createVisitorActivityMiddleware } from './middleware/visitor-activity';
 import { registerVisitorActivityRoutes } from './routes/visitor-activity-routes';
 import { pgPruneVisitorActivity } from './data/postgres-visitor-activity';
@@ -759,6 +760,7 @@ export async function registerRoutes(app: Express, options?: RegisterRoutesOptio
   registerCacheDashboardRoutes(app, deps);
   registerVisitorMetricsRoutes(app, requireAdmin);
   registerAdminListeningRoutes(app, requireAdmin);
+  registerAdminPushCampaignRoutes(app, requireAdmin);
   registerVisitorActivityRoutes(app, requireAdmin);
   registerAdminAuthRoutes(app, deps);
   registerSlugRoutes(app, deps);
