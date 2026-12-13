@@ -6,7 +6,7 @@ import { ACTIVE_SITEMAP_LANGUAGES } from '@workspace/seo-shared/seo-config';
 import PrivacySettingsButton from '../src/components/ads/PrivacySettingsButton';
 import { getWebAnalyticsCopy, WEB_ANALYTICS_COPY } from '../src/lib/web-analytics-copy';
 import { setWebAnalyticsConsent } from '../src/lib/web-analytics-consent';
-import { suspendGoogleMeasurement } from '../src/lib/google-tag-manager';
+import { pauseGoogleMeasurementForCmp } from '../src/lib/google-tag-manager';
 
 const state = vi.hoisted(() => ({
   configured: true, locked: false, saveSucceeds: true,
@@ -16,7 +16,7 @@ const state = vi.hoisted(() => ({
 vi.mock('../src/lib/google-tag-manager', () => ({
   isGoogleMeasurementConfigured: () => state.configured,
   isGoogleMeasurementLocked: () => state.locked,
-  suspendGoogleMeasurement: vi.fn(() => { state.locked = true; }),
+  pauseGoogleMeasurementForCmp: vi.fn(),
 }));
 vi.mock('../src/lib/web-analytics-consent', () => ({
   getWebAnalyticsConsent: () => state.choice,
@@ -129,7 +129,7 @@ it('can explicitly decline from the default-off dialog without any advertising c
   fireEvent.click(within(dialog).getByRole('button', { name: 'Save', exact: true }));
   expect(setWebAnalyticsConsent).toHaveBeenCalledTimes(1);
   expect(setWebAnalyticsConsent).toHaveBeenCalledWith('denied');
-  expect(suspendGoogleMeasurement).not.toHaveBeenCalled();
+  expect(pauseGoogleMeasurementForCmp).not.toHaveBeenCalled();
 });
 
 it('reflects external store updates and removes StrictMode subscriptions on unmount', async () => {
@@ -160,7 +160,7 @@ it('explains a locked re-grant on the next full page load without forcing reload
   expect(within(dialog).getByRole('status')).toHaveTextContent(WEB_ANALYTICS_COPY.en.nextLoad);
 });
 
-it('preserves suspension before the supported queued advertising action, independently of analytics', async () => {
+it('pauses measurement before opening advertising settings without changing the saved analytics choice', async () => {
   const show = vi.fn();
   const queue = { push: vi.fn((entry: any) => Object.values(entry).forEach((callback: any) => callback())) };
   const api = host.googlefc = { callbackQueue: queue, showRevocationMessage: show };
@@ -170,9 +170,9 @@ it('preserves suspension before the supported queued advertising action, indepen
   expect(queue.push).toHaveBeenCalledTimes(2);
   fireEvent.click(within(dialog).getByRole('button', { name: WEB_ANALYTICS_COPY.en.adsSettings }));
   expect(host.googlefc).toBe(api);
-  expect(suspendGoogleMeasurement).toHaveBeenCalledTimes(1);
+  expect(pauseGoogleMeasurementForCmp).toHaveBeenCalledTimes(1);
   expect(show).toHaveBeenCalledTimes(1);
-  expect(vi.mocked(suspendGoogleMeasurement).mock.invocationCallOrder[0]).toBeLessThan(queue.push.mock.invocationCallOrder[2]);
+  expect(vi.mocked(pauseGoogleMeasurementForCmp).mock.invocationCallOrder[0]).toBeLessThan(queue.push.mock.invocationCallOrder[2]);
   expect(queue.push.mock.invocationCallOrder[2]).toBeLessThan(show.mock.invocationCallOrder[0]);
   expect(setWebAnalyticsConsent).not.toHaveBeenCalled();
   expect(screen.queryByRole('dialog')).toBeNull();

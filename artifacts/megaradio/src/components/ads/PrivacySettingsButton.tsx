@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { isGoogleMeasurementConfigured, isGoogleMeasurementLocked, suspendGoogleMeasurement } from '@/lib/google-tag-manager';
+import { isGoogleMeasurementConfigured, isGoogleMeasurementLocked, pauseGoogleMeasurementForCmp } from '@/lib/google-tag-manager';
 import { getWebAnalyticsConsent, subscribeWebAnalyticsConsent } from '@/lib/web-analytics-consent';
 import { getWebAnalyticsCopy, WEB_ANALYTICS_COPY } from '@/lib/web-analytics-copy';
 import './privacy-appearance.css';
@@ -38,10 +38,10 @@ function useConsentApiReady() {
 }
 
 function openAdvertisingSettings() {
-  suspendGoogleMeasurement();
   const api = (window as ConsentWindow).googlefc;
   // Preserve Google's supported queue and suspend before the explicit action.
   if (typeof api?.showRevocationMessage === 'function') {
+    pauseGoogleMeasurementForCmp();
     api.callbackQueue?.push({ CONSENT_API_READY: () => (window as ConsentWindow).googlefc?.showRevocationMessage?.() });
   }
 }

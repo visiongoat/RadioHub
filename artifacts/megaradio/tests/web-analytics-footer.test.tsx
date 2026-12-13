@@ -22,7 +22,7 @@ vi.mock('@/components/ads/DeferredAdSenseUnit', () => ({ default: () => null }))
 vi.mock('@/lib/google-tag-manager', () => ({
   isGoogleMeasurementConfigured: () => state.configured,
   isGoogleMeasurementLocked: () => false,
-  suspendGoogleMeasurement: vi.fn(),
+  pauseGoogleMeasurementForCmp: vi.fn(),
 }));
 vi.mock('@/lib/web-analytics-consent', () => ({
   getWebAnalyticsConsent: () => state.choice,

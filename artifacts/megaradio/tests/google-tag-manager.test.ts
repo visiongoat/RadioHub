@@ -8,7 +8,7 @@ import { createWebAnalyticsConsentStore, WEB_ANALYTICS_CONSENT_KEY, WEB_ANALYTIC
 const host = window as any;
 let status: number | undefined;
 let callbacks: Record<string, () => void>[];
-let tcf: ((data: {eventStatus?: string}, success: boolean) => void) | undefined;
+let tcf: ((data: {eventStatus?: string; cmpStatus?: string}, success: boolean) => void) | undefined;
 let consent: ReturnType<typeof createWebAnalyticsConsentStore>;
 const runtimes: ReturnType<typeof createGoogleTagManager>[] = [];
 const scriptCount = () => document.querySelectorAll('script[src*="googletagmanager"]').length;
@@ -159,17 +159,35 @@ it.each(['https://bing.com', 'https://www.bing.com'])('sanitizes Bing in pre-GTM
   expect(publicMeasurementUrl(referrer, location.origin)).toBeNull();
 });
 
-it.each(['cmpuishown','useractioncomplete'])('locks this document when the CMP signals %s', eventStatus => {
-  const runtime = create(); runtime.initialize(); consentReady(); tcf!({eventStatus},true);
-  runtime.event('station_play',1); consentReady(); runtime.pageView();
-  expect(host['ga-disable-G-TEST12345']).toBe(true); expect(host.__MEGARADIO_GOOGLE_ALLOWED__()).toBe(false);
-  expect(productEvents()).toHaveLength(0); expect(events('megaradio_page_view')).toHaveLength(1);
+it('pauses while the CMP is open and resumes on completion with the existing opt-in', () => {
+  const runtime = create(); runtime.initialize(); consentReady();
+  tcf!({eventStatus:'cmpuishown', cmpStatus:'loaded'},true);
+  expect(runtime.isLocked()).toBe(false); expect(runtime.isRunning()).toBe(false);
+  expect(host['ga-disable-G-TEST12345']).toBe(true);
+  expect(host.__MEGARADIO_GOOGLE_ALLOWED_VALUE__).toBe(false);
+  runtime.structuredEvent('listening_time',{duration_seconds:8}); runtime.pageView();
+  expect(productEvents()).toHaveLength(0);
+  tcf!({eventStatus:'useractioncomplete', cmpStatus:'loading'},true);
+  expect(runtime.isRunning()).toBe(false);
+  tcf!({eventStatus:'useractioncomplete', cmpStatus:'loaded'},true);
+  expect(host['ga-disable-G-TEST12345']).toBe(false);
+  expect(runtime.isRunning()).toBe(true);
+  expect(updates().at(-1)).toEqual({analytics_storage:'granted', ad_storage:'denied', ad_user_data:'denied', ad_personalization:'denied'});
+  runtime.structuredEvent('listening_time',{duration_seconds:2}); runtime.pageView();
+  expect(productEvents()).toEqual([{name:'listening_time',params:expect.objectContaining({duration_seconds:2})}]);
+  expect(scriptCount()).toBe(1); expect(events('megaradio_page_view')).toHaveLength(1);
 });
 
-it('locks before the privacy panel and cannot reenable in the same document', () => {
-  const runtime = create(); runtime.initialize(); consentReady(); runtime.suspend();
-  status = 1; consentReady(); runtime.event('station_play',1); runtime.pageView();
-  expect(host['ga-disable-G-TEST12345']).toBe(true); expect(productEvents()).toHaveLength(0);
+it.each(['no grant', 'revoked', 'private route'])('does not resume after CMP completion with %s', outcome => {
+  const runtime = create(); runtime.initialize();
+  if (outcome !== 'no grant') consentReady();
+  runtime.pauseForCmp();
+  if (outcome === 'revoked') expect(consent.set('denied')).toBe(true);
+  if (outcome === 'private route') window.history.replaceState({}, '', '/admin/users');
+  tcf!({eventStatus:'useractioncomplete', cmpStatus:'loaded'},true);
+  runtime.structuredEvent('listening_time',{duration_seconds:2});
+  expect(host['ga-disable-G-TEST12345']).toBe(true);
+  expect(runtime.isRunning()).toBe(false); expect(productEvents()).toHaveLength(0);
 });
 
 it('locks on our later denial and cannot resume after a saved regrant', () => {
@@ -195,6 +213,8 @@ it('ignores CMP analytics getters but locks a loaded tag on a TCF error', () => 
   expect(host['ga-disable-G-TEST12345']).toBe(false);
   expect(productEvents()).toHaveLength(1);
   tcf!({},false);
+  tcf!({eventStatus:'useractioncomplete', cmpStatus:'loaded'},true);
+  expect(runtime.isLocked()).toBe(true);
   expect(host.__MEGARADIO_GOOGLE_ALLOWED__()).toBe(false);
 });
 
