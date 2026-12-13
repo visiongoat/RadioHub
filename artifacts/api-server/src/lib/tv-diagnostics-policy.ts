@@ -47,7 +47,7 @@ export const TV_ROUTES = [
   "genres",
   "other",
 ] as const;
-const MACOS_ROUTES = ["messages", "profile", "records", "stations", "about"];
+const DESKTOP_ROUTES = ["messages", "profile", "records", "stations", "about"];
 export const TV_MODULES = [
   "main",
   "audio",
@@ -101,15 +101,22 @@ export type TvAnalyticsMetadata = {
 };
 export type TvDiagnosticBatch = {
   batchId: string;
-  platform: TvDiagnosticPlatform | "macos";
+  platform: TvDiagnosticPlatform | AnalyticsOnlyPlatform;
   appVersion: string;
   bundleVersion: string;
   consent: { diagnostics: boolean; analytics: boolean };
   events: TvDiagnosticEvent[];
   analytics?: TvAnalyticsMetadata;
 };
-export const TV_DIAGNOSTIC_PLATFORMS = ["tizen", "webos"] as const;
+export const TV_DIAGNOSTIC_PLATFORMS = ["tizen", "webos", "androidtv", "firetv"] as const;
 type TvDiagnosticPlatform = (typeof TV_DIAGNOSTIC_PLATFORMS)[number];
+type AnalyticsOnlyPlatform = "macos" | "windows" | "tvos";
+export function isDesktopAnalyticsPlatform(value: unknown): value is "macos" | "windows" {
+  return value === "macos" || value === "windows";
+}
+export function isAnalyticsOnlyPlatform(value: unknown): value is AnalyticsOnlyPlatform {
+  return isDesktopAnalyticsPlatform(value) || value === "tvos";
+}
 export function isTvDiagnosticPlatform(value: unknown): value is TvDiagnosticPlatform {
   return TV_DIAGNOSTIC_PLATFORMS.some(platform => platform === value);
 }
@@ -130,7 +137,7 @@ export function validateTvDiagnosticBatch(
     ]) ||
     typeof value.batchId !== "string" ||
     !/^b-[a-f0-9]{32}$/.test(value.batchId) ||
-    (value.platform !== "macos" && !isTvDiagnosticPlatform(value.platform)) ||
+    (!isAnalyticsOnlyPlatform(value.platform) && !isTvDiagnosticPlatform(value.platform)) ||
     !validAppVersion(value.appVersion) ||
     !validBundleVersion(value.bundleVersion)
   )
@@ -149,7 +156,7 @@ export function validateTvDiagnosticBatch(
     value.events.length > 10
   )
     return null;
-  const routes: readonly string[] = value.platform === "macos" ? [...TV_ROUTES, ...MACOS_ROUTES] : TV_ROUTES;
+  const routes: readonly string[] = isDesktopAnalyticsPlatform(value.platform) ? [...TV_ROUTES, ...DESKTOP_ROUTES] : TV_ROUTES;
   const events: TvDiagnosticEvent[] = [];
   for (const e of value.events) {
     if (
@@ -205,7 +212,7 @@ export function validateTvDiagnosticBatch(
       engagementTimeMsec: a.engagementTimeMsec,
     };
   }
-  if (value.platform === "macos" && (!analytics || c.diagnostics)) return null;
+  if (isAnalyticsOnlyPlatform(value.platform) && (!analytics || c.diagnostics)) return null;
   return {
     batchId: value.batchId,
     platform: value.platform,

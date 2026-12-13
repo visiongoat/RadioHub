@@ -81,7 +81,7 @@ export const tvDiagnosticDaily = pgTable('tv_diagnostic_daily', {
   event: text('event').notNull(), code: text('code').notNull(), route: text('route').notNull(), module: text('module').notNull(),
   line: integer('line_no').notNull().default(0), column: integer('column_no').notNull().default(0), count: integer('count').notNull().default(1),
 }, t => [primaryKey({columns:[t.day,t.platform,t.appVersion,t.bundleVersion,t.event,t.code,t.route,t.module,t.line,t.column]}),index('tv_diagnostic_daily_day').on(t.day.desc()),
-  check('tv_diagnostic_daily_platform_check',sql`${t.platform} IN ('tizen','webos')`),
+  check('tv_diagnostic_daily_platform_check',sql`${t.platform} IN ('tizen','webos','androidtv','firetv')`),
   check('tv_diagnostic_daily_app_version_check',sql`length(${t.appVersion})<=20`),
   check('tv_diagnostic_daily_bundle_version_check',sql`length(${t.bundleVersion})<=64`),
   check('tv_diagnostic_daily_event_check',sql`${t.event} IN ('startup_ready','startup_error','js_error','promise_error','react_error','catalog_error','playback_error','app_open','screen_view','playback_start','playback_pause','activity_heartbeat','listening_heartbeat')`),
