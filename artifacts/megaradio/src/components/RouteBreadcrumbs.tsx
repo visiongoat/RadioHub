@@ -1,9 +1,9 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Link, useLocation } from 'wouter';
+import { Link, useLocation, useSearch } from 'wouter';
 import { useHistoryState } from 'wouter/use-browser-location';
 import { getLanguageFromPath, getRetiredLocaleFromPath } from '@workspace/seo-shared/seo-config';
 import { URL_TRANSLATIONS } from '@workspace/seo-shared/url-translations';
-import { buildRegionBreadcrumbItems } from '@workspace/seo-shared/region-breadcrumbs';
+import { buildRegionBreadcrumbItems, stationCatalogBreadcrumbPath } from '@workspace/seo-shared/region-breadcrumbs';
 import { useTranslation } from '@/hooks/useTranslation';
 import { PROFILE_CONTENT_INSET } from '@/lib/profile-layout';
 import { StationDirectoryContext } from '@/hooks/useStationDirectory';
@@ -11,6 +11,7 @@ import { preserveInitialSsrHead } from '@/utils/ssr-seo-head';
 import { getLegacyStationGuideRoute } from '@workspace/seo-shared/legacy-station-guide-routes';
 import { genreDisplayName } from '@workspace/seo-shared/genre-localization';
 import { isStationNavigationPath, readStationOrigin } from '@/lib/station-navigation';
+import { isStationDirectoryPath } from '@workspace/seo-shared/station-directory';
 
 /**
  * Visible breadcrumb trail rendered on every non-home page in the React app —
@@ -222,6 +223,8 @@ export function getStationBreadcrumbParents(state: unknown, destination: string,
 
 export function RouteBreadcrumbs({ placement = 'page', compact = false }: { placement?: 'page' | 'content'; compact?: boolean } = {}) {
   const [location] = useLocation();
+  const search = useSearch();
+  const catalogPage = Number(new URLSearchParams(search).get('page'));
   const historyState = useHistoryState<unknown>();
   const { t, localeTranslations } = useTranslation();
   const { override } = useContext(BreadcrumbOverrideContext);
@@ -250,12 +253,14 @@ export function RouteBreadcrumbs({ placement = 'page', compact = false }: { plac
         localeTranslations,
         lastItemName: override.lastItemName,
       });
+      const last = result.at(-1);
+      if (last && isStationDirectoryPath(cleanPath)) last.path = stationCatalogBreadcrumbPath(last.path, catalogPage);
       if (stationCanonicalPath && result.length) result[result.length - 1].path = stationCanonicalPath;
       const parents = getStationBreadcrumbParents(historyState, location, t, localeTranslations);
       if (parents && result.length > 1) return [...parents, result[result.length - 1]];
       return result;
     },
-    [language, cleanPath, t, localeTranslations, override.lastItemName, stationCanonicalPath, historyState, location],
+    [language, cleanPath, t, localeTranslations, override.lastItemName, stationCanonicalPath, historyState, location, catalogPage],
   );
 
   if (items.length === 0 || (getLegacyStationGuideRoute(location) && seoPage?.query.data?.legacyGuideId)) return null;

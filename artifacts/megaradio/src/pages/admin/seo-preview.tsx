@@ -1,14 +1,20 @@
-import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useState, type FormEvent } from 'react';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Loader2, RefreshCw, Eye, Search } from 'lucide-react';
-import { SEO_LANGUAGES } from '@workspace/seo-shared/seo-config';
-import { queryClient } from '@/lib/queryClient';
+import { ACTIVE_UI_LANGUAGES, SEO_LANGUAGES } from '@workspace/seo-shared/seo-config';
+import { apiRequest, queryClient } from '@/lib/queryClient';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { Label } from '@/components/ui/label';
+
+type SeoTarget = { pageType: string; routeKey: string; language: string };
 
 interface SeoData {
+  seoMetadataTarget?: SeoTarget;
   seoTags: {
     title: string;
     description: string;
@@ -26,20 +32,128 @@ interface SeoData {
 }
 
 const LANGUAGES = SEO_LANGUAGES
-  .filter(lang => lang.enabled)
+  .filter(lang => ACTIVE_UI_LANGUAGES.includes(lang.code))
   .map(lang => ({
     code: lang.code,
     name: lang.name || lang.code.toUpperCase()
   }))
   .sort((a, b) => a.name.localeCompare(b.name));
 
+const SEO_FIELDS = [
+  ['title', 'Search title', 160, false, true],
+  ['description', 'Search description', 500, true, true],
+  ['ogTitle', 'Open Graph title', 160, false, false],
+  ['ogDescription', 'Open Graph description', 500, true, false],
+  ['twitterTitle', 'X title', 160, false, false],
+  ['twitterDescription', 'X description', 500, true, false],
+] as const;
+
+type SeoFields = Record<(typeof SEO_FIELDS)[number][0], string>;
+type SeoEntry = Partial<SeoFields> & { _id: string; status: 'draft' | 'published'; updatedAt: string };
+const SEO_METADATA_API = '/api/admin/seo-metadata';
+
+function seoPath(input: string): string | null {
+  try {
+    const url = new URL(input, 'https://themegaradio.com');
+    if (url.origin !== 'https://themegaradio.com' || !/^\/[a-z]{2}(?:\/|$)/.test(url.pathname)
+      || !ACTIVE_UI_LANGUAGES.includes(url.pathname.slice(1, 3))) return null;
+    return url.pathname + url.search;
+  } catch {
+    return null;
+  }
+}
+
+function SeoMetadataForm({ target, baseline, entry, onSaved }: {
+  target: SeoTarget; baseline: SeoData['seoTags']; entry?: SeoEntry; onSaved: (next: SeoEntry) => void;
+}) {
+  const [values, setValues] = useState<SeoFields>(() => ({
+    title: entry?.title ?? baseline.title,
+    description: entry?.description ?? baseline.description,
+    ogTitle: entry?.ogTitle ?? '',
+    ogDescription: entry?.ogDescription ?? '',
+    twitterTitle: entry?.twitterTitle ?? '',
+    twitterDescription: entry?.twitterDescription ?? '',
+  }));
+  const save = useMutation({
+    mutationFn: async (status: SeoEntry['status']) => {
+      const body = { ...values, status };
+      for (const [key] of SEO_FIELDS) body[key] = body[key].trim();
+      const response = await apiRequest(entry ? 'PATCH' : 'POST',
+        entry ? `${SEO_METADATA_API}/${encodeURIComponent(entry._id)}` : SEO_METADATA_API,
+        { body: entry ? body : { ...target, ...body } });
+      return response.json() as Promise<SeoEntry>;
+    },
+    onSuccess: onSaved,
+  });
+  const canSave = values.title.trim().length > 0 && values.description.trim().length > 0 && !save.isPending;
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!canSave) return;
+    const button = (event.nativeEvent as SubmitEvent).submitter;
+    save.mutate(button?.getAttribute('value') === 'published' || entry?.status === 'published' ? 'published' : 'draft');
+  };
+  return (
+    <form className="space-y-4" onSubmit={submit}>
+      <div className="grid gap-4 md:grid-cols-2">
+        {SEO_FIELDS.map(([key, label, maxLength, multiline, required]) => {
+          const Field = multiline ? Textarea : Input;
+          return <div key={key} className="space-y-2">
+            <Label htmlFor={`seo-${key}`}>{label}</Label>
+            <Field id={`seo-${key}`} name={key} required={required} maxLength={maxLength}
+              placeholder={required ? undefined : baseline[key]} value={values[key]}
+              onChange={event => setValues(old => ({ ...old, [key]: event.target.value }))} />
+          </div>;
+        })}
+      </div>
+      {save.isError && <p role="alert" className="text-sm text-destructive">Could not save this SEO entry. Reload it before retrying.</p>}
+      <div className="flex flex-wrap gap-2">
+        {entry?.status !== 'published' && <Button type="submit" value="draft" variant="outline" disabled={!canSave}>Save draft</Button>}
+        <Button type="submit" value="published" disabled={!canSave}>Publish metadata</Button>
+      </div>
+    </form>
+  );
+}
+
+function SeoMetadataEditor({ target, baseline, onPublished }: {
+  target: SeoTarget; baseline: SeoData['seoTags']; onPublished: () => void;
+}) {
+  const [saved, setSaved] = useState<SeoEntry['status']>();
+  const queryKey = [SEO_METADATA_API, { ...target, limit: 1 }];
+  const entries = useQuery<{ items: SeoEntry[] }>({ queryKey });
+  const entry = entries.data?.items[0];
+  const savedEntry = (next: SeoEntry) => {
+    queryClient.setQueryData(queryKey, { items: [next] });
+    setSaved(next.status);
+    if (next.status === 'published') onPublished();
+  };
+  return <Card>
+    <CardHeader>
+      <CardTitle>Page metadata · {target.language.toUpperCase()}</CardTitle>
+      <CardDescription>
+        {entry?.status === 'published' ? 'Published' : entry ? 'Draft' : 'Default page metadata'}.
+        Empty social fields use the page defaults. Public caches may take time to refresh after publication.
+      </CardDescription>
+    </CardHeader>
+    <CardContent>
+      {entries.isPending ? <p role="status">Loading saved metadata…</p>
+        : entries.isError ? <Button variant="outline" onClick={() => entries.refetch()}>Retry loading metadata</Button>
+        : <SeoMetadataForm key={entry?.updatedAt || 'new'} entry={entry} target={target} baseline={baseline} onSaved={savedEntry} />}
+      {saved && <p role="status" className="mt-3 text-sm">{saved === 'published' ? 'Metadata published.' : 'Draft saved.'}</p>}
+    </CardContent>
+  </Card>;
+}
+
 export default function SeoPreview() {
   const [selectedLanguage, setSelectedLanguage] = useState('en');
 
-  const url = `/${selectedLanguage}`;
+  const [pageInput, setPageInput] = useState('');
+  const [pagePath, setPagePath] = useState('');
+  const [pathError, setPathError] = useState(false);
+  const url = pagePath || `/${selectedLanguage}`;
   
   const { data: seoData, isLoading, error, isFetching } = useQuery<SeoData>({
     queryKey: ['/api/seo/page-data', { url }],
+    retry: false,
   });
 
   const handleRefresh = () => {
@@ -59,11 +173,11 @@ export default function SeoPreview() {
           </div>
           <Badge variant="outline" className="text-sm">
             <Eye className="h-3 w-3 mr-1" />
-            How Google Sees Your Site
+            Rendered SEO
           </Badge>
         </div>
         <p className="text-muted-foreground">
-          View how search engines see your homepage meta tags for different languages
+          Preview the metadata served for a public page and manage page-specific translations.
         </p>
       </div>
 
@@ -72,14 +186,14 @@ export default function SeoPreview() {
           <CardHeader>
             <CardTitle>Language Selection</CardTitle>
             <CardDescription>
-              Choose a language to see how Google crawls that version of your homepage
+              Choose a homepage language or enter a localized page address.
             </CardDescription>
           </CardHeader>
           <CardContent>
             <div className="flex items-center gap-4">
               <Select
                 value={selectedLanguage}
-                onValueChange={setSelectedLanguage}
+                onValueChange={language => { setSelectedLanguage(language); setPagePath(''); setPageInput(''); setPathError(false); }}
               >
                 <SelectTrigger className="w-64" data-testid="select-language">
                   <SelectValue placeholder="Select language" />
@@ -103,6 +217,20 @@ export default function SeoPreview() {
                 Refresh
               </Button>
             </div>
+            <form className="mt-4 flex flex-wrap items-end gap-2" onSubmit={event => {
+              event.preventDefault();
+              const path = pageInput.trim() ? seoPath(pageInput.trim()) : '';
+              setPathError(path === null);
+              if (path !== null) setPagePath(path);
+            }}>
+              <div className="w-full max-w-xl space-y-2">
+                <Label htmlFor="seo-page-path">Page address</Label>
+                <Input id="seo-page-path" value={pageInput} onChange={event => setPageInput(event.target.value)}
+                  placeholder="/tr/istasyon/kral-fm" />
+              </div>
+              <Button type="submit" variant="outline">Preview page</Button>
+            </form>
+            {pathError && <p role="alert" className="mt-2 text-sm text-destructive">Enter a MegaRadio address with an active language prefix.</p>}
           </CardContent>
         </Card>
 
@@ -117,6 +245,8 @@ export default function SeoPreview() {
           <Card><CardContent role="alert" className="py-8 text-red-700">SEO metadata could not load. This is not an empty SEO configuration. Use Refresh to try again.</CardContent></Card>
         ) : seoData?.seoTags ? (
           <>
+            {seoData.seoMetadataTarget && <SeoMetadataEditor key={url} target={seoData.seoMetadataTarget}
+              baseline={seoData.seoTags} onPublished={handleRefresh} />}
             <Card>
               <CardHeader>
                 <CardTitle>Primary Meta Tags</CardTitle>

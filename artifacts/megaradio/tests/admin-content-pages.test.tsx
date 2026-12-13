@@ -337,6 +337,26 @@ describe('content administration regressions', () => {
     expect(screen.queryByText('No SEO data available')).not.toBeInTheDocument();
   });
 
+  it('previews a localized station and saves its own SEO draft', async () => {
+    const target = { pageType: 'station_detail', routeKey: 'kral-fm', language: 'tr' };
+    data['/api/seo/page-data'] = {
+      seoMetadataTarget: target,
+      seoTags: { title: 'Kral FM', description: 'Kral FM canlı dinle', ogTitle: 'Kral FM' },
+    };
+    data['/api/admin/seo-metadata'] = { items: [] };
+    mocks.apiRequest.mockResolvedValue(json({ _id: 'meta-tr', status: 'draft', updatedAt: '2026-12-13', title: 'Kral FM canlı' }));
+    show(<SeoPreview />);
+    fireEvent.change(screen.getByLabelText('Page address'), { target: { value: '/tr/istasyon/kral-fm' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview page' }));
+    await waitFor(() => expect(qc.getQueryState(['/api/seo/page-data', { url: '/tr/istasyon/kral-fm' }])?.status).toBe('success'));
+    fireEvent.change(await screen.findByLabelText('Search title'), { target: { value: 'Kral FM canlı' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
+    expect(await screen.findByText('Draft saved.')).toBeInTheDocument();
+    expect(mocks.apiRequest).toHaveBeenCalledWith('POST', '/api/admin/seo-metadata', {
+      body: expect.objectContaining({ ...target, title: 'Kral FM canlı', status: 'draft' }),
+    });
+  });
+
   it('uses the canonical hidden genre flag and sends discoverable filtering to the server', async () => {
     data['/api/admin/genres'] = { data: [{ _id: 'rock', name: 'Audit Rock', slug: 'rock', stationCount: 2, isDiscoverable: false, discoverable: true }], total: 1, totalPages: 1, currentPage: 1 };
     show(<AdminGenres />);

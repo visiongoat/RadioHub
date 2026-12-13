@@ -102,7 +102,7 @@ export function renderLlmsTxtBody(
 
   section(text.sections.browse);
   link(text.labels.home, `${baseUrl}/${locale}`);
-  for (const key of ['stations', 'genres', 'regions', 'applications'] as const) link(text.labels[key], url(`/${key}`));
+  for (const key of ['stations', 'genres', 'applications'] as const) link(text.labels[key], url(`/${key}`));
   lines.push('');
 
   const selection = readLlmsStationSelection(locale);

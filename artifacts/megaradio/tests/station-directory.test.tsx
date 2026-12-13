@@ -256,10 +256,10 @@ describe('server-backed station directory with real QueryClient and Wouter', () 
       title: 'Catalogue removed', robots: 'noindex, follow', noIndex: true, hreflangs: [],
     }, structuredData: { global: [], page: [] } }, { status: 404 });
     showPage();
-    await screen.findByRole('heading', { name: /404/ });
+    await screen.findByRole('heading', { name: 'Page not found' });
     expect(document.querySelector('meta[name="robots"]')).toHaveAttribute('content', 'noindex, follow');
     expect(document.querySelectorAll('link[hreflang]')).toHaveLength(0);
-    expect(document.title).toBe('Catalogue removed');
+    expect(document.title).toBe('404 – Page not found | MegaRadio');
     expect(document.querySelector('link[rel="canonical"]')).toBeNull();
   });
 
@@ -286,8 +286,8 @@ describe('server-backed station directory with real QueryClient and Wouter', () 
       robots: 'noindex, follow', hreflangs: [],
     } }, { status: 404 });
     visit('/en/stations/z?page=99999');
-    await screen.findByRole('heading', { name: /404/ });
-    await waitFor(() => expect(document.title).toBe('Server not found'));
+    await screen.findByRole('heading', { name: 'Page not found' });
+    await waitFor(() => expect(document.title).toBe('404 – Page not found | MegaRadio'));
     expect(document.querySelector('meta[name="robots"]')).toHaveAttribute('content', 'noindex, follow');
     expect(document.querySelectorAll('link[hreflang]')).toHaveLength(0);
     expect(stationLinks()).toHaveLength(0);

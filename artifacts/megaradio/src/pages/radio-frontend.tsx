@@ -1283,9 +1283,12 @@ export default function RadioFrontend({
 
             {/* 6. ALL STATIONS SECTION - EXACT from AllStations.vue */}
             <div className="container relative">
-              <h2 className="section-header pb-5 md:pb-[30px]">
-                {t('homepage_all_stations', 'All Stations')}
-              </h2>
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-5 md:pb-[30px]">
+                <h2 className="section-header">{t('homepage_all_stations', 'All Stations')}</h2>
+                <Link className="see-all-link" href={getLocalizedUrl('/stations')}>
+                  {t('see_all', 'See all')}
+                </Link>
+              </div>
 
               {/* All Stations Grid - Always use 3-column grid layout for consistent design */}
               <div className="home-station-grid">

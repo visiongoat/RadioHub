@@ -36,6 +36,10 @@ export function getRetiredRegionDirectoryRedirect(pathname: string): string | un
   return undefined;
 }
 
+export function stationCatalogBreadcrumbPath(path: string, page: number): string {
+  return Number.isSafeInteger(page) && page > 1 ? `${path}?page=${page}` : path;
+}
+
 /** Region directory hierarchy shared by the app, SSR HTML and BreadcrumbList. */
 export function buildRegionBreadcrumbItems({
   language,
