@@ -1,8 +1,35 @@
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { getTableConfig } from 'drizzle-orm/pg-core';
 import { indexNowSubmissionUrls } from '@workspace/db/schema';
 import { INDEXNOW_SUBMISSION_URLS_RETENTION_DAYS } from '../src/data/postgres-seo-indexing-store';
+import { IndexNowService } from '../src/services/indexnow';
+
+test('sitemap ping is paused unless explicitly enabled', async () => {
+  const flag = 'INDEXNOW_SITEMAP_SUBMISSIONS_ENABLED';
+  const previous = process.env[flag];
+  const submit = mock.method(IndexNowService, 'submitToIndexNow', async () => ({ success: true }));
+  try {
+    delete process.env[flag];
+    assert.deepEqual(await IndexNowService.submitSitemaps(), {
+      success: false, error: 'Sitemap submission is paused',
+    });
+    process.env[flag] = 'false';
+    await IndexNowService.submitSitemaps();
+    assert.equal(submit.mock.callCount(), 0);
+
+    process.env[flag] = 'true';
+    assert.deepEqual(await IndexNowService.submitSitemaps(), { success: true });
+    assert.equal(submit.mock.callCount(), 1);
+    assert.deepEqual(submit.mock.calls[0].arguments, [
+      ['https://themegaradio.com/sitemap-index.xml'], 'sitemap-regen',
+    ]);
+  } finally {
+    if (previous === undefined) delete process.env[flag];
+    else process.env[flag] = previous;
+    submit.mock.restore();
+  }
+});
 
 test('IndexNow URL audit uses the native PostgreSQL fields and log identity', () => {
   const config = getTableConfig(indexNowSubmissionUrls);
