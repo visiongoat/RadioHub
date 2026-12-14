@@ -107,6 +107,7 @@ for (const language of ACTIVE_SITEMAP_LANGUAGES) {
         assert.ok(body.includes(expected), `${language} localized station-directory H1`);
         assert.equal(page.seoTags.twitterTitle, page.seoTags.title);
         assert.equal(page.seoTags.twitterDescription, page.seoTags.description);
+        assert.ok(body.includes(`href="${path}/a"`), `${language} catalog links to the A–Z directory`);
         assert.ok(body.split('</nav>')[0].includes(`${path}?page=2`));
         const markup = renderer.generateStructuredData(page.seoTags, language, {}, cleanPath,
           undefined, page.urlTranslations, page.pageData);

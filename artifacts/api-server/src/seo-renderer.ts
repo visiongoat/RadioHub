@@ -3350,7 +3350,7 @@ export class SeoRenderer {
           const totalPages = (additionalData?.catalogTotalPages as number) || 1;
           const stationsBase = buildLocalizedUrl('/stations', language, undefined, urlTranslations);
           const genresHref = buildLocalizedUrl('/genres', language, undefined, urlTranslations);
-          // Letter pages share the A-Z rail and paginate under their own URL.
+          // The hub and letter pages link to the same A-Z directory.
           const azLetterKey = (additionalData?.azLetter as string | undefined) || '';
           const azH1 = azLetterKey
             ? `${h1Text || 'Radio Stations'} — ${azDisplayLabel(azLetterKey)}`
@@ -3358,7 +3358,7 @@ export class SeoRenderer {
           const paginationBase = azLetterKey
             ? buildLocalizedUrl(`/stations/${azLetterKey}`, language, undefined, urlTranslations)
             : stationsBase;
-          const azNav = azLetterKey ? `
+          const azNav = isStationDirectoryPath(cleanPath ?? '') ? `
             <nav class="az-index" aria-label="${this.escapeHtml(getLocalizedText('stations_az_nav', 'Radio stations A to Z'))}">
               <ul>
                 ${AZ_INDEX_KEYS.map((k) => {
