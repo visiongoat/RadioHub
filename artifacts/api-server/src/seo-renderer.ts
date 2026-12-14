@@ -2,7 +2,7 @@ import { genreDisplayName } from '@workspace/seo-shared/genre-localization';
 import { generateSeoTags, getLanguageFromPath, getRetiredLocaleFromPath, isSafeStationDetailSlug, DEFAULT_LANGUAGE, generateLanguageUrls, COUNTRY_TO_LANGUAGE, CODE_TO_COUNTRY, SEO_LANGUAGES, MAX_GENRE_DIRECTORY_PAGE, generateLocalizedStationTitle, truncateAtWordBoundary, normalizeSeoTitle, LOCALIZED_FLAG_WORD, getStationCountryName, getStationCountryQuery } from '@workspace/seo-shared/seo-config';
 import { buildDirectoryIndexSeo } from '@workspace/seo-shared/directory-index-seo';
 import { isStationDirectoryPath, isStationDirectoryData, type StationDirectoryData } from '@workspace/seo-shared/station-directory';
-import { buildRegionBreadcrumbItems } from '@workspace/seo-shared/region-breadcrumbs';
+import { buildRegionBreadcrumbItems, stationCatalogBreadcrumbPath } from '@workspace/seo-shared/region-breadcrumbs';
 import { canonicalizeCountry } from '@workspace/seo-shared/country-regions';
 import { getStationImageAlt } from '@workspace/seo-shared/station-image-alt';
 import { getKnownOgImageDimensions } from '@workspace/seo-shared/og-image-metadata';
@@ -224,6 +224,9 @@ export interface StaticPageData {
   urlTranslations?: Map<string, string>;
 }
 
+type SeoMetadataTarget = { pageType: string; routeKey: string; language: string };
+const seoMetadataTargets = new WeakMap<StaticPageData, SeoMetadataTarget>();
+
 // Task #127: pure URL helpers live in `seo/url-helpers.ts` so the soft-404
 // regression test suite can import them without booting the renderer
 // (which registers setInterval handles for event-loop monitoring). Re-exported
@@ -243,6 +246,9 @@ import {
 } from './seo/url-helpers';
 
 export class SeoRenderer {
+  getSeoMetadataTarget(page: StaticPageData): SeoMetadataTarget | undefined {
+    return seoMetadataTargets.get(page);
+  }
   
   async getTranslationsForLanguage(language: string, signal?: AbortSignal): Promise<Record<string, string>> {
     const cached = performanceCache.getTranslations(language);
@@ -1023,7 +1029,7 @@ export class SeoRenderer {
       // primary lever against the "Crawled – currently not indexed" backlog.
       // See SEO re-audit 2026-06-20, internal-linking Component (a).
       try {
-        const PAGE_SIZE = 60;
+        const PAGE_SIZE = 33;
         const page = pagination.page;
         const { PrecomputedStationsService } = await import('./services/precomputed-stations');
         const result = await PrecomputedStationsService.getGlobalStations(page, PAGE_SIZE);
@@ -1711,6 +1717,7 @@ export class SeoRenderer {
     const dbPageTypeMap: Record<string, string> = {
       'home': 'homepage',
       'station': 'station_detail',
+      'stations': 'static',
       'genres': 'genre_detail',
       'regions': 'country_detail',
       'about': 'static',
@@ -1739,12 +1746,17 @@ export class SeoRenderer {
     } else if (pageType === 'home') {
       // Homepage: empty routeKey
       routeKey = '';
+    } else if (pageType === 'stations' && isStationDirectoryPath(cleanPath)) {
+      routeKey = cleanPath.slice(1);
     } else if (['about', 'contact', 'terms', 'privacy', 'applications'].includes(pageType)) {
       // Static pages: use pageType as routeKey
       routeKey = pageType;
     }
     
-    const customMetadata = await this.getCustomSeoMetadata(dbPageType, routeKey, language, signal);
+    const catalogPage = (additionalData?.catalogPage as number) || 1;
+    const customMetadata = pageType === 'stations' && catalogPage > 1
+      ? null
+      : await this.getCustomSeoMetadata(dbPageType, routeKey, language, signal);
     if (customMetadata) {
       logger.log(`🎯 Using custom SEO metadata for ${dbPageType}/${routeKey}/${language}`);
       seoTags = this.applyCustomSeoMetadata(seoTags, customMetadata);
@@ -1776,13 +1788,12 @@ export class SeoRenderer {
     seoTags = this.normalizeDescriptionTags(seoTags);
 
     // For the /stations hub AND the /regions|/country country hubs, each
-    // paginated variant serves a different slice of stations (60/page) — the
+    // paginated variant serves a different slice of stations — the
     // canonical must include ?page=N so Google treats page 2 as its own URL,
     // not a duplicate of page 1. Without this patch the base generateSeoTags()
     // strips the query string from every canonical, collapsing all hub pages
     // into a single page-1 entry. We also append ?page=N to every hreflang
     // alternate so the per-language pagination cluster is consistent.
-    const catalogPage = (additionalData?.catalogPage as number) || 1;
     if ((pageType === 'stations' || pageType === 'regions' || pageType === 'genres') && catalogPage > 1 && seoTags.canonical) {
       const pageUrl = (value: string) => {
         const parsed = new URL(value, domain || 'https://themegaradio.com');
@@ -1820,7 +1831,7 @@ export class SeoRenderer {
     }
 
     // Compile the static page data
-    const pageData = {
+    const pageData: StaticPageData = {
       language,
       cleanPath,
       seoTags,
@@ -1846,6 +1857,12 @@ export class SeoRenderer {
         ...(stationDbErrorFlag ? { stationDbError: true } : {}),
       }
     };
+    if (!stationNotFound && !langRedirectUrl && !seoTags.noIndex
+      && (pageType === 'home' ? cleanPath === '/' : Boolean(routeKey))
+      && (pageType !== 'stations' || catalogPage === 1)
+      && (!stationData || !isStationInformationPage(stationData))) {
+      seoMetadataTargets.set(pageData, { pageType: dbPageType, routeKey, language });
+    }
     
     // A failed lookup must be retried on the very next request. Caching its
     // synthetic data kept healthy station URLs unavailable after PG recovered.
@@ -2007,6 +2024,11 @@ export class SeoRenderer {
           : `${t} — ${disp}`;
         baseSeoTags.description = `${String(baseSeoTags.description || '').replace(/\.?\s*$/, '')} — ${disp}.`;
       }
+    }
+
+    if (pageType === 'stations') {
+      baseSeoTags.ogTitle = baseSeoTags.twitterTitle = baseSeoTags.title;
+      baseSeoTags.ogDescription = baseSeoTags.twitterDescription = baseSeoTags.description;
     }
 
     if (pageType === 'trending') {
@@ -2256,6 +2278,16 @@ export class SeoRenderer {
     const items: Array<{ name: string; path: string }> = [
       { name: getLocalizedText('nav_home', 'Home'), path: `/${language}` },
     ];
+
+    if (isStationDirectoryPath(cleanPath)) {
+      const translations = urlTranslations ?? new Map<string, string>();
+      const directory = buildLocalizedUrl('/stations', language, undefined, translations);
+      const name = getLocalizedText('nav_stations', LOCALIZED_RADIO_STATIONS[language] || 'Stations');
+      items.push({ name, path: directory });
+      const letter = matchAzIndexPath(cleanPath);
+      if (letter) items.push({ name: azDisplayLabel(letter), path: `${directory}/${letter}` });
+      return items;
+    }
 
     const pathSegments = cleanPath.split('/').filter(Boolean);
     const translateSeg = (seg: string): string => {
@@ -2514,6 +2546,8 @@ export class SeoRenderer {
         stationData,
         getLocalizedText,
       );
+      const last = breadcrumbItems.at(-1);
+      if (last && isStationDirectoryPath(cleanPath)) last.path = stationCatalogBreadcrumbPath(last.path, additionalData?.catalogPage);
       if (breadcrumbItems.length > 0) {
         breadcrumbHtml = `<nav aria-label="breadcrumb" class="breadcrumb"><ol>${breadcrumbItems
           .map(
@@ -2572,8 +2606,7 @@ export class SeoRenderer {
               <h2>${this.escapeHtml(getLocalizedText('explore_mega_radio', LOCALIZED_RADIO_STATIONS[language] || 'Radio Stations'))}</h2>
               <ul>
                 <li><a href="/${language}/${urlTranslations?.get(`${language}:genres`) || 'genres'}">${this.escapeHtml(getLocalizedText('nav_genres', 'Radio Genres'))}</a></li>
-                <li><a href="/${language}/${urlTranslations?.get(`${language}:regions`) || 'regions'}">${this.escapeHtml(getLocalizedText('nav_regions', 'Radio by Country'))}</a></li>
-                <li><a href="/${language}/${urlTranslations?.get(`${language}:stations`) || 'stations'}">${this.escapeHtml(getLocalizedText('nav_stations', 'All Stations'))}</a></li>
+                <li><a href="${buildLocalizedUrl('/stations', language, undefined, urlTranslations)}">${this.escapeHtml(getLocalizedText('nav_stations', 'All Stations'))}</a></li>
                 <li><a href="/${language}/${urlTranslations?.get(`${language}:recommendations`) || 'recommendations'}">${this.escapeHtml(getLocalizedText('nav_for_you', 'For You'))}</a></li>
                 <li><a href="/${language}/${urlTranslations?.get(`${language}:users`) || 'users'}">${this.escapeHtml(getLocalizedText('nav_users', 'Community'))}</a></li>
               </ul>
@@ -2671,7 +2704,8 @@ export class SeoRenderer {
         break;
       }
       
-      case 'station':
+      case 'station': {
+        const editorial = getStationEditorial(stationData, language, additionalData?.stationEditorialPath);
         content = `
           <main>
             <h1>${this.escapeHtml(h1Text)}</h1>
@@ -2699,7 +2733,7 @@ export class SeoRenderer {
                 <h2>${this.escapeHtml(getStationPageCopy(language, translations).about)}</h2>
                 <!-- DALGA 4: H1-keyword echo intro (single sentence, station-specific interpolation: name + country) -->
                 ${(() => {
-                  if (getStationEditorial(stationData, language, additionalData?.stationEditorialPath) && !isStationInformationPage(stationData)) return '';
+                  if (editorial && !isStationInformationPage(stationData)) return '';
                   const introTemplate = getStationPageCopy(language, translations, stationData).intro;
                   const stationName = stationData.name || 'Radio Station';
                   const country = getStationCountryName(stationData, language);
@@ -2709,7 +2743,7 @@ export class SeoRenderer {
                   return `<p class="station-intro">${this.escapeHtml(introText)}</p>`;
                 })()}
                 ${(() => {
-                  const fullText = getStationEditorial(stationData, language, additionalData?.stationEditorialPath)?.summary
+                  const fullText = editorial?.summary
                     ?? selectStationVisibleDescription(stationData, language, getStationCountryName(stationData, "en"));
                   if (fullText && fullText.length > 300) {
                     // Require whitespace after sentence punctuation so URL tokens
@@ -2864,7 +2898,8 @@ export class SeoRenderer {
           </main>
         `;
         break;
-      
+      }
+
       case 'genres':
         {
           const genreName = additionalData?.genreName ? genreDisplayName({ slug: additionalData.genreSlug, name: additionalData.genreName }, language) : '';
@@ -2998,7 +3033,6 @@ export class SeoRenderer {
               <ul>
                 <li><a href="${langPrefix}/${urlTranslations?.get(`${language}:genres`) || 'genres'}">${this.escapeHtml(getLocalizedText('nav_genres', 'All Radio Genres'))}</a></li>
                 <li><a href="${langPrefix}/${urlTranslations?.get(`${language}:stations`) || 'stations'}">${this.escapeHtml(getLocalizedText('nav_stations', 'All Stations'))}</a></li>
-                <li><a href="${langPrefix}/${urlTranslations?.get(`${language}:regions`) || 'regions'}">${this.escapeHtml(getLocalizedText('nav_regions', 'Radio by Country'))}</a></li>
                 <li><a href="${langPrefix}">${this.escapeHtml(getLocalizedText('nav_home', 'Home'))}</a></li>
               </ul>
             </nav>
@@ -3245,7 +3279,6 @@ export class SeoRenderer {
               <nav>
                 <ul>
                   <li><a href="${langPrefix}/${urlTranslations?.get(`${language}:genres`) || 'genres'}">${this.escapeHtml(getLocalizedText('nav_genres', 'Browse Radio Genres'))}</a></li>
-                  <li><a href="${langPrefix}/${urlTranslations?.get(`${language}:regions`) || 'regions'}">${this.escapeHtml(getLocalizedText('nav_regions', 'Radio by Country'))}</a></li>
                   <li><a href="${langPrefix}/${urlTranslations?.get(`${language}:stations`) || 'stations'}">${this.escapeHtml(getLocalizedText('nav_stations', 'All Stations'))}</a></li>
                   <li><a href="${langPrefix}">${this.escapeHtml(getLocalizedText('nav_home', 'Home'))}</a></li>
                 </ul>
@@ -3310,7 +3343,7 @@ export class SeoRenderer {
           const totalPages = (additionalData?.catalogTotalPages as number) || 1;
           const stationsBase = buildLocalizedUrl('/stations', language, undefined, urlTranslations);
           const genresHref = buildLocalizedUrl('/genres', language, undefined, urlTranslations);
-          // Letter pages share the A-Z rail and paginate under their own URL.
+          // The hub and letter pages link to the same A-Z directory.
           const azLetterKey = (additionalData?.azLetter as string | undefined) || '';
           const azH1 = azLetterKey
             ? `${h1Text || 'Radio Stations'} — ${azDisplayLabel(azLetterKey)}`
@@ -3318,7 +3351,7 @@ export class SeoRenderer {
           const paginationBase = azLetterKey
             ? buildLocalizedUrl(`/stations/${azLetterKey}`, language, undefined, urlTranslations)
             : stationsBase;
-          const azNav = azLetterKey ? `
+          const azNav = isStationDirectoryPath(cleanPath ?? '') ? `
             <nav class="az-index" aria-label="${this.escapeHtml(getLocalizedText('stations_az_nav', 'Radio stations A to Z'))}">
               <ul>
                 ${AZ_INDEX_KEYS.map((k) => {
@@ -3436,6 +3469,8 @@ export class SeoRenderer {
         stationData,
         getLocalizedText,
       );
+      const last = breadcrumbItems.at(-1);
+      if (last && isStationDirectoryPath(cleanPath)) last.path = stationCatalogBreadcrumbPath(last.path, additionalData?.catalogPage);
       if (breadcrumbItems.length > 0) {
         breadcrumbSchema = {
           "@context": "https://schema.org",

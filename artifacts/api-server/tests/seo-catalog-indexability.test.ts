@@ -13,6 +13,7 @@ import { COUNTRY_TO_REGION_SLUG, countrySlug } from '@workspace/seo-shared/count
 const pageCache = new Map<string, any>();
 let readFails = false, cacheReady = true, reads = 0, totalPages = 2;
 let stationFilters: any[] = [];
+const metadataEntries = new Map<string, { title: string; description: string }>();
 let catalog = [{ _id: 'fm', slug: 'real-fm', name: 'Real FM', country: 'Germany', url: 'https://stream.example.invalid/live', lastCheckOk: true, isListVisible: true }];
 const catalogRead = async () => { reads++; if (readFails) throw Error('temporary catalogue failure'); return { stations: catalog, totalPages }; };
 mock.module('../src/performance-cache', { namedExports: { performanceCache: {
@@ -30,7 +31,9 @@ mock.module('../src/data/postgres-az-station-store', { namedExports: { readAzSta
 } } });
 mock.module('../src/services/precomputed-stations', { namedExports: { PrecomputedStationsService: { getGlobalStations: catalogRead, getCountryStationsByName: catalogRead } } });
 mock.module('../src/services/precomputed-genres', { namedExports: { PrecomputedGenresService: {} } });
-mock.module('../src/data/postgres-content-store', { namedExports: { pgSeoMetadata: async () => null } });
+mock.module('../src/data/postgres-content-store', { namedExports: { pgSeoMetadata: async (
+  { pageType, routeKey, language, status }: { pageType: string; routeKey: string; language: string; status: string },
+) => status === 'published' ? metadataEntries.get(`${pageType}:${routeKey}:${language}`) ?? null : null } });
 mock.module('../src/seo/qualified-languages', { namedExports: { getCachedQualifiedLanguages: async () => [...ACTIVE_SITEMAP_LANGUAGES] } });
 mock.module('../src/seo/slug-existence', { namedExports: {
   isSlugExistenceReady: () => cacheReady,
@@ -40,7 +43,7 @@ mock.module('../src/seo/slug-existence', { namedExports: {
 } });
 const { SeoRenderer } = await import('../src/seo-renderer');
 const renderer = new SeoRenderer();
-beforeEach(() => { pageCache.clear(); readFails = false; cacheReady = true; reads = 0; totalPages = 2; stationFilters = [];
+beforeEach(() => { pageCache.clear(); metadataEntries.clear(); readFails = false; cacheReady = true; reads = 0; totalPages = 2; stationFilters = [];
   catalog = [{ _id: 'fm', slug: 'real-fm', name: 'Real FM', country: 'Germany', url: 'https://stream.example.invalid/live', lastCheckOk: true, isListVisible: true }]; });
 
 test('public SSR grids exclude confirmed local unavailability without hiding provider-failed or unknown stations', async () => {
@@ -70,6 +73,24 @@ test('page parser is strict, bounded and query-order agnostic without modifying 
   for (const query of ['?page=0', '?page=-1', '?page=2junk', '?page=2.1', '?page=', '?page=1&page=2', '?page=999999999999999999999999999']) assert.equal(parseSeoCatalogPage('/en/stations' + query).valid, false, query);
 });
 
+test('SEO editor identity uses the resolved locale and applies overrides only to the matching directory', async () => {
+  const origin = 'https://themegaradio.com';
+  const title = 'MegaRadio Türkçe yayın rehberi';
+  metadataEntries.set('static:stations:tr', { title, description: 'Türkiye dahil canlı radyo istasyonlarını keşfet.' });
+  const turkish = await renderer.renderStaticPage('/tr/istasyonlar', origin);
+  assert.deepEqual(renderer.getSeoMetadataTarget(turkish), { pageType: 'static', routeKey: 'stations', language: 'tr' });
+  assert.equal(Object.hasOwn(turkish, 'seoMetadataTarget'), false);
+  assert.equal(turkish.seoTags.title, title);
+  const second = await renderer.renderStaticPage('/tr/istasyonlar?page=2', origin);
+  assert.equal(renderer.getSeoMetadataTarget(second), undefined);
+  assert.notEqual(second.seoTags.title, title);
+  const english = await renderer.renderStaticPage('/en/stations', origin);
+  assert.equal(renderer.getSeoMetadataTarget(english)?.language, 'en');
+  assert.notEqual(english.seoTags.title, title);
+  const homepage = await renderer.renderStaticPage('/tr', origin);
+  assert.deepEqual(renderer.getSeoMetadataTarget(homepage), { pageType: 'homepage', routeKey: '', language: 'tr' });
+});
+
 for (const language of ACTIVE_SITEMAP_LANGUAGES) {
   test(`${language} valid catalogue/A-Z/country page2 remains self-canonical and reciprocal`, async () => {
     for (const cleanPath of ['/stations', '/stations/a', '/regions/europe/germany']) {
@@ -80,9 +101,18 @@ for (const language of ACTIVE_SITEMAP_LANGUAGES) {
       assert.ok(page.seoTags.hreflangs.every((entry: any) => entry.url.endsWith('?page=2')));
       assert.equal(page.pageData.catalogStations.length, 1);
       if (cleanPath === '/stations') {
-        const body = renderer.generateHtmlBody({ pageType: 'stations', language, translations: {}, additionalData: page.pageData.additionalData });
+        const body = renderer.generateHtmlBody({ pageType: 'stations', language, translations: {},
+          cleanPath, urlTranslations: page.urlTranslations, additionalData: page.pageData.additionalData });
         const expected = buildCommunityPageSeo('stations', language).title.split(' — ')[0];
         assert.ok(body.includes(expected), `${language} localized station-directory H1`);
+        assert.equal(page.seoTags.twitterTitle, page.seoTags.title);
+        assert.equal(page.seoTags.twitterDescription, page.seoTags.description);
+        assert.ok(body.includes(`href="${path}/a"`), `${language} catalog links to the A–Z directory`);
+        assert.ok(body.split('</nav>')[0].includes(`${path}?page=2`));
+        const markup = renderer.generateStructuredData(page.seoTags, language, {}, cleanPath,
+          undefined, page.urlTranslations, page.pageData);
+        const breadcrumb = markup.page.find(item => item['@type'] === 'BreadcrumbList');
+        assert.equal(breadcrumb?.itemListElement.at(-1)?.item, `https://themegaradio.com${path}?page=2`);
       }
     }
   });

@@ -3976,70 +3976,50 @@ export const REVIEWED_STATION_EDITORIALS: readonly ReviewedStationEditorial[] = 
     "summary": "Kral FM, arabesk ve fanteziyi Türk halk ve sanat müziğiyle birleştiren bir radyo. Eski kayıtlarla yeni şarkılara birlikte yer veriyor. 1992'de başlayan yayın, Türkçe pop odaklı Kral Pop'tan ayrı bir istasyon.",
     "sections": [
       {
-        "heading": "Arabesk, fantezi ve geleneksel türler",
+        "heading": "Kral FM’de hangi müzikler çalıyor?",
         "paragraphs": [
-          "Doğuş Yayın Grubu'nun Kral FM tanıtımı, ana müzik eksenini arabesk-fantezi, Türk halk müziği ve Türk sanat müziği olarak açıklıyor. Aynı tanıtımda Türk özgün müziği, nostalji ve Türkçe popüler müzik örneklerine de yer verildiği belirtiliyor. Bu nedenle Kral FM'i yalnızca tek bir tür ya da yalnızca eski kayıtlar üzerinden tanımlamak eksik kalıyor."
-        ],
-        "links": [
-          {
-            "label": "Kral FM'in yayın grubu tanıtımı",
-            "href": "https://www.dogusyayingrubu.com.tr/hakkimizda/markalarimiz/radyo/kral-fm"
-          }
+          "Kral FM’in müzik seçkisinde arabesk, fantezi, Türk halk müziği ve Türk sanat müziği öne çıkıyor. Yayında Türkçe nostalji ve özgün müzik örnekleri de yer alıyor."
         ]
       },
       {
-        "heading": "1992'den gelen yayın kimliği",
+        "heading": "Kral FM’in yayın geçmişi",
         "paragraphs": [
-          "Resmî yayın grubu sayfasına göre Kral FM 1992'de yayına başladı, 2008'de Doğuş Yayın Grubu bünyesine geçti. Kral Müzik sitesinde Kral FM ile Kral Pop ayrı radyo seçenekleri olarak bulunuyor. Kral FM'in bu geçmişini ve müzik çizgisini, aynı marka ailesindeki pop kanalına aktarmamak gerekiyor."
-        ],
-        "links": [
-          {
-            "label": "Kral FM'in resmî radyo sayfası",
-            "href": "https://www.kralmuzik.com.tr/radyo/kral-fm"
-          }
-        ]
-      },
-      {
-        "heading": "Programcıları ve akışı takip etmek",
-        "paragraphs": [
-          "Kral Müzik'in programcı rehberinde Gönül Dostu Şener, Afrikalı Ali ve Harbi Kız gibi isimler yer alıyor; yayın akışında müzik kuşaklarıyla birlikte sunuculu bölümler görülüyor. Belirli bir programcıyı arıyorsan önce Kral FM seçimini doğrulayıp güncel akışa bakabilirsin. İki Kral radyosu için ortak kullanılan site menüsü tek başına aynı programı yayınladıkları anlamına gelmiyor."
-        ],
-        "links": [
-          {
-            "label": "Kral Müzik programcı rehberi",
-            "href": "https://www.kralmuzik.com.tr/programcilar"
-          },
-          {
-            "label": "Kral Müzik güncel yayın akışı",
-            "href": "https://www.kralmuzik.com.tr/yayin-akisi"
-          }
+          "Kral FM 1992’de yayına başladı. 2008’de Doğuş Yayın Grubu bünyesine katıldı."
         ]
       }
     ],
     "questions": [
       {
-        "question": "Kral FM ile Kral Pop'un müzik çizgisi aynı mı?",
-        "answer": "Değil. Kral FM'in ana ekseni arabesk-fantezi, Türk halk ve sanat müziği; Kral Pop'unki Türkçe pop. Resmî sitede ayrı kanal seçenekleri olarak sunuluyorlar.",
+        "question": "Kral FM’i internetten nasıl dinlerim?",
+        "answer": "Bu sayfanın üstündeki oynat düğmesine bas. Kral FM’in canlı yayınını telefon, tablet veya bilgisayar tarayıcısından ücretsiz dinleyebilirsin."
+      },
+      {
+        "question": "Kral FM’in frekansı kaç?",
+        "answer": "Kral FM, İstanbul’da 92,0 MHz, Ankara’da 102,4 MHz ve İzmir’de 96,2 MHz üzerinden yayın yapıyor. Diğer şehirler için yayıncının frekans listesine bakabilirsin.",
         "link": {
-          "label": "Kral FM kanal sayfası",
+          "label": "Kral FM şehir şehir frekans listesi",
+          "href": "https://www.kralmuzik.com.tr/frekanslar"
+        }
+      },
+      {
+        "question": "Kral FM’in bugünkü yayın akışını nerede görebilirim?",
+        "answer": "Kral Müzik’in Kral FM yayın akışında günü seçerek program saatlerine bakabilirsin. Akışta Gönül Dostu Şener, Afrikalı Ali ve Harbi Kız gibi programlar yer alıyor.",
+        "link": {
+          "label": "Kral FM’in güncel yayın akışı",
+          "href": "https://www.kralmuzik.com.tr/yayin-akisi/kral-fm"
+        }
+      },
+      {
+        "question": "Kral FM yayını açılmıyorsa ne yapabilirim?",
+        "answer": "Bağlantını, tarayıcı sekmesinin ve cihazının sesini kontrol et. Sayfayı yenileyip yeniden oynatmayı dene. Sorun sürerse aynı cihazda Kral FM’in resmî oynatıcısını deneyebilirsin.",
+        "link": {
+          "label": "Kral Müzik’te Kral FM’i aç",
           "href": "https://www.kralmuzik.com.tr/radyo/kral-fm"
         }
       },
       {
-        "question": "Kral FM ne zaman yayına başladı?",
-        "answer": "Doğuş Yayın Grubu'nun resmî tanıtımı başlangıcı 1992 olarak veriyor. Aynı kaynakta grubun bünyesine katılış yılı 2008 olarak belirtiliyor.",
-        "link": {
-          "label": "Kral FM'in resmî geçmişi",
-          "href": "https://www.dogusyayingrubu.com.tr/hakkimizda/markalarimiz/radyo/kral-fm"
-        }
-      },
-      {
-        "question": "Kral FM sadece arabesk mi çalıyor?",
-        "answer": "Arabesk önemli bir odak, ancak tek tür değil. Yayıncı fantezi, Türk halk ve sanat müziğini de ana kategoriler arasında; özgün müzik ve nostaljiyi ise ek örnekler arasında sayıyor.",
-        "link": {
-          "label": "Kral FM'in tür tanımı",
-          "href": "https://www.dogusyayingrubu.com.tr/hakkimizda/markalarimiz/radyo/kral-fm"
-        }
+        "question": "Kral FM ile Kral Pop arasındaki fark nedir?",
+        "answer": "Aynı markanın iki ayrı radyosu. Kral FM’de arabesk ve fantezi ağırlıklı bir seçki, Kral Pop’ta Türkçe pop çalıyor."
       }
     ],
     "relatedLinks": [
@@ -4054,23 +4034,23 @@ export const REVIEWED_STATION_EDITORIALS: readonly ReviewedStationEditorial[] = 
     ],
     "sources": [
       {
-        "label": "Doğuş Yayın Grubu: Kral FM",
+        "label": "Doğuş Yayın Grubu · Kral FM",
         "href": "https://www.dogusyayingrubu.com.tr/hakkimizda/markalarimiz/radyo/kral-fm"
       },
       {
-        "label": "Kral Müzik: Kral FM",
+        "label": "Kral Müzik · Kral FM",
         "href": "https://www.kralmuzik.com.tr/radyo/kral-fm"
       },
       {
-        "label": "Kral Müzik: programcılar",
-        "href": "https://www.kralmuzik.com.tr/programcilar"
+        "label": "Kral Müzik · Frekanslar",
+        "href": "https://www.kralmuzik.com.tr/frekanslar"
       },
       {
-        "label": "Kral Müzik: yayın akışı",
-        "href": "https://www.kralmuzik.com.tr/yayin-akisi"
+        "label": "Kral Müzik · Kral FM yayın akışı",
+        "href": "https://www.kralmuzik.com.tr/yayin-akisi/kral-fm"
       }
     ],
-    "reviewedAt": "2026-11-11"
+    "reviewedAt": "2026-12-14"
   },
   {
     "kind": "reviewed",

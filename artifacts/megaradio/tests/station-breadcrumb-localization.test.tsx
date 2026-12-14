@@ -4,7 +4,8 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { ACTIVE_SITEMAP_LANGUAGES } from '@workspace/seo-shared/seo-config';
 import { URL_TRANSLATIONS } from '@workspace/seo-shared/url-translations';
 const state = vi.hoisted(() => ({ location: '/tr/istasyon/kral-fm', initialSsr: false }));
-vi.mock('wouter', () => ({ useLocation: () => [state.location], Link: ({ href, children, ...props }: any) => <a href={href} {...props}>{children}</a> }));
+vi.mock('wouter', () => ({
+  useSearch: () => window.location.search.slice(1), useLocation: () => [state.location], Link: ({ href, children, ...props }: any) => <a href={href} {...props}>{children}</a> }));
 vi.mock('@/hooks/useTranslation', () => ({ useTranslation: () => ({ t: (key: string, fallback: string) => key === 'nav_stations' ? 'Fixture directory label' : fallback }) }));
 vi.mock('@/utils/ssr-seo-head', () => ({ preserveInitialSsrHead: () => state.initialSsr }));
 import { BreadcrumbOverrideProvider, getStationBreadcrumbParents, RouteBreadcrumbs, useBreadcrumbLastItemName } from '../src/components/RouteBreadcrumbs';

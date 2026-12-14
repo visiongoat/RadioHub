@@ -7,6 +7,7 @@ import { getLocalizedCountryName } from '@workspace/seo-shared/country-name-tran
 
 const state = vi.hoisted(() => ({ location: '/en/regions', translations: {} as Record<string, string> }));
 vi.mock('wouter', () => ({
+  useSearch: () => window.location.search.slice(1),
   useLocation: () => [state.location],
   Link: ({ href, children, ...props }: any) => <a href={href} {...props}>{children}</a>,
 }));
@@ -61,4 +62,16 @@ it.each(['/regions', '/regions/europe', '/regions/europe/germany'])('keeps the e
   const segments = path.split('/').filter(Boolean);
   const expectedPaths = ['/en', ...(segments.length === 3 ? [`/en${path}`] : segments.map((_, index) => `/en/${segments.slice(0, index + 1).join('/')}`))];
   expect(screen.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(expectedPaths);
+});
+
+it('keeps the active page in the catalog breadcrumb URL', () => {
+  state.location = '/tr/istasyonlar';
+  const previous = window.location.pathname + window.location.search;
+  window.history.replaceState({}, '', '/tr/istasyonlar?page=2');
+  try {
+    render(<RouteBreadcrumbs />);
+    expect(screen.getAllByRole('link').at(-1)).toHaveAttribute('href', '/tr/istasyonlar?page=2');
+  } finally {
+    window.history.replaceState({}, '', previous);
+  }
 });

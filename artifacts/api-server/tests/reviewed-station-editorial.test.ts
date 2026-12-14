@@ -32,6 +32,14 @@ test('the full reviewed cohort has matching visible and structured descriptions 
     const visibleText = Array.from(dom.window.document.querySelectorAll('p'),
       (node: any) => node.textContent).join(' ').replace(/\s+/gu, ' ').trim();
     assert.ok(visibleText.includes(editorial.summary.replace(/\s+/gu, ' ').trim()), editorial.path);
+    if (editorial.path === '/tr/istasyon/kral-fm') {
+      const questions = dom.window.document.querySelector('section[aria-labelledby="station-editorial-questions"]');
+      const listeningQuestion = 'Kral FM’i internetten nasıl dinlerim?';
+      assert.equal(questions?.querySelector('details summary')?.textContent, listeningQuestion);
+      assert.ok(![...dom.window.document.querySelectorAll('.station-info h2')]
+        .some(heading => heading.textContent === listeningQuestion));
+      assert.equal(dom.window.document.querySelector('a[href="/tr/blog/kral-fm-canli-dinle-sorunlari"]'), null);
+    }
     dom.window.close();
     assert.ok(!body.includes('Old unreviewed copy.'), editorial.path);
     for (const section of editorial.sections) for (const paragraph of section.paragraphs) {

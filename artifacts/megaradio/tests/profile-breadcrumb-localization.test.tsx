@@ -3,7 +3,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { URL_TRANSLATIONS } from '@workspace/seo-shared/url-translations';
 const state = vi.hoisted(() => ({ location: '/de/users/listener', translations: {} as Record<string, string> }));
-vi.mock('wouter', () => ({ useLocation: () => [state.location], Link: ({ href, children, ...props }: any) => <a href={href} {...props}>{children}</a> }));
+vi.mock('wouter', () => ({
+  useSearch: () => window.location.search.slice(1), useLocation: () => [state.location], Link: ({ href, children, ...props }: any) => <a href={href} {...props}>{children}</a> }));
 vi.mock('@/hooks/useTranslation', () => ({ useTranslation: () => ({ localeTranslations: state.translations, t: (key: string, fallback: string) => ({ nav_users: 'Users', nav_profile: 'Profile', nav_settings: 'Settings' }[key] || fallback) }) }));
 import { RouteBreadcrumbs } from '@/components/RouteBreadcrumbs';
 afterEach(() => { cleanup(); state.translations = {}; });

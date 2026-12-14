@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useContext, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { fetchStationCardList } from '@/lib/station-card-list-request';
 import { stationQueryFreshness } from '@/lib/station-query-policy';
@@ -6,6 +6,8 @@ import StationCard from '@/components/ui/station-card';
 import CatalogStationItems from '@/components/ads/CatalogStationItems';
 import { useGlobalPlayer } from '@/hooks/useGlobalPlayer';
 import { useTranslation } from '@/hooks/useTranslation';
+import { useSeoRouting } from '@/hooks/useSeoRouting';
+import { StationDirectoryContext } from '@/hooks/useStationDirectory';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import arrowLeftIcon from '@assets/arrow-left.png';
 import arrowRightIcon from '@assets/arrow-right.png';
@@ -33,6 +35,10 @@ export default function RadiosPage({ selectedCountry = 'all' }: RadiosPageProps)
   const exactState = Boolean(selectedCity && cityFilter.exact);
   const { playStation, currentStation, isPlaying, stopStation } = useGlobalPlayer();
   const { t } = useTranslation();
+  const { getLocalizedUrl } = useSeoRouting();
+  const directory = useContext(StationDirectoryContext)?.query.data?.stationDirectory;
+  const catalogHref = getLocalizedUrl('/stations');
+  const isDefaultCatalog = !selectedCity && sort === 'votes';
 
   const selectCity = (name: string | null) => {
     setCityFilter({ country: selectedCountry, name, exact: selectedCountry !== 'all' });
@@ -180,8 +186,6 @@ export default function RadiosPage({ selectedCountry = 'all' }: RadiosPageProps)
   const totalPages = stationsData?.pagination ? Math.ceil(stationsData.pagination.total / itemsPerPage) : 0;
   
 
-  const currentPageNumber = page;
-
   const goToPage = (pageNum: number) => {
     if (pageNum !== page && pageNum >= 1 && pageNum <= totalPages) {
       setPage(pageNum);
@@ -190,71 +194,28 @@ export default function RadiosPage({ selectedCountry = 'all' }: RadiosPageProps)
     }
   };
 
-  const renderPaginationButton = (pageNum: number, isActive: boolean = false) => (
-    <button
-      key={pageNum}
-      onClick={() => goToPage(pageNum)}
-      className={`h-9 min-w-12 px-3 rounded text-sm font-medium transition-colors ${
-        isActive 
-          ? 'bg-[#FF4199] text-white' 
-          : 'bg-[#292929] text-white hover:bg-[#3a3a3a]'
-      }`}
-    >
-      {pageNum}
-    </button>
-  );
-
-  const renderPagination = () => {
-    if (totalPages <= 1) return null;
-
-    const buttons = [];
-    const maxVisible = 7;
-    
-    if (totalPages <= maxVisible) {
-      // Show all pages
-      for (let i = 1; i <= totalPages; i++) {
-        buttons.push(renderPaginationButton(i, i === currentPageNumber));
-      }
-    } else {
-      // Complex pagination with ellipsis
-      buttons.push(renderPaginationButton(1, 1 === currentPageNumber));
-      
-      if (currentPageNumber > 4) {
-        buttons.push(
-          <span key="ellipsis1" className="h-9 min-w-12 flex items-center justify-center text-[#838383]">
-            ...
-          </span>
-        );
-      }
-      
-      const start = Math.max(2, currentPageNumber - 1);
-      const end = Math.min(totalPages - 1, currentPageNumber + 1);
-      
-      for (let i = start; i <= end; i++) {
-        buttons.push(renderPaginationButton(i, i === currentPageNumber));
-      }
-      
-      if (currentPageNumber < totalPages - 3) {
-        buttons.push(
-          <span key="ellipsis2" className="h-9 min-w-12 flex items-center justify-center text-[#838383]">
-            ...
-          </span>
-        );
-      }
-      
-      if (totalPages > 1) {
-        buttons.push(renderPaginationButton(totalPages, totalPages === currentPageNumber));
-      }
+  const pageControl = (number: number, label: ReactNode, className: string, ariaLabel?: string) => {
+    const current = number === page;
+    const disabled = number < 1 || number > totalPages;
+    const activate = (event: ReactMouseEvent) => {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      goToPage(number);
+    };
+    const props = { className, 'aria-current': current ? 'page' as const : undefined, 'aria-label': ariaLabel };
+    if (isDefaultCatalog && !disabled && number <= (directory?.totalPages ?? 1)) {
+      const href = number === 1 ? catalogHref : `${catalogHref}?page=${number}`;
+      const rel = number === page - 1 ? 'prev' : number === page + 1 ? 'next' : undefined;
+      return <a href={href} rel={rel} {...props} onClick={activate}>{label}</a>;
     }
-
-    return (
-      <div className="py-8 flex items-center justify-center">
-        <div className="flex items-center gap-2">
-          {buttons}
-        </div>
-      </div>
-    );
+    return <button type="button" disabled={disabled} {...props} onClick={activate}>{label}</button>;
   };
+
+  const paginationStart = Math.max(2, Math.min(page - 1, totalPages - 3));
+  const paginationEnd = Math.min(totalPages - 1, Math.max(page + 1, 4));
+  const pageNumbers = totalPages <= 7
+    ? Array.from({ length: totalPages }, (_, index) => index + 1)
+    : [1, ...Array.from({ length: paginationEnd - paginationStart + 1 }, (_, index) => paginationStart + index), totalPages];
 
   return (
     <div>
@@ -497,191 +458,32 @@ export default function RadiosPage({ selectedCountry = 'all' }: RadiosPageProps)
             </div>
           )}
 
-          {/* Pagination - Responsive: Desktop full, Mobile compact */}
-          <div className="py-8 grid items-center justify-center">
-          {!stationsLoading && stationsData && totalPages > 1 && (
-            <div className="flex items-center gap-1 md:gap-2">
-              {/* Previous button - Desktop: 51x38, Mobile: 40x32 */}
-              <button
-                onClick={() => goToPage(currentPageNumber - 1)}
-                disabled={currentPageNumber <= 1}
-                className={`flex items-center justify-center transition-colors ${
-                  currentPageNumber <= 1 ? 'opacity-40 cursor-not-allowed' : 'hover:opacity-80'
-                }`}
-                style={{ borderRadius: '8px', backgroundColor: '#2F2F2F' }}
-              >
-                <div className="w-10 h-8 md:w-[51px] md:h-[38px] flex items-center justify-center">
-                  <img 
-                    src={arrowLeftIcon} 
-                    alt="Previous" 
-                    className="w-5 h-5 md:w-[26px] md:h-[26px]"
-                  />
-                </div>
-              </button>
-              
-              {/* Page numbers - Responsive: Desktop 51x38, Mobile 36x32 */}
-              {(() => {
-                const buttons = [];
-                const isMobile = window.innerWidth < 768;
-                const maxVisible = isMobile ? 3 : 5; // Mobile: 1-2-3, Desktop: 1-2-3-4-5
-                
-                // Responsive button classes
-                const buttonClass = "w-9 h-8 md:w-[51px] md:h-[38px] flex items-center justify-center text-[13px] md:text-[16px] font-bold text-white hover:opacity-80";
-                
-                const getButtonStyle = (isActive: boolean) => ({
-                  borderRadius: '8px',
-                  backgroundColor: isActive ? '#FF4199' : '#2F2F2F',
-                  fontFamily: "'Ubuntu', sans-serif",
-                  fontWeight: 700,
-                  cursor: 'pointer',
-                  transition: 'opacity 0.2s'
-                });
-                
-                if (totalPages <= maxVisible + 2) {
-                  // Show all pages if few enough
-                  for (let i = 1; i <= totalPages; i++) {
-                    buttons.push(
-                      <button
-                        key={i}
-                        onClick={() => goToPage(i)}
-                        className={buttonClass}
-                        style={getButtonStyle(i === currentPageNumber)}
-                      >
-                        {i}
-                      </button>
-                    );
-                  }
-                } else {
-                  // Desktop: 1-2-3-4-5 ... last, Mobile: 1-2-3 ... last
-                  if (isMobile) {
-                    // Mobile compact: 1-2-3 ... last (standard mobile pagination)
-                    if (currentPageNumber <= 3) {
-                      // Near start: show 1-2-3 ... last
-                      for (let i = 1; i <= 3; i++) {
-                        buttons.push(
-                          <button key={i} onClick={() => goToPage(i)} className={buttonClass} style={getButtonStyle(i === currentPageNumber)}>
-                            {i}
-                          </button>
-                        );
-                      }
-                      buttons.push(<span key="el" className={buttonClass} style={getButtonStyle(false)}>...</span>);
-                      buttons.push(
-                        <button key={totalPages} onClick={() => goToPage(totalPages)} className={buttonClass} style={getButtonStyle(totalPages === currentPageNumber)}>
-                          {totalPages}
-                        </button>
-                      );
-                    } else if (currentPageNumber >= totalPages - 2) {
-                      // Near end: 1 ... last3
-                      buttons.push(
-                        <button key={1} onClick={() => goToPage(1)} className={buttonClass} style={getButtonStyle(1 === currentPageNumber)}>
-                          1
-                        </button>
-                      );
-                      buttons.push(<span key="el" className={buttonClass} style={getButtonStyle(false)}>...</span>);
-                      for (let i = totalPages - 2; i <= totalPages; i++) {
-                        buttons.push(
-                          <button key={i} onClick={() => goToPage(i)} className={buttonClass} style={getButtonStyle(i === currentPageNumber)}>
-                            {i}
-                          </button>
-                        );
-                      }
-                    } else {
-                      // Middle: 1 ... current ... last
-                      buttons.push(
-                        <button key={1} onClick={() => goToPage(1)} className={buttonClass} style={getButtonStyle(false)}>
-                          1
-                        </button>
-                      );
-                      buttons.push(<span key="el1" className={buttonClass} style={getButtonStyle(false)}>...</span>);
-                      buttons.push(
-                        <button key={currentPageNumber} onClick={() => goToPage(currentPageNumber)} className={buttonClass} style={getButtonStyle(true)}>
-                          {currentPageNumber}
-                        </button>
-                      );
-                      buttons.push(<span key="el2" className={buttonClass} style={getButtonStyle(false)}>...</span>);
-                      buttons.push(
-                        <button key={totalPages} onClick={() => goToPage(totalPages)} className={buttonClass} style={getButtonStyle(false)}>
-                          {totalPages}
-                        </button>
-                      );
-                    }
-                  } else {
-                    // Desktop: full pagination
-                    if (currentPageNumber <= 4) {
-                      for (let i = 1; i <= 5; i++) {
-                        buttons.push(
-                          <button key={i} onClick={() => goToPage(i)} className={buttonClass} style={getButtonStyle(i === currentPageNumber)}>
-                            {i}
-                          </button>
-                        );
-                      }
-                      buttons.push(<span key="ellipsis" className={buttonClass} style={getButtonStyle(false)}>...</span>);
-                      buttons.push(
-                        <button key={totalPages} onClick={() => goToPage(totalPages)} className={buttonClass} style={getButtonStyle(totalPages === currentPageNumber)}>
-                          {totalPages}
-                        </button>
-                      );
-                    } else if (currentPageNumber >= totalPages - 3) {
-                      buttons.push(
-                        <button key={1} onClick={() => goToPage(1)} className={buttonClass} style={getButtonStyle(1 === currentPageNumber)}>
-                          1
-                        </button>
-                      );
-                      buttons.push(<span key="ellipsis" className={buttonClass} style={getButtonStyle(false)}>...</span>);
-                      for (let i = totalPages - 4; i <= totalPages; i++) {
-                        buttons.push(
-                          <button key={i} onClick={() => goToPage(i)} className={buttonClass} style={getButtonStyle(i === currentPageNumber)}>
-                            {i}
-                          </button>
-                        );
-                      }
-                    } else {
-                      buttons.push(
-                        <button key={1} onClick={() => goToPage(1)} className={buttonClass} style={getButtonStyle(1 === currentPageNumber)}>
-                          1
-                        </button>
-                      );
-                      buttons.push(<span key="ellipsis1" className={buttonClass} style={getButtonStyle(false)}>...</span>);
-                      for (let i = currentPageNumber - 1; i <= currentPageNumber + 1; i++) {
-                        buttons.push(
-                          <button key={i} onClick={() => goToPage(i)} className={buttonClass} style={getButtonStyle(i === currentPageNumber)}>
-                            {i}
-                          </button>
-                        );
-                      }
-                      buttons.push(<span key="ellipsis2" className={buttonClass} style={getButtonStyle(false)}>...</span>);
-                      buttons.push(
-                        <button key={totalPages} onClick={() => goToPage(totalPages)} className={buttonClass} style={getButtonStyle(totalPages === currentPageNumber)}>
-                          {totalPages}
-                        </button>
-                      );
-                    }
-                  }
-                }
-                
-                return buttons;
-              })()}
-              
-              {/* Next button - Desktop: 51x38, Mobile: 40x32 */}
-              <button
-                onClick={() => goToPage(currentPageNumber + 1)}
-                disabled={currentPageNumber >= totalPages}
-                className={`flex items-center justify-center transition-colors ${
-                  currentPageNumber >= totalPages ? 'opacity-40 cursor-not-allowed' : 'hover:opacity-80'
-                }`}
-                style={{ borderRadius: '8px', backgroundColor: '#2F2F2F' }}
-              >
-                <div className="w-10 h-8 md:w-[51px] md:h-[38px] flex items-center justify-center">
-                  <img 
-                    src={arrowRightIcon} 
-                    alt="Next" 
-                    className="w-5 h-5 md:w-[26px] md:h-[26px]"
-                  />
-                </div>
-              </button>
-            </div>
+          {!stationsLoading && totalPages > 1 && (
+            <nav aria-label={t('pagination', 'Pagination')} className="flex flex-wrap justify-center gap-1 py-8 md:gap-2">
+              {pageControl(page - 1, <img src={arrowLeftIcon} alt="" className="w-5 md:w-6" />,
+                'grid h-8 w-10 place-items-center rounded-lg bg-[#2F2F2F] disabled:opacity-40 md:h-9 md:w-12',
+                t('previous', 'Previous'))}
+              {pageNumbers.map((number, index) => (
+                <span key={number} className="flex gap-1 md:gap-2">
+                  {index > 0 && number - pageNumbers[index - 1] > 1 && (
+                    <span aria-hidden="true" className="self-center text-gray-400">…</span>
+                  )}
+                  {pageControl(number, number, `grid h-8 min-w-8 place-items-center rounded-lg px-1.5 text-sm font-bold text-white md:h-9 md:min-w-12 ${number === page ? 'bg-[#FF4199]' : 'bg-[#2F2F2F] hover:opacity-80'}`)}
+                </span>
+              ))}
+              {pageControl(page + 1, <img src={arrowRightIcon} alt="" className="w-5 md:w-6" />,
+                'grid h-8 w-10 place-items-center rounded-lg bg-[#2F2F2F] disabled:opacity-40 md:h-9 md:w-12',
+                t('next', 'Next'))}
+            </nav>
           )}
-        </div>
+          {directory && (
+            <nav aria-label={directory.navLabel} className="flex flex-wrap items-center justify-center gap-2 pb-8 text-sm text-gray-300">
+              <span>{directory.navLabel}</span>
+              {directory.letters.map(({ href, label }) => (
+                <a key={href} href={href} className="rounded px-1.5 py-1 hover:text-white hover:underline">{label}</a>
+              ))}
+            </nav>
+          )}
         </div>
       </div>
     </div>
