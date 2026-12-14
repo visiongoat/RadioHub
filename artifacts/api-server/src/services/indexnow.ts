@@ -299,6 +299,9 @@ export class IndexNowService {
    * months ago). Submitting it logged daily 404s in Bing Webmaster Tools.
    */
   static async submitSitemaps(host: string = PRIMARY_HOST, trigger: IndexNowTrigger = 'sitemap-regen'): Promise<IndexNowResponse> {
+    if (process.env.INDEXNOW_SITEMAP_SUBMISSIONS_ENABLED !== 'true') {
+      return { success: false, error: 'Sitemap submission is paused' };
+    }
     const sitemapUrls = [
       `https://${host}/sitemap-index.xml`,
     ];

@@ -583,8 +583,10 @@ export async function runScheduledManifestRefreshTick(
   // (added in task #201). Failures are logged but never fail the cron.
   if (result.built && (result.activatedCount ?? 0) > 0) {
     try {
-      await IndexNowService.submitSitemaps(undefined, 'sitemap-regen');
-      logger.log(`📣 manifest-builder: IndexNow sitemap ping fired after scheduled rebuild (activated=${result.activatedCount})`);
+      const submission = await IndexNowService.submitSitemaps(undefined, 'sitemap-regen');
+      if (submission.success) {
+        logger.log(`📣 manifest-builder: IndexNow sitemap ping fired after scheduled rebuild (activated=${result.activatedCount})`);
+      }
     } catch (err: any) {
       logger.error('manifest-builder: IndexNow sitemap ping failed after scheduled rebuild:', err?.message ?? err);
     }
