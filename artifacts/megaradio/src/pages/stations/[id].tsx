@@ -268,7 +268,6 @@ export default function StationDetails() {
     void playStation(station);
   }, [apiStation, currentStation?._id, isHydrated, playStation, station]);
   const stationEditorial = getStationEditorial(station, language, window.location.pathname);
-  const listeningGuide = stationEditorial?.kind === 'reviewed' ? stationEditorial.listeningGuide : undefined;
   const [chatStationId, setChatStationId] = useState<string | null>(null);
   const chatTrigger = useRef<HTMLButtonElement>(null);
   const chatOpen = Boolean(station && chatStationId === station._id);
@@ -748,16 +747,6 @@ export default function StationDetails() {
               </div>
             </div>
           </div>
-
-          {listeningGuide && (
-            <section className="container mx-auto space-y-2 py-4 text-white" aria-labelledby="station-listening-guide">
-              <h2 id="station-listening-guide" className="text-lg font-bold">{listeningGuide.question}</h2>
-              <p className="max-w-3xl text-sm leading-relaxed text-[#D6D6D6]">{listeningGuide.answer}</p>
-              <Link href={listeningGuide.helpLink.href} className="inline-block text-sm text-[#FF4199] underline underline-offset-4">
-                {listeningGuide.helpLink.label}
-              </Link>
-            </section>
-          )}
 
           <section className="station-about" aria-labelledby="station-about-title">
             <div className="container station-about__layout">

@@ -12,11 +12,6 @@ export interface ReviewedStationEditorial {
   summary: string;
   title?: string;
   metaDescription?: string;
-  listeningGuide?: {
-    question: string;
-    answer: string;
-    helpLink: StationEditorialLink;
-  };
   sections: readonly {
     heading: string;
     paragraphs: readonly string[];

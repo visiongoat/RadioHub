@@ -128,7 +128,14 @@ it('renders identical reviewed text and links in initial HTML and React for the 
     expect(Array.from(server.querySelectorAll('a'), node => [node.target, node.rel]), item.path)
       .toEqual(Array.from(client.querySelectorAll('a'), node => [node.target, node.rel]));
     expect(server.querySelector('.station-editorial')).toHaveAttribute('lang', item.language);
-    expect(server.querySelectorAll('details')).toHaveLength(item.questions.length);
+    const faq = 'section[aria-labelledby="station-editorial-questions"]';
+    for (const rendered of [server, client]) {
+      const section = rendered.querySelector(faq);
+      expect(section?.querySelectorAll('details').length ?? 0, item.path).toBe(item.questions.length);
+      if (item.questions.length > 0) {
+        expect(section?.querySelector('h2')?.id, item.path).toBe('station-editorial-questions');
+      }
+    }
   }
 });
 

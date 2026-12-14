@@ -2706,7 +2706,6 @@ export class SeoRenderer {
       
       case 'station': {
         const editorial = getStationEditorial(stationData, language, additionalData?.stationEditorialPath);
-        const listeningGuide = editorial?.kind === 'reviewed' ? editorial.listeningGuide : undefined;
         content = `
           <main>
             <h1>${this.escapeHtml(h1Text)}</h1>
@@ -2730,12 +2729,6 @@ export class SeoRenderer {
                   <figcaption>${caption}</figcaption>
                 </figure>`;
                 })()}
-                ${listeningGuide ? `
-                <section aria-labelledby="station-listening-guide">
-                  <h2 id="station-listening-guide">${this.escapeHtml(listeningGuide.question)}</h2>
-                  <p>${this.escapeHtml(listeningGuide.answer)}</p>
-                  <a href="${this.escapeHtml(listeningGuide.helpLink.href)}">${this.escapeHtml(listeningGuide.helpLink.label)}</a>
-                </section>` : ''}
                 <!-- AI-Generated Description (unique per station) -->
                 <h2>${this.escapeHtml(getStationPageCopy(language, translations).about)}</h2>
                 <!-- DALGA 4: H1-keyword echo intro (single sentence, station-specific interpolation: name + country) -->
