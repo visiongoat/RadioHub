@@ -32,6 +32,13 @@ test('the full reviewed cohort has matching visible and structured descriptions 
     const visibleText = Array.from(dom.window.document.querySelectorAll('p'),
       (node: any) => node.textContent).join(' ').replace(/\s+/gu, ' ').trim();
     assert.ok(visibleText.includes(editorial.summary.replace(/\s+/gu, ' ').trim()), editorial.path);
+    if (editorial.listeningGuide) {
+      const guide = dom.window.document.querySelector('section[aria-labelledby="station-listening-guide"]');
+      assert.equal(guide?.querySelector('h2')?.textContent, editorial.listeningGuide.question);
+      assert.equal(guide?.querySelector('p')?.textContent, editorial.listeningGuide.answer);
+      assert.equal(guide?.querySelector('a')?.getAttribute('href'), editorial.listeningGuide.helpLink.href);
+      assert.ok(body.indexOf('id="station-listening-guide"') < body.indexOf('class="station-editorial"'));
+    }
     dom.window.close();
     assert.ok(!body.includes('Old unreviewed copy.'), editorial.path);
     for (const section of editorial.sections) for (const paragraph of section.paragraphs) {

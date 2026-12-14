@@ -333,7 +333,7 @@ describe('content administration regressions', () => {
     data['/api/seo/page-data'] = new Error('Unavailable');
     show(<SeoPreview />);
     await screen.findByText(/could not.*load|Failed to load/i);
-    expect(qc.getQueryCache().find({ queryKey: ['/api/seo/page-data', { url: '/en' }] })?.state.status).toBe('error');
+    expect(qc.getQueryCache().find({ queryKey: ['/api/seo/page-data', { url: '/en', metadataEditor: '1' }] })?.state.status).toBe('error');
     expect(screen.queryByText('No SEO data available')).not.toBeInTheDocument();
   });
 
@@ -348,7 +348,7 @@ describe('content administration regressions', () => {
     show(<SeoPreview />);
     fireEvent.change(screen.getByLabelText('Page address'), { target: { value: '/tr/istasyon/kral-fm' } });
     fireEvent.click(screen.getByRole('button', { name: 'Preview page' }));
-    await waitFor(() => expect(qc.getQueryState(['/api/seo/page-data', { url: '/tr/istasyon/kral-fm' }])?.status).toBe('success'));
+    await waitFor(() => expect(qc.getQueryState(['/api/seo/page-data', { url: '/tr/istasyon/kral-fm', metadataEditor: '1' }])?.status).toBe('success'));
     fireEvent.change(await screen.findByLabelText('Search title'), { target: { value: 'Kral FM canlı' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save draft' }));
     expect(await screen.findByText('Draft saved.')).toBeInTheDocument();

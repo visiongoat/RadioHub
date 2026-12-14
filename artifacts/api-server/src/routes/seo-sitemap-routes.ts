@@ -504,9 +504,15 @@ export async function registerSeoSitemapRoutes(app: Express, deps: any, options?
         res.status(410).set('Cache-Control', 'no-store').json({ error: 'Station unavailable' });
         return;
       }
+      if (req.query.metadataEditor === '1') {
+        res.set('Cache-Control', 'no-store').json({
+          seoTags: normalizeSeoTitleTags(seoData.seoTags),
+          seoMetadataTarget: seoRenderer.getSeoMetadataTarget(seoData),
+        });
+        return;
+      }
       // The SPA needs page metadata and the same structured-data objects as
       // SSR, not duplicate translation dictionaries or full station records.
-      // The admin SEO preview retains the full response without slim=1.
       if (String(req.query.slim || '') === '1') {
         const stationDirectory = seoRenderer.buildStationDirectoryData(seoData);
         if (seoData.pageData?.pageType === 'stations' && isStationDirectoryPath(seoData.cleanPath)

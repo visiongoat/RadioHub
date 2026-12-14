@@ -152,12 +152,12 @@ export default function SeoPreview() {
   const url = pagePath || `/${selectedLanguage}`;
   
   const { data: seoData, isLoading, error, isFetching } = useQuery<SeoData>({
-    queryKey: ['/api/seo/page-data', { url }],
+    queryKey: ['/api/seo/page-data', { url, metadataEditor: '1' }],
     retry: false,
   });
 
   const handleRefresh = () => {
-    queryClient.invalidateQueries({ queryKey: ['/api/seo/page-data', { url }] });
+    queryClient.invalidateQueries({ queryKey: ['/api/seo/page-data', { url, metadataEditor: '1' }] });
   };
 
   const hreflangCount = seoData?.seoTags?.hreflangs?.filter(tag => tag.hreflang !== 'x-default').length || 0;

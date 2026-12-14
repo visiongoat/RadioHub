@@ -3974,13 +3974,15 @@ export const REVIEWED_STATION_EDITORIALS: readonly ReviewedStationEditorial[] = 
     "slug": "kral-fm",
     "language": "tr",
     "summary": "Kral FM, arabesk ve fanteziyi Türk halk ve sanat müziğiyle birleştiren bir radyo. Eski kayıtlarla yeni şarkılara birlikte yer veriyor. 1992'de başlayan yayın, Türkçe pop odaklı Kral Pop'tan ayrı bir istasyon.",
+    "listeningGuide": {
+      "question": "Kral FM’i internetten nasıl dinlerim?",
+      "answer": "Telefonunda, tabletinde veya bilgisayarında Kral FM logosunun yanındaki Çal düğmesine basarak yayını doğrudan tarayıcıda ücretsiz dinleyebilirsin.",
+      "helpLink": {
+        "label": "Kral FM yayını açılmadığında yapılacak kontroller",
+        "href": "/tr/blog/kral-fm-canli-dinle-sorunlari"
+      }
+    },
     "sections": [
-      {
-        "heading": "Kral FM’i internetten nasıl dinlerim?",
-        "paragraphs": [
-          "Bu sayfayı telefonunda, tabletinde veya bilgisayarında açıp Kral FM logosunun yanındaki çal düğmesine bas. Dinlemeye başlamak için uygulama indirmen veya hesap açman gerekmez."
-        ]
-      },
       {
         "heading": "Arabesk, fantezi ve geleneksel türler",
         "paragraphs": [
@@ -4049,10 +4051,6 @@ export const REVIEWED_STATION_EDITORIALS: readonly ReviewedStationEditorial[] = 
       }
     ],
     "relatedLinks": [
-      {
-        "label": "Kral FM yayını açılmadığında yapılacak kontroller",
-        "href": "/tr/blog/kral-fm-canli-dinle-sorunlari"
-      },
       {
         "label": "Kral Pop: Türkçe pop yayını",
         "href": "/tr/istasyon/kral-pop"

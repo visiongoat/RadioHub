@@ -222,8 +222,10 @@ export interface StaticPageData {
   translations: Record<string, string>;
   pageData?: any;
   urlTranslations?: Map<string, string>;
-  seoMetadataTarget?: { pageType: string; routeKey: string; language: string };
 }
+
+type SeoMetadataTarget = { pageType: string; routeKey: string; language: string };
+const seoMetadataTargets = new WeakMap<StaticPageData, SeoMetadataTarget>();
 
 // Task #127: pure URL helpers live in `seo/url-helpers.ts` so the soft-404
 // regression test suite can import them without booting the renderer
@@ -244,6 +246,9 @@ import {
 } from './seo/url-helpers';
 
 export class SeoRenderer {
+  getSeoMetadataTarget(page: StaticPageData): SeoMetadataTarget | undefined {
+    return seoMetadataTargets.get(page);
+  }
   
   async getTranslationsForLanguage(language: string, signal?: AbortSignal): Promise<Record<string, string>> {
     const cached = performanceCache.getTranslations(language);
@@ -1826,17 +1831,12 @@ export class SeoRenderer {
     }
 
     // Compile the static page data
-    const pageData = {
+    const pageData: StaticPageData = {
       language,
       cleanPath,
       seoTags,
       translations,
       urlTranslations,
-      ...(!stationNotFound && !langRedirectUrl && !seoTags.noIndex
-        && (pageType === 'home' ? cleanPath === '/' : Boolean(routeKey))
-        && (pageType !== 'stations' || catalogPage === 1)
-        && (!stationData || !isStationInformationPage(stationData))
-        ? { seoMetadataTarget: { pageType: dbPageType, routeKey, language } } : {}),
       pageData: {
         pageType,
         station: stationData,
@@ -1857,6 +1857,12 @@ export class SeoRenderer {
         ...(stationDbErrorFlag ? { stationDbError: true } : {}),
       }
     };
+    if (!stationNotFound && !langRedirectUrl && !seoTags.noIndex
+      && (pageType === 'home' ? cleanPath === '/' : Boolean(routeKey))
+      && (pageType !== 'stations' || catalogPage === 1)
+      && (!stationData || !isStationInformationPage(stationData))) {
+      seoMetadataTargets.set(pageData, { pageType: dbPageType, routeKey, language });
+    }
     
     // A failed lookup must be retried on the very next request. Caching its
     // synthetic data kept healthy station URLs unavailable after PG recovered.
@@ -2698,7 +2704,9 @@ export class SeoRenderer {
         break;
       }
       
-      case 'station':
+      case 'station': {
+        const editorial = getStationEditorial(stationData, language, additionalData?.stationEditorialPath);
+        const listeningGuide = editorial?.kind === 'reviewed' ? editorial.listeningGuide : undefined;
         content = `
           <main>
             <h1>${this.escapeHtml(h1Text)}</h1>
@@ -2722,11 +2730,17 @@ export class SeoRenderer {
                   <figcaption>${caption}</figcaption>
                 </figure>`;
                 })()}
+                ${listeningGuide ? `
+                <section aria-labelledby="station-listening-guide">
+                  <h2 id="station-listening-guide">${this.escapeHtml(listeningGuide.question)}</h2>
+                  <p>${this.escapeHtml(listeningGuide.answer)}</p>
+                  <a href="${this.escapeHtml(listeningGuide.helpLink.href)}">${this.escapeHtml(listeningGuide.helpLink.label)}</a>
+                </section>` : ''}
                 <!-- AI-Generated Description (unique per station) -->
                 <h2>${this.escapeHtml(getStationPageCopy(language, translations).about)}</h2>
                 <!-- DALGA 4: H1-keyword echo intro (single sentence, station-specific interpolation: name + country) -->
                 ${(() => {
-                  if (getStationEditorial(stationData, language, additionalData?.stationEditorialPath) && !isStationInformationPage(stationData)) return '';
+                  if (editorial && !isStationInformationPage(stationData)) return '';
                   const introTemplate = getStationPageCopy(language, translations, stationData).intro;
                   const stationName = stationData.name || 'Radio Station';
                   const country = getStationCountryName(stationData, language);
@@ -2736,7 +2750,7 @@ export class SeoRenderer {
                   return `<p class="station-intro">${this.escapeHtml(introText)}</p>`;
                 })()}
                 ${(() => {
-                  const fullText = getStationEditorial(stationData, language, additionalData?.stationEditorialPath)?.summary
+                  const fullText = editorial?.summary
                     ?? selectStationVisibleDescription(stationData, language, getStationCountryName(stationData, "en"));
                   if (fullText && fullText.length > 300) {
                     // Require whitespace after sentence punctuation so URL tokens
@@ -2891,7 +2905,8 @@ export class SeoRenderer {
           </main>
         `;
         break;
-      
+      }
+
       case 'genres':
         {
           const genreName = additionalData?.genreName ? genreDisplayName({ slug: additionalData.genreSlug, name: additionalData.genreName }, language) : '';

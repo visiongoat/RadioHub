@@ -78,16 +78,17 @@ test('SEO editor identity uses the resolved locale and applies overrides only to
   const title = 'MegaRadio Türkçe yayın rehberi';
   metadataEntries.set('static:stations:tr', { title, description: 'Türkiye dahil canlı radyo istasyonlarını keşfet.' });
   const turkish = await renderer.renderStaticPage('/tr/istasyonlar', origin);
-  assert.deepEqual(turkish.seoMetadataTarget, { pageType: 'static', routeKey: 'stations', language: 'tr' });
+  assert.deepEqual(renderer.getSeoMetadataTarget(turkish), { pageType: 'static', routeKey: 'stations', language: 'tr' });
+  assert.equal(Object.hasOwn(turkish, 'seoMetadataTarget'), false);
   assert.equal(turkish.seoTags.title, title);
   const second = await renderer.renderStaticPage('/tr/istasyonlar?page=2', origin);
-  assert.equal(second.seoMetadataTarget, undefined);
+  assert.equal(renderer.getSeoMetadataTarget(second), undefined);
   assert.notEqual(second.seoTags.title, title);
   const english = await renderer.renderStaticPage('/en/stations', origin);
-  assert.equal(english.seoMetadataTarget?.language, 'en');
+  assert.equal(renderer.getSeoMetadataTarget(english)?.language, 'en');
   assert.notEqual(english.seoTags.title, title);
   const homepage = await renderer.renderStaticPage('/tr', origin);
-  assert.deepEqual(homepage.seoMetadataTarget, { pageType: 'homepage', routeKey: '', language: 'tr' });
+  assert.deepEqual(renderer.getSeoMetadataTarget(homepage), { pageType: 'homepage', routeKey: '', language: 'tr' });
 });
 
 for (const language of ACTIVE_SITEMAP_LANGUAGES) {
