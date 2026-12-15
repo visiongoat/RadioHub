@@ -11,7 +11,7 @@ import { useAccountNotifications } from '@/hooks/useAccountNotifications';
 import { useUnreadMessageCount } from '@/hooks/useUnreadMessageCount';
 import { tvPairingLoginReturnTo, withAuthReturnTo } from '@/lib/safe-auth-return';
 import { Link, useLocation } from "wouter";
-import { User } from "lucide-react";
+import { PanelLeftClose, PanelLeftOpen, User } from "lucide-react";
 import { useGlobalPlayer } from "@/hooks/useGlobalPlayer";
 import { useAuth } from "@/hooks/useAuth";
 import { UserMenuDropdown } from "@/components/ui/UserMenuDropdown";
@@ -26,6 +26,7 @@ import { getQuickSearchCopy } from '@/lib/quick-search-copy';
 import { requestHomeSearch, revealSearchResult } from '@/lib/home-search';
 import { useTranslation } from "@/hooks/useTranslation";
 import { getProfileNavCopy } from '@/lib/profile-nav-copy';
+import { MessagesNavigationContext } from './messages-navigation';
 import { logoutAccount } from '@/lib/logout';
 import { toast } from '@/hooks/use-toast';
 import { useSeoRouting } from "@/hooks/useSeoRouting";
@@ -80,6 +81,8 @@ export default function RadioHeader({
   const { getLocalizedUrl, cleanPath, englishPath, navigateTranslated, currentLanguage } = useSeoRouting();
   const quickSearchCopy = getQuickSearchCopy(currentLanguage);
   const profileNavCopy = getProfileNavCopy(currentLanguage);
+  const messagesNavigation = useContext(MessagesNavigationContext);
+  const messagesNavigationLabel = messagesNavigation?.expanded ? profileNavCopy.collapse : profileNavCopy.expand;
   const englishProfileNav = getProfileNavCopy('en');
   const profileNavLabel = (key: string, name: keyof typeof profileNavCopy) => {
     const value = localeTranslations?.[key]?.trim();
@@ -971,6 +974,13 @@ export default function RadioHeader({
             </div>
 
             <div className="flex shrink-0 items-center gap-3 min-[1400px]:gap-[15px]">
+              {messagesNavigation && isAuthenticated && (
+                <button type="button" className="hidden size-[38px] shrink-0 items-center justify-center rounded-md bg-[#202020] text-white hover:bg-[#303030] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#ff4199] lg:inline-flex"
+                  aria-expanded={messagesNavigation.expanded} aria-controls="profile-sidebar"
+                  aria-label={messagesNavigationLabel} title={messagesNavigationLabel} onClick={messagesNavigation.toggle}>
+                  {messagesNavigation.expanded ? <PanelLeftClose size={20} aria-hidden="true" /> : <PanelLeftOpen size={20} aria-hidden="true" />}
+                </button>
+              )}
               {/* Mobile and tablet account controls */}
               {!authLoading && isAuthenticated && (
                 <div className="flex h-[45px] items-center gap-[17px] xl:hidden">
