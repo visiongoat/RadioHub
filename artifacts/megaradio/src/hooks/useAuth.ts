@@ -12,6 +12,7 @@ export interface User {
   status: string;
   avatar?: string;
   location?: string;
+  bio?: string;
   profileSocial?: ProfileSocial;
   followersCount?: number;
   followingCount?: number;
