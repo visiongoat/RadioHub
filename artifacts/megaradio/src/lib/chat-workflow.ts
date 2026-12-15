@@ -7,6 +7,26 @@ export function getChatWorkflowCopy(language: string) {
   return { ...translations.en, ...translations[locale] };
 }
 
+export function groupGenreLabel(copy: ReturnType<typeof getChatWorkflowCopy>, slug: string) {
+  return copy[`group_music_${slug}` as ChatWorkflowLabel] ?? slug.replaceAll('-', ' ').replace(/^./, char => char.toUpperCase());
+}
+
+export interface GroupRadioPresence {
+  userId: string;
+  groupId: string;
+  stationId: string;
+  name: string;
+  logo?: string;
+  expiresAt: number;
+}
+
+export interface WebGroupMember {
+  user: ChatContact;
+  role: 'admin' | 'member';
+  status: 'active' | 'invited';
+  listening?: GroupRadioPresence;
+}
+
 export interface ChatContact {
   _id: string;
   username: string;
@@ -24,6 +44,10 @@ export interface WebChatGroup {
   avatar?: string;
   status: 'active' | 'invited' | 'left';
   memberCount?: number;
+  members?: WebGroupMember[];
+  role?: 'admin' | 'member';
+  genres?: string[];
+  createdBy?: string;
   lastMessage?: string;
   lastMessageDeleted?: boolean;
   lastSender?: string;
