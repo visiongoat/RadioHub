@@ -2,8 +2,10 @@ import type { Express } from 'express';
 import { requireAuth } from '../middleware/auth';
 import { pgRecordListening } from '../data/postgres-listening-store';
 import { logger } from '../utils/logger';
+import { registerSocialListeningRoutes } from './social-listening-routes';
 
 export function registerListeningRoutes(app: Express): void {
+  registerSocialListeningRoutes(app);
   app.post('/api/listening/record', requireAuth, async (req, res) => {
     const { stationId, stationName, listenDuration, country, genre, recordId, userId: ownerId } = req.body || {};
     const userId = String((req as any).user._id);
