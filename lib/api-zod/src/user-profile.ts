@@ -24,6 +24,7 @@ export const profileFieldsSchema = z.object({
 });
 
 export const authProfileSchema = profileFieldsSchema.omit({ avatar: true, bio: true }).extend({
+  bio: z.string().trim().max(160).optional(),
   password: z.string().refine(value => !value.trim() || (value.length >= 8 && utf8Bytes(value) <= 72), 'Password must be at least 8 characters and at most 72 bytes').optional(),
 });
 

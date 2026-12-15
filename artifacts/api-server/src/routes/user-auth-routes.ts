@@ -1103,6 +1103,7 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
                     email: user.email,
                     role: user.role,
                     avatar: user.avatar,
+                    bio: user.bio ?? '',
                 }
             });
         }
@@ -1441,6 +1442,7 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
                 location: user.location,
                 isPublicProfile: user.isPublicProfile,
                 preferences: user.preferences,
+                bio: user.bio ?? '',
                 notificationSettings: notificationSettingsFor(user),
                 profileSocial: parseProfileSocial(user.profileSocial),
                 followersCount: actualFollowersCount,
@@ -1528,6 +1530,7 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
                 location: user.location,
                 isPublicProfile: user.isPublicProfile,
                 preferences: user.preferences,
+                bio: user.bio ?? '',
                 followersCount: user.followersCount,
                 followingCount: user.followingCount,
                 favoriteStationsCount: user.favoriteStationsCount,

@@ -358,6 +358,7 @@ If you have any questions about this privacy policy or our data practices, pleas
           role: user.role,
           followersCount: actualFollowersCount,
           followingCount: actualFollowingCount,
+          bio: user.bio ?? '',
           favoriteStationsCount: user.favoriteStationsCount || 0,
           totalListeningTime: user.totalListeningTime || 0,
           isPublicProfile: user.isPublicProfile,
