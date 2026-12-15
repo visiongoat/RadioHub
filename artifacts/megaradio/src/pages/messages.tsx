@@ -1,8 +1,10 @@
 import { ChatRadioMessage } from '@/components/chat-radio-message';
 import { ChatGroupPresence } from '@/components/chat-group-presence';
 import type { DiscoveryStation } from '@/lib/chat-group-discovery';
-import { parseRadioGift } from '@/lib/chat-radio';
-import { Fragment, Suspense, lazy, useState, useEffect, useLayoutEffect, useRef, useCallback } from "react";
+import { RADIO_CAPTION_LIMIT, makeRadioGiftRequest, parseRadioGift } from '@/lib/chat-radio';
+import type { StationWithCountry as Station } from '@workspace/db-shared/schema';
+import { StationLogo } from '@/components/ui/station-logo';
+import { Fragment, Suspense, lazy, useState, useEffect, useLayoutEffect, useRef, useCallback, useId } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Search, Circle, CheckCheck, Users, MessageCircle, ArrowLeft, ArrowDown, Camera, ImagePlus, Smile, X, SquarePen, UsersRound, MoreHorizontal, Pin, Trash2 } from "lucide-react";
 import { Link, useLocation, useSearch } from 'wouter';
@@ -24,9 +26,11 @@ import { gifReference, recordGifShare, type ChatGif } from '@/lib/chat-gifs';
 import type { InboxMessagePreview } from '@/hooks/useUnreadMessageCount';
 import './messages.css';
 import './chat-group.css';
+import './chat-radio-picker.css';
 
+const ChatStationPicker = lazy(() => import('@/components/chat-station-picker'));
 const ChatGroupInfo = lazy(() => import('@/components/chat-group-info'));
-const ChatGroupFrequency = lazy(() => import('@/components/chat-group-frequency'));
+const ChatFrequency = lazy(() => import('@/components/chat-group-frequency'));
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -183,12 +187,12 @@ function ConvItem({ conv, active, onClick, language }: { conv: Conversation; act
 
 // ─── Message Bubble ───────────────────────────────────────────────────────────
 
-function Bubble({ msg, isOwn, isLast, language, peerExpiresAt, onGroupListen }: { msg: Message; isOwn: boolean; isLast: boolean; language: string; peerExpiresAt?:number; onGroupListen?:(stationId:string)=>void }) {
+function Bubble({ msg, isOwn, isLast, language, peerExpiresAt, onGroupListen, sharedWhileListening }: { msg: Message; isOwn: boolean; isLast: boolean; language: string; peerExpiresAt?:number; sharedWhileListening?: boolean; onGroupListen?:(stationId:string)=>void }) {
   if(msg.deletedAt)return <div className={`flex ${isOwn?'justify-end':'justify-start'} chat-message-row`}><div className="rounded-2xl bg-white/5 px-4 py-3 text-sm italic text-gray-400">{language.startsWith('tr')?'Bu mesaj silindi':language.startsWith('de')?'Diese Nachricht wurde gelöscht':'This message was deleted'}</div></div>;
   const isEmoji = msg.messageType === 'emoji';
   const isImage = msg.messageType === 'image' && msg.imageUrl;
 
-  if(msg.messageType==='station')return <div className={`flex ${isOwn?'justify-end':'justify-start'} chat-message-row`}><ChatRadioMessage content={msg.content} messageId={msg._id} language={language} peerExpiresAt={peerExpiresAt} onGroupListen={onGroupListen}/></div>;
+  if(msg.messageType==='station')return <div className={`flex ${isOwn?'justify-end':'justify-start'} chat-message-row`}><ChatRadioMessage content={msg.content} messageId={msg._id} language={language} peerExpiresAt={peerExpiresAt} onGroupListen={onGroupListen} sharedWhileListening={sharedWhileListening}/></div>;
   if(msg.messageType==='audio')return <div className={`flex ${isOwn?'justify-end':'justify-start'} chat-message-row`}><div className="rounded-2xl bg-white/5 p-3"><audio controls preload="none" src={/^\/uploads\/chat\/voice-[a-z0-9_-]+\.(?:m4a|webm|ogg)$/i.test(msg.imageUrl||'')?msg.imageUrl:undefined} aria-label="Voice message"/><span className="text-[10px] text-gray-400">{new Date(msg.createdAt).toLocaleTimeString(language,{hour:'2-digit',minute:'2-digit'})}</span></div></div>;
   if (isEmoji) {
     return (
@@ -338,10 +342,12 @@ function MessagesSession({ myId, dock, groupPage }: {
   const [localMsgs, setLocalMsgs] = useState<Message[]>([]);
   const [wsOk, setWsOk] = useState(false);
   const [tab, setTab] = useState<"chats" | "contacts">("chats");
-  const [groupPanel, setGroupPanel] = useState<'info' | 'frequency' | 'invite' | null>(null);
+  const [groupPanel, setGroupPanel] = useState<'info' | 'invite' | null>(null);
+  const [frequencyOpen, setFrequencyOpen] = useState(false);
+  const [discoveryMessageId, setDiscoveryMessageId] = useState<string>();
   const [groupStation, setGroupStation] = useState<string>();
   const groupNameTrigger = useRef<HTMLButtonElement>(null);
-  const groupFrequencyTrigger = useRef<HTMLButtonElement>(null);
+  const frequencyTrigger = useRef<HTMLButtonElement>(null);
   const [startMode, setStartMode] = useState<'direct' | 'group' | null>(null);
   const [showArchived, setShowArchived] = useState(false);
   const startTrigger = useRef<HTMLElement | null>(null);
@@ -353,7 +359,10 @@ function MessagesSession({ myId, dock, groupPage }: {
   const messageOpenRef = useRef<string | null>(null);
   const mediaCopy = getChatMediaCopy(language);
   const [selectedGif, setSelectedGif] = useState<ChatGif | null>(null);
-  const [mediaPicker, setMediaPicker] = useState<'gif' | 'emoji' | null>(null);
+  const [mediaPicker, setMediaPicker] = useState<'gif' | 'emoji' | 'radio' | null>(null);
+  const [selectedRadio, setSelectedRadio] = useState<Station | null>(null);
+  const radioPickerId = useId();
+  const radioCaptionTooLong = Boolean(selectedRadio && input.trim().length > RADIO_CAPTION_LIMIT);
   const [imagePreview, setImagePreview] = useState<string | null>(null);
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [photoOnce, setPhotoOnce] = useState(false);
@@ -379,6 +388,7 @@ function MessagesSession({ myId, dock, groupPage }: {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const emojiButtonRef = useRef<HTMLButtonElement>(null);
   const gifButtonRef = useRef<HTMLButtonElement>(null);
+  const radioButtonRef = useRef<HTMLButtonElement>(null);
   const typingTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const searchTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const hbInterval = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
@@ -406,7 +416,7 @@ function MessagesSession({ myId, dock, groupPage }: {
     setLocalMsgs([]);
     setOlderMessages([]); setOlderHasMore(null); setLoadingOlder(false);
     setInput(readDraft(draftKey)); setAwayFromLatest(false); setSendError('');
-    setImageFile(null); setImagePreview(null); setPhotoOnce(false); setCameraOpen(false); setSelectedGif(null); setMediaPicker(null);
+    setImageFile(null); setImagePreview(null); setPhotoOnce(false); setCameraOpen(false); setSelectedGif(null); setSelectedRadio(null); setMediaPicker(null);
     setReply(null); setSelectedMessages([]); setDeleteTargets([]); setActionError(''); setDetachedHistory(false);
     // Tell server which conversation we're viewing so it skips notifications for active chats
     const ws = wsRef.current;
@@ -461,28 +471,17 @@ function MessagesSession({ myId, dock, groupPage }: {
     refetchInterval: groupPanel === 'info' && !wsOk ? 15_000 : false,
   });
   const group = groupInfo.data?.group;
-  useEffect(() => { setGroupPanel(null); setGroupStation(undefined); }, [activeId, visible]);
+  useEffect(() => {
+    setGroupPanel(null);
+    setGroupStation(undefined);
+    setFrequencyOpen(false);
+    setDiscoveryMessageId(undefined);
+  }, [activeId, visible]);
   const refreshGroupInfo = async () => {
     await Promise.all([
       qc.invalidateQueries({ queryKey: groupIdentityKey(myId, activeId) }),
       qc.invalidateQueries({ queryKey: groupInboxKey(myId) }),
     ]);
-  };
-  const shareGroupStation = async (station: DiscoveryStation) => {
-    if (!activeId || group?.status !== 'active' || busyRef.current || selectedIdRef.current !== activeId) throw new Error('Group unavailable');
-    busyRef.current = true;
-    try {
-      await apiRequest('POST', conversationPath(activeId), {
-        body: { messageType: 'station', content: JSON.stringify({ version: 1, stationId: station._id, intent: 'together' }) },
-        headers: oauthBearerHeader(),
-      });
-      if (mountedRef.current && selectedIdRef.current === activeId) {
-        setGroupStation(station._id);
-        setDetachedHistory(false);
-      }
-      void qc.invalidateQueries({ queryKey: [conversationPrefix, myId, activeId] });
-      void qc.invalidateQueries({ queryKey: groupInboxKey(myId) });
-    } finally { busyRef.current = false; }
   };
   const canRead = !isGroup || group?.status === 'active' || group?.status === 'left';
   const invalidateGroup = (id: string) => {
@@ -518,6 +517,24 @@ function MessagesSession({ myId, dock, groupPage }: {
     retry: 1,
   });
   const canCompose = isGroup ? group?.status === 'active' : !!chatData && chatData.canSend !== false;
+  const shareDiscoveredStation = async (station: DiscoveryStation) => {
+    if (!activeId || !canCompose || busyRef.current || activeIdRef.current !== activeId) throw new Error('Conversation unavailable');
+    busyRef.current = true;
+    try {
+      const response = await apiRequest('POST', isGroup ? conversationPath(activeId) : '/api/messages/send', {
+        body: { ...(!isGroup && { toUserId: activeId }), messageType: 'station', content: makeRadioGiftRequest(station._id) },
+        headers: oauthBearerHeader(),
+      });
+      const result = isGroup ? undefined : await response.json().catch(() => undefined) as { message?: Message } | undefined;
+      if (mountedRef.current && activeIdRef.current === activeId) {
+        if (isGroup) setGroupStation(station._id);
+        else setDiscoveryMessageId(result?.message?._id);
+        setDetachedHistory(false);
+      }
+      void qc.invalidateQueries({ queryKey: [conversationPrefix, myId, activeId] });
+      void qc.invalidateQueries({ queryKey: isGroup ? groupInboxKey(myId) : ['/api/messages/conversations', myId] });
+    } finally { busyRef.current = false; }
+  };
 
   const convs = convsData?.conversations ?? [];
   const contacts = contactsData?.contacts ?? [];
@@ -749,7 +766,7 @@ function MessagesSession({ myId, dock, groupPage }: {
   // ─── Send mutation ─────────────────────────────────────────────────────────
 
   const sendMut = useMutation({
-    mutationFn: ({ toUserId, content, messageType, imageUrl, replyToId }: { toUserId: string; content: string; messageType: 'text' | 'image' | 'emoji' | 'gif'; imageUrl?: string; gif?: ChatGif; draft?: string; replyToId?: string }) =>
+    mutationFn: ({ toUserId, content, messageType, imageUrl, replyToId }: { toUserId: string; content: string; messageType: 'text' | 'image' | 'emoji' | 'gif' | 'station'; imageUrl?: string; gif?: ChatGif; draft?: string; replyToId?: string }) =>
       apiRequest('POST', isGroup ? conversationPath(toUserId) : '/api/messages/send', {
         body: { ...(!isGroup && { toUserId }), content, messageType, imageUrl, replyToId }, headers: oauthBearerHeader(),
       }),
@@ -762,6 +779,7 @@ function MessagesSession({ myId, dock, groupPage }: {
         setInput(current => current.trim() === sentDraft ? '' : current);
         if (data.messageType === 'gif') setSelectedGif(current => current?.slug === data.gif?.slug ? null : current);
         if (data.messageType === 'image') cancelImage();
+        if (data.messageType === 'station') setSelectedRadio(null);
         setReply(current => current?._id === data.replyToId ? null : current);
         setDetachedHistory(false);
       }
@@ -955,7 +973,7 @@ function MessagesSession({ myId, dock, groupPage }: {
   function selectImage(file: File) {
     if (!['image/jpeg', 'image/png', 'image/gif', 'image/webp'].includes(file.type)) { setSendError(mediaCopy.format); return; }
     if (file.size > 5 * 1024 * 1024) { setSendError(mediaCopy.size); return; }
-    setSendError(''); setSelectedGif(null); setMediaPicker(null);
+    setSendError(''); setSelectedGif(null); setSelectedRadio(null); setMediaPicker(null);
     setPhotoOnce(false); setImageFile(file); setImagePreview(null);
     const revision = ++imageRevision.current;
     const partnerId = selectedIdRef.current;
@@ -1001,7 +1019,8 @@ function MessagesSession({ myId, dock, groupPage }: {
 
   const closeMediaPicker = () => {
     setMediaPicker(null);
-    (mediaPicker === 'emoji' ? emojiButtonRef : gifButtonRef).current?.focus({ preventScroll: true });
+    const trigger = mediaPicker === 'radio' ? radioButtonRef : mediaPicker === 'emoji' ? emojiButtonRef : gifButtonRef;
+    trigger.current?.focus({ preventScroll: true });
   };
   const insertEmoji = (emoji: string) => {
     const editor = inputRef.current;
@@ -1009,7 +1028,7 @@ function MessagesSession({ myId, dock, groupPage }: {
     const start = editor.selectionStart;
     const end = editor.selectionEnd;
     const next = input.slice(0, start) + emoji + input.slice(end);
-    if (next.length > 2000) return;
+    if (next.length > (selectedRadio ? RADIO_CAPTION_LIMIT : 2000)) return;
     setInput(next);
     writeDraft(draftKey, next);
     emitTyping();
@@ -1019,7 +1038,42 @@ function MessagesSession({ myId, dock, groupPage }: {
       editor.setSelectionRange(start + emoji.length, start + emoji.length);
     });
   };
-  const selectGif = (gif: ChatGif) => { cancelImage(); setSendError(''); setSelectedGif(gif); closeMediaPicker(); };
+  const selectGif = (gif: ChatGif) => {
+    cancelImage();
+    setSendError('');
+    setSelectedRadio(null);
+    setSelectedGif(gif);
+    closeMediaPicker();
+  };
+  const selectRadio = (station: Station) => {
+    if (busyRef.current) return;
+    cancelImage();
+    setSelectedGif(null);
+    setSendError('');
+    setSelectedRadio(station);
+    closeMediaPicker();
+  };
+  const sendFromComposer = () => {
+    if (selectedRadio) {
+      if (!activeId || !canCompose || busyRef.current || radioCaptionTooLong) return;
+      const draft = input.trim();
+      busyRef.current = true;
+      setSendError('');
+      sendMut.mutate({
+        toUserId: activeId,
+        content: makeRadioGiftRequest(selectedRadio._id, draft),
+        draft,
+        messageType: 'station',
+        replyToId: reply?._id,
+      });
+    } else if (selectedGif) {
+      doSendGif();
+    } else if (imagePreview) {
+      void doSendImage();
+    } else {
+      doSend();
+    }
+  };
   const doSendGif = () => {
     if (!selectedGif || !activeId || !canCompose || busyRef.current) return;
     busyRef.current = true; setSendError('');
@@ -1278,10 +1332,6 @@ function MessagesSession({ myId, dock, groupPage }: {
                       </span>
                     </span>
                   </button>
-                  <button type="button" ref={groupFrequencyTrigger} className="group-frequency-trigger" aria-haspopup="dialog"
-                    aria-label={workflow.group_discovery_open} title={workflow.group_discovery_title} onClick={() => setGroupPanel('frequency')}>
-                    <span className="group-frequency-trigger-orb"><span className="group-frequency-mark" aria-hidden="true" /></span>
-                  </button>
                 </> : <>
                 <Avatar user={isGroup ? { _id: activeId, username: activeName, avatar: group?.avatar }
                   : partner ? { ...partner, online: partnerOnline } : null} size={38} />
@@ -1295,6 +1345,18 @@ function MessagesSession({ myId, dock, groupPage }: {
                   </div>}
                 </div>
                 </>}
+                {(isGroup ? group?.status === 'active' : chatData) && !selectedMessages.length &&
+                  <button type="button" ref={frequencyTrigger} className="group-frequency-trigger" aria-haspopup="dialog"
+                    disabled={!canCompose || sendMut.isPending || uploadingImage}
+                    aria-label={isGroup ? workflow.group_discovery_open : workflow.chat_discovery_open}
+                    title={workflow.group_discovery_title}
+                    onClick={() => {
+                      inputRef.current?.blur();
+                      setMediaPicker(null);
+                      setFrequencyOpen(true);
+                    }}>
+                    <span className="group-frequency-trigger-orb"><span className="group-frequency-mark" aria-hidden="true" /></span>
+                  </button>}
               </div>}
 
               {group?.status === 'invited' && (
@@ -1327,7 +1389,7 @@ function MessagesSession({ myId, dock, groupPage }: {
               </div>}
               {/* Messages area */}
               {canRead && (
-              <div className="relative flex min-h-0 flex-1 flex-col">
+              <div className="chat-history-frame relative flex min-h-0 flex-1 flex-col">
               <div
                 ref={messagesRef}
                 data-testid="chat-message-scroll"
@@ -1379,6 +1441,7 @@ function MessagesSession({ myId, dock, groupPage }: {
                         isOwn={m.fromUserId === myId}
                         isLast={i === messages.length - 1}
                         language={language}
+                        sharedWhileListening={discoveryMessageId === m._id}
                         onGroupListen={group?.status === 'active' ? setGroupStation : undefined}
                         peerExpiresAt={Math.max(0,...(chatData?.listening||[]).filter(entry=>entry.userId!==myId&&entry.messageId===m._id).map(entry=>entry.expiresAt))}
                       />}
@@ -1474,13 +1537,32 @@ function MessagesSession({ myId, dock, groupPage }: {
                 <div className="min-w-0 flex-1"><span className="text-xs text-[#aaa]">{mediaCopy.preview}</span><p className="truncate text-sm">{selectedGif.title}</p><span className="text-[10px] text-[#aaa]">Powered by KLIPY</span></div>
                 <button type="button" aria-label={mediaCopy.remove} onClick={() => setSelectedGif(null)} disabled={sendMut.isPending}><X size={18} /></button>
               </div>}
-              {visible && mediaPicker && <ChatMediaPicker key={`${activeId}:${mediaPicker}`} language={language} disabled={sendMut.isPending || uploadingImage}
+              {selectedRadio && <div className="chat-radio-draft" data-testid="chat-radio-draft">
+                <StationLogo station={selectedRadio} size="sm" className="chat-radio-picker-logo" />
+                <div className="min-w-0 flex-1">
+                  <p className="chat-radio-draft-label">{workflow.chat_radio_together}</p>
+                  <p className="truncate text-sm font-medium">{selectedRadio.name}</p>
+                </div>
+                <button className="chat-radio-picker-action" type="button" aria-label={`${workflow.chat_radio_remove} · ${selectedRadio.name}`} disabled={sendMut.isPending}
+                  onClick={() => { setSelectedRadio(null); setSendError(''); radioButtonRef.current?.focus({ preventScroll: true }); }}>
+                  <X size={20} aria-hidden="true" />
+                </button>
+              </div>}
+              {visible && mediaPicker === 'radio' && (
+                <Suspense fallback={<p role="status" className="chat-radio-picker-status">{workflow.loading}</p>}>
+                  <ChatStationPicker key={activeId} id={radioPickerId} owner={myId} language={language} onSelect={selectRadio} onClose={closeMediaPicker} />
+                </Suspense>
+              )}
+              {visible && mediaPicker && mediaPicker !== 'radio' && <ChatMediaPicker key={`${activeId}:${mediaPicker}`} language={language} disabled={sendMut.isPending || uploadingImage}
                 onEmoji={mediaPicker === 'emoji' ? insertEmoji : undefined} onGif={selectGif} onClose={closeMediaPicker} />}
               {visible && cameraOpen && <ChatPhotoCapture language={language}
                 onClose={() => { setCameraOpen(false); cameraButton.current?.focus({ preventScroll: true }); }}
                 onCapture={file => { setCameraOpen(false); selectImage(file); inputRef.current?.focus({ preventScroll: true }); }} />}
 
-              {sendError && <p role="alert" className="px-3 text-sm text-red-400">{sendError}</p>}
+              {(sendError || radioCaptionTooLong) &&
+                <p role="alert" id={radioCaptionTooLong ? `${radioPickerId}-caption` : undefined} className="px-3 text-sm text-red-400">
+                  {radioCaptionTooLong ? workflow.chat_radio_caption_limit : sendError}
+                </p>}
               {/* Input */}
               <div
                 data-testid="chat-composer"
@@ -1502,10 +1584,12 @@ function MessagesSession({ myId, dock, groupPage }: {
                     ref={inputRef}
                     value={input}
                     onChange={e => { setInput(e.target.value); writeDraft(draftKey, e.target.value); emitTyping(); }}
-                    onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); selectedGif ? doSendGif() : imagePreview ? doSendImage() : doSend(); } }}
+                    onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); sendFromComposer(); } }}
                     placeholder={tr ? 'Mesaj yaz…' : 'Write a message…'}
                     aria-label={chatLabel('messages_message', copy.message).replace('{name}', activeName || '…')}
-                    maxLength={2000}
+                    aria-invalid={radioCaptionTooLong || undefined}
+                    aria-describedby={radioCaptionTooLong ? `${radioPickerId}-caption` : undefined}
+                    maxLength={selectedRadio ? RADIO_CAPTION_LIMIT : 2000}
                     rows={1}
                     dir="auto"
                     style={{ border: 0, padding: '0 12px', appearance: 'none', boxShadow: 'none', minHeight: 24 }}
@@ -1532,16 +1616,29 @@ function MessagesSession({ myId, dock, groupPage }: {
                     aria-haspopup="dialog" aria-label={tr ? 'Fotoğraf çek' : 'Take a photo'}>
                     <Camera size={18} aria-hidden="true" />
                   </button>}
-                  {input.length > 1800 && (
+                  <button type="button" ref={radioButtonRef}
+                    onClick={() => {
+                      if (busyRef.current) return;
+                      inputRef.current?.blur();
+                      setMediaPicker(previous => previous === 'radio' ? null : 'radio');
+                    }}
+                    className="chat-attachment chat-radio-trigger flex shrink-0 items-center justify-center disabled:opacity-50"
+                    title={workflow.chat_radio_choose} aria-label={workflow.chat_radio_choose}
+                    aria-expanded={mediaPicker === 'radio'}
+                    aria-controls={mediaPicker === 'radio' ? radioPickerId : undefined}
+                    data-selected={Boolean(selectedRadio)} disabled={uploadingImage || sendMut.isPending}>
+                    <span className="group-frequency-mark" aria-hidden="true" />
+                  </button>
+                  {!selectedRadio && input.length > 1800 && (
                     <span className="pr-2 text-[10px]" style={{ color: input.length > 1950 ? "#ef4444" : "#6b7280" }}>
                       {2000 - input.length}
                     </span>
                   )}
                 </div>
                 <button
-                  onClick={selectedGif ? doSendGif : imagePreview ? doSendImage : doSend}
+                  onClick={sendFromComposer}
                   aria-label={chatLabel('messages_send', copy.send)}
-                  disabled={uploadingImage || sendMut.isPending || (!selectedGif && !imagePreview && !input.trim())}
+                  disabled={uploadingImage || sendMut.isPending || radioCaptionTooLong || (!selectedRadio && !selectedGif && !imagePreview && !input.trim())}
                   className="chat-send flex-shrink-0 flex items-center justify-center"
                 >
                   <img src="/icons/station-chat/station-chat-send.svg" alt="" className="rtl:-scale-x-100" />
@@ -1562,13 +1659,18 @@ function MessagesSession({ myId, dock, groupPage }: {
         </div>
       </div>
       {visible && group?.status === 'active' && groupStation && <ChatGroupPresence groupId={group._id} stationId={groupStation} />}
+      {visible && canCompose && frequencyOpen && <Suspense fallback={null}>
+        <ChatFrequency key={activeId} owner={myId} language={language} trigger={frequencyTrigger.current}
+          onClose={() => setFrequencyOpen(false)} onShare={shareDiscoveredStation}
+          {...(isGroup ? {
+            kind: 'group', genres: group?.genres ?? [],
+            onDetails: () => { setFrequencyOpen(false); setGroupPanel('info'); },
+          } : { kind: 'direct', partnerName: activeName, partner })} />
+      </Suspense>}
       {visible && group?.status === 'active' && groupPanel && <Suspense fallback={null}>
         {groupPanel === 'info' && <ChatGroupInfo group={group} owner={myId} language={language} trigger={groupNameTrigger.current}
           onClose={() => setGroupPanel(null)} onUpdate={refreshGroupInfo} onInvite={() => setGroupPanel('invite')}
           onLeave={() => { setGroupPanel(null); setGroupStation(undefined); if (groupPage) navigate(groupPage.backHref); }} />}
-        {groupPanel === 'frequency' && <ChatGroupFrequency key={group._id + (group.genres ?? []).join(',')} group={group}
-          owner={myId} language={language} trigger={groupFrequencyTrigger.current} onClose={() => setGroupPanel(null)}
-          onDetails={() => setGroupPanel('info')} onShare={shareGroupStation} />}
         {groupPanel === 'invite' && group.role === 'admin' && <ChatStartDialog mode="direct" language={language}
           contacts={(contactsData?.contacts ?? []).filter(person => person._id !== myId && !group.members?.some(member => member.user._id === person._id))}
           loading={contactsLoading} failed={contactsError} onRetry={() => void refetchContacts()}

@@ -1,0 +1,106 @@
+.chat-radio-trigger .group-frequency-mark { width: 21px; height: 21px; }
+.chat-radio-trigger[aria-expanded="true"],
+.chat-radio-trigger[data-selected="true"],
+.chat-radio-trigger[aria-expanded="true"]:hover,
+.chat-radio-trigger[data-selected="true"]:hover { color: #ff64b1; }
+
+.chat-radio-picker {
+  display: flex;
+  flex: 0 1 338px;
+  flex-direction: column;
+  min-height: 0;
+  max-height: 64%;
+  padding: 8px 16px 4px;
+  background: #292a2d;
+  border-top: 1px solid #3a3b40;
+}
+.chat-radio-picker-heading { display: flex; align-items: center; flex-shrink: 0; gap: 8px; }
+.chat-radio-picker-heading .group-frequency-mark { color: #ff64b1; }
+.chat-radio-picker-heading h2 { flex: 1; font-size: 18px; font-weight: 700; line-height: 24px; }
+.chat-radio-picker-search {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 8px;
+  margin-top: 6px;
+  padding-inline: 12px;
+  border: 1px solid #202126;
+  border-radius: 5px;
+  background: #202126;
+  color: #b7b6c0;
+}
+.chat-radio-picker-search:focus-within { border-color: #9c5e81; }
+.chat-radio-picker-search input {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  border: 0;
+  background: transparent;
+  color: #fff;
+  font-size: 16px;
+  outline: 0;
+}
+.chat-radio-picker-search input:focus { border: 0; outline: none; box-shadow: none; }
+.chat-radio-picker-tabs { display: flex; flex-shrink: 0; gap: 8px; margin-block: 10px 6px; }
+.chat-radio-picker-tabs button {
+  min-height: 36px;
+  padding: 6px 12px;
+  border-radius: 5px;
+  background: #34353b;
+  font-size: 13px;
+  font-weight: 500;
+}
+.chat-radio-picker-tabs button:hover { background: #454650; }
+.chat-radio-picker-tabs button[aria-selected="true"] { background: #74405e; color: #fff; }
+.chat-radio-picker-results { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.chat-radio-picker-row {
+  display: flex;
+  align-items: center;
+  min-height: 60px;
+  border-bottom: 1px solid #3a3b40;
+}
+.chat-radio-picker-row:last-child { border-bottom-color: transparent; }
+.chat-radio-picker-station {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+  min-height: 52px;
+  gap: 11px;
+  border-radius: 5px;
+  text-align: start;
+}
+.chat-radio-picker-station:hover, .chat-radio-picker-action:hover:not(:disabled) { background: #ffffff10; }
+.chat-radio-picker-station strong { color: #fff; font-size: 14px; font-weight: 500; }
+.chat-radio-picker-station small { margin-top: 2px; color: #b7b6c0; font-size: 12px; }
+.chat-radio-picker-logo { width: 42px; height: 42px; flex: none; border-radius: 9px; }
+.chat-radio-picker-action { display: grid; width: 44px; height: 44px; flex: none; place-items: center; border-radius: 5px; }
+.chat-radio-picker-action:disabled { opacity: .55; }
+.chat-radio-picker-add { color: #ffa5d0; }
+
+.chat-radio-picker-status { padding: 14px; color: #c1becb; text-align: center; font-size: 13px; }
+.chat-radio-picker-status button { min-height: 36px; color: #ff92c6; }
+.chat-radio-picker-error { padding-block: 6px; color: #ffa5d0; font-size: 12px; }
+.chat-radio-draft {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  border-top: 1px solid #3a3b40;
+  background: #292a2d;
+}
+.chat-radio-draft-label { color: #c1becb; font-size: 12px; }
+
+/* The history wrapper also flexes, even if its scroll area is hidden. */
+.chat-shell[data-compact="true"] .chat-panel:has(.chat-radio-picker) :is(.chat-history-frame, .chat-radio-draft) { display: none; }
+.chat-shell[data-compact="true"] .chat-panel:has(.chat-radio-picker) .chat-composer textarea { max-height: 48px; }
+.chat-shell[data-compact="true"] .chat-radio-picker { flex: 1 1 0; max-height: none; }
+.chat-shell[data-compact="true"] .chat-radio-picker-search { margin-top: 0; }
+.chat-shell[data-compact="true"] .chat-radio-picker-search input { height: 34px; }
+.chat-shell[data-compact="true"] .chat-radio-picker-tabs { margin-block: 6px 4px; }
+
+@media (max-width: 767px) {
+  .chat-radio-picker { padding-inline: 12px; }
+  .chat-radio-trigger .group-frequency-mark { width: 19px; height: 19px; }
+}

@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { chatGet, getChatWorkflowCopy } from '@/lib/chat-workflow';
 
 const musicStyles = ['pop', 'rock', 'jazz', 'electronic', 'classical', 'hip-hop', 'rnb', 'folk', 'turkish', 'world', 'ambient', 'latin'] as const;
+const compactStyleCount = 5;
 type Style = { slug: string; name: string };
 type CatalogPage = { data: Style[]; totalPages?: number };
 
@@ -10,15 +11,18 @@ export function searchKey(value: string) {
   return value.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/ı/g, 'i');
 }
 
-export function ChatGroupMusicStyles({ language, genres, onChange, saving }: {
+export function ChatGroupMusicStyles({ language, genres, onChange, saving, privateChat = false, compact = false }: {
   language: string;
   genres: string[];
   onChange: (genres: string[]) => void;
   saving: boolean;
+  privateChat?: boolean;
+  compact?: boolean;
 }) {
   const copy = getChatWorkflowCopy(language);
   const [moreStyles, setMoreStyles] = useState(false);
   const [genreSearch, setGenreSearch] = useState('');
+  const catalogId = useId();
   const catalog = useQuery({
     queryKey: ['chat-group-genre-catalog'],
     enabled: moreStyles,
@@ -33,10 +37,18 @@ export function ChatGroupMusicStyles({ language, genres, onChange, saving }: {
       return styles;
     },
   });
-  const primaryStyles = musicStyles.map(slug => ({ slug, name: copy[`group_music_${slug}`] }));
-  const primarySlugs = new Set<string>(musicStyles);
-  const extraStyles = Array.from(catalog.data?.values() ?? [])
-    .filter(style => style.slug && style.name && !primarySlugs.has(style.slug) && searchKey(style.name).includes(searchKey(genreSearch.trim())));
+  const primaryStyles: Style[] = musicStyles.map(slug => ({ slug, name: copy[`group_music_${slug}`] }));
+  if (privateChat) primaryStyles.unshift({ slug: 'love', name: copy.group_music_love });
+  const visibleStyles = compact ? primaryStyles.slice(0, compactStyleCount) : primaryStyles;
+  const visibleSlugs = new Set(visibleStyles.map(style => style.slug));
+  const additionalStyles = new Map(primaryStyles.slice(visibleStyles.length).map(style => [style.slug, style]));
+  for (const style of catalog.data?.values() ?? []) {
+    if (style.slug && style.name && !visibleSlugs.has(style.slug) && !additionalStyles.has(style.slug)) {
+      additionalStyles.set(style.slug, style);
+    }
+  }
+  const term = searchKey(genreSearch.trim());
+  const extraStyles = [...additionalStyles.values()].filter(style => searchKey(style.name).includes(term));
   const toggleGenre = (slug: string) => onChange(genres.includes(slug) ? genres.filter(value => value !== slug) : [...genres, slug].slice(0, 3));
 
   const genreButton = ({ slug, name: label }: Style) => (
@@ -48,20 +60,21 @@ export function ChatGroupMusicStyles({ language, genres, onChange, saving }: {
 
   return (
   <fieldset>
-    <legend className="text-sm font-bold">{copy.group_music_title} · {genres.length}/3</legend>
-    <p className="mb-2 text-sm text-[#b3b3ba]">{copy.group_music_hint}</p>
+    <legend className="text-sm font-bold">{privateChat ? copy.chat_discovery_styles : copy.group_music_title} · {genres.length}/3</legend>
+    <p className="mb-2 text-sm text-[#b3b3ba]">{privateChat ? copy.chat_discovery_hint : copy.group_music_hint}</p>
     <div className="flex flex-wrap gap-2">
-      {primaryStyles.map(genreButton)}
-      {genres.filter(slug => !primarySlugs.has(slug) && !moreStyles).map(slug => genreButton(catalog.data?.get(slug) ?? { slug, name: slug }))}
-      <button type="button" className="chat-style-choice" aria-expanded={moreStyles} onClick={() => setMoreStyles(current => !current)}>{copy.group_more_genres}</button>
+      {visibleStyles.map(genreButton)}
+      {!moreStyles && genres.filter(slug => !visibleSlugs.has(slug)).map(slug => genreButton(additionalStyles.get(slug) ?? { slug, name: slug }))}
+      <button type="button" className="chat-style-choice" aria-expanded={moreStyles} aria-controls={moreStyles ? catalogId : undefined}
+        onClick={() => setMoreStyles(current => !current)}>{copy.group_more_genres}</button>
     </div>
-    {moreStyles && <div className="mt-2 space-y-2">
+    {moreStyles && <div id={catalogId} className="mt-2 space-y-2">
       <input className="chat-workflow-field" aria-label={`${copy.group_music_title} · ${copy.search}`} placeholder={copy.search}
         value={genreSearch} onChange={event => setGenreSearch(event.target.value)} />
       <div className="chat-workflow-genre-catalog flex flex-wrap gap-2">
-        {catalog.isPending ? <p role="status">{copy.loading}</p> : catalog.isError
-          ? <button type="button" className="chat-workflow-secondary" onClick={() => void catalog.refetch()}>{copy.retry}</button>
-          : extraStyles.map(genreButton)}
+        {extraStyles.map(genreButton)}
+        {catalog.isPending && <p role="status">{copy.loading}</p>}
+        {catalog.isError && <button type="button" className="chat-workflow-secondary" onClick={() => void catalog.refetch()}>{copy.retry}</button>}
       </div>
     </div>}
   </fieldset>

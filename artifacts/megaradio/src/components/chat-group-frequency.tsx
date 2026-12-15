@@ -1,10 +1,13 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent, type RefObject } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { LoaderCircle, Pause, Play } from 'lucide-react';
+import { ArrowRight, LoaderCircle, Pause, Play } from 'lucide-react';
 import { ChatFrequencyCarousel, carouselIndex, FrequencyCountryBadge } from '@/components/chat-frequency-carousel';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { ChatGroupMusicStyles } from '@/components/chat-group-music-styles';
+import { PublicProfileAvatar } from '@/components/ui/public-profile-avatar';
 import { useGlobalPlayer } from '@/hooks/useGlobalPlayer.shell';
-import { groupGenreLabel, getChatWorkflowCopy, type WebChatGroup } from '@/lib/chat-workflow';
+import { useIsMobile } from '@/hooks/use-mobile';
+import { groupGenreLabel, getChatWorkflowCopy, type ChatContact } from '@/lib/chat-workflow';
 import { discoveryStationIsEligible, loadDiscoveryDeck, recentlyDiscovered, rejectDiscoveryStation, rememberDiscovery, verifyDiscoveryStation, type DiscoveryStation } from '@/lib/chat-group-discovery';
 
 const asset = '/images/chat/';
@@ -130,19 +133,98 @@ function waitForMainPlayback(audio: HTMLMediaElement, signal: AbortSignal) {
   });
 }
 
-interface Props {
-  group: WebChatGroup;
+interface CommonProps {
   owner: string;
   language: string;
   trigger: HTMLElement | null;
   onClose: () => void;
-  onDetails: () => void;
   onShare: (station: DiscoveryStation) => Promise<void>;
 }
 
-export default function ChatGroupFrequency({ group, owner, language, trigger, onClose, onDetails, onShare }: Props) {
+type FrequencyProps = CommonProps & (
+  | { kind: 'group'; genres: string[]; onDetails: () => void }
+  | { kind: 'direct'; partnerName: string; partner?: ChatContact | null }
+);
+
+export default function ChatFrequency(props: FrequencyProps) {
+  const { language, trigger, onClose } = props;
   const copy = getChatWorkflowCopy(language);
-  const genres = group.genres ?? [];
+  const isMobile = useIsMobile();
+  const [choosing, setChoosing] = useState(props.kind === 'direct');
+  const [choices, setChoices] = useState<string[]>([]);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const posting = useRef(false);
+
+  useLayoutEffect(() => {
+    heading.current?.focus({ preventScroll: true });
+  }, [choosing]);
+
+  return (
+    <Dialog open onOpenChange={open => { if (!open && !posting.current) onClose(); }}>
+      <DialogContent className={choosing ? 'chat-frequency-choices' : 'group-frequency-dialog'}
+        dir={/^(ar|he)(-|$)/.test(language) ? 'rtl' : 'ltr'} dismiss={false}
+        onOpenAutoFocus={event => {
+          if (!heading.current) return;
+          event.preventDefault();
+          heading.current.focus({ preventScroll: true });
+        }}
+        onCloseAutoFocus={event => {
+          if (!trigger?.isConnected) return;
+          event.preventDefault();
+          trigger.focus({ preventScroll: true });
+        }}>
+        {props.kind === 'direct' && choosing ? (
+          <>
+            <div className="chat-frequency-choices-backdrop" aria-hidden="true">
+              <img src={asset + 'discovery-world-higgsfield.webp'} width="780" height="518" alt="" draggable={false} />
+            </div>
+            <header className="chat-frequency-choices-brand">
+              <GroupFrequencyMark />
+              <img src={asset + 'mega-wordmark-figma.svg'} width="106" height="23" alt="MegaRadio" />
+              <DialogClose aria-label={copy.close} className="group-frequency-touch ms-auto">
+                <img width="28" height="28" src={asset + 'discovery-close.svg'} alt="" />
+              </DialogClose>
+            </header>
+            <div className="chat-frequency-choices-content">
+              <div className="chat-frequency-choices-intro">
+                {props.partnerName && <div className="chat-frequency-choices-partner">
+                  <PublicProfileAvatar profile={props.partner ?? {}} name={props.partnerName} size={32} className="size-8" />
+                  <span className="truncate">{copy.chat_discovery_with.replace('{{name}}', props.partnerName)}</span>
+                </div>}
+                <DialogTitle ref={heading} tabIndex={-1}>{copy.chat_discovery_choose}</DialogTitle>
+                <DialogDescription>{copy.chat_discovery_world_hint}</DialogDescription>
+              </div>
+              <ChatGroupMusicStyles language={language} genres={choices} onChange={setChoices} saving={false} privateChat compact={isMobile} />
+            </div>
+            <footer className="chat-frequency-choices-footer">
+              <div>
+                <button type="button" className="group-frequency-share" disabled={!choices.length} onClick={() => setChoosing(false)}>
+                  {copy.chat_discovery_start}<ArrowRight size={20} aria-hidden="true" className="rtl:rotate-180" />
+                </button>
+                <p>{copy.chat_discovery_next_hint}</p>
+              </div>
+            </footer>
+          </>
+        ) : (
+          <FrequencyExperience {...props} heading={heading} posting={posting}
+            genres={props.kind === 'group' ? props.genres : choices}
+            onChangeStyles={props.kind === 'group' ? props.onDetails : () => setChoosing(true)} />
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function FrequencyExperience({ kind, genres, owner, language, onClose, onChangeStyles, onShare, heading, posting }: CommonProps & {
+  kind: FrequencyProps['kind'];
+  genres: string[];
+  onChangeStyles: () => void;
+  heading: RefObject<HTMLHeadingElement | null>;
+  posting: RefObject<boolean>;
+}) {
+  const copy = getChatWorkflowCopy(language);
+  const direct = kind === 'direct';
+  const dialLabel = direct ? copy.chat_discovery_dial : copy.group_discovery_dial;
   const player = useGlobalPlayer();
   const latestPlayer = useRef(player);
   latestPlayer.current = player;
@@ -157,7 +239,6 @@ export default function ChatGroupFrequency({ group, owner, language, trigger, on
   const [releasedPull, setReleasedPull] = useState<number>();
   const [position, setPosition] = useState(0);
   const wheel = useRef(0);
-  const heading = useRef<HTMLHeadingElement>(null);
   const settle = (next: number) => {
     wheel.current = next;
     setPosition(next);
@@ -169,11 +250,9 @@ export default function ChatGroupFrequency({ group, owner, language, trigger, on
   const delay = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const drag = useRef<{ id: number; x: number; delta: number } | undefined>(undefined);
   const ignoreClick = useRef(false);
-  const posting = useRef(false);
   const started = useRef<string | undefined>(undefined);
   const pendingAudition = useRef<{ direction: Direction; motion: DiscoveryMotion } | undefined>(undefined);
   const playing = ready && player.currentStation?._id === station?._id && player.isPlaying && !player.isLoading && !player.hasError;
-  const close = () => { if (!posting.current) onClose(); };
   const cancel = () => {
     request.current?.abort();
     request.current = undefined;
@@ -369,17 +448,15 @@ export default function ChatGroupFrequency({ group, owner, language, trigger, on
     else void audition(1, { repeat: true });
   };
 
-  return <Dialog open onOpenChange={open => { if (!open) close(); }}>
-    <DialogContent className="group-frequency-dialog" dir={/^(ar|he)(-|$)/.test(language) ? 'rtl' : 'ltr'} dismiss={false}
-      onOpenAutoFocus={event => { if (heading.current) { event.preventDefault(); heading.current.focus(); } }}
-      onCloseAutoFocus={event => {
-      if (trigger?.isConnected) { event.preventDefault(); trigger.focus(); }
-    }}>
+  return <>
       <header className="group-frequency-heading">
         <GroupFrequencyMark />
         <div className="min-w-0 flex-1">
           <DialogTitle ref={heading} tabIndex={-1}>{copy.group_discovery_title}</DialogTitle>
           <DialogDescription>{genres.map(genre => groupGenreLabel(copy, genre)).join(' · ') || copy.group_music_title}</DialogDescription>
+          {direct && <button type="button" className="group-frequency-edit" disabled={busy || sharing} onClick={onChangeStyles}>
+            {copy.chat_discovery_edit}
+          </button>}
         </div>
         <DialogClose aria-label={copy.close} className="group-frequency-touch" disabled={sharing}>
           <img width="28" height="28" src={asset + 'discovery-close.svg'} alt="" />
@@ -387,10 +464,10 @@ export default function ChatGroupFrequency({ group, owner, language, trigger, on
       </header>
       {!genres.length || !catalog.isPending && !deck.length ? <div className="group-frequency-empty">
         <p>{!genres.length ? copy.group_discovery_no_genres : catalog.isError ? copy.group_discovery_load_failed : copy.group_discovery_empty}</p>
-        {!genres.length ? <button className="group-frequency-link" onClick={onDetails}>{copy.group_details}</button>
+        {!genres.length ? <button className="group-frequency-link" onClick={onChangeStyles}>{copy.group_details}</button>
           : <button className="group-frequency-link" onClick={() => void catalog.refetch()}>{copy.retry}</button>}
       </div> : <>
-        <button type="button" className="group-frequency-dial" aria-label={copy.group_discovery_dial} title={copy.group_discovery_hint}
+        <button type="button" className="group-frequency-dial" aria-label={dialLabel} title={copy.group_discovery_hint}
           disabled={busy || sharing} {...pullHandlers} onKeyDown={steerWithKeyboard}
           onClick={event => pullClick(event, () => void audition(1, { pullDistance: maxPull }))}>
           <FrequencyLine pull={pull} release={releasedPull} />
@@ -398,14 +475,14 @@ export default function ChatGroupFrequency({ group, owner, language, trigger, on
         </button>
         <div className="group-frequency-visual" data-pulling={pull !== 0 || undefined}
           style={{ '--pull-load': Math.abs(pull) / maxPull, '--pull-tilt': (pull / maxPull * 7) + 'deg' } as CSSProperties}>
-          {!revealed ? <button type="button" className="group-frequency-sphere" aria-label={copy.group_discovery_dial}
+          {!revealed ? <button type="button" className="group-frequency-sphere" aria-label={dialLabel}
             {...pullHandlers} onClick={event => pullClick(event, () => void audition(1))}>
             <img className="group-frequency-resonance" src={asset + 'discovery-resonance.webp'} alt="" />
             <img className="group-frequency-glass" src={asset + 'discovery-glass-orb.webp'} alt="" />
             <GroupFrequencyMark />
             <img width="132" height="28" src={asset + 'mega-wordmark-figma.svg'} alt="" />
           </button> : <button type="button" className="group-frequency-reel" aria-label={station
-            ? station.name + ' · ' + (playing ? copy.chat_radio_pause : copy.chat_radio_listen) : copy.group_discovery_dial}
+            ? station.name + ' · ' + (playing ? copy.chat_radio_pause : copy.chat_radio_listen) : dialLabel}
             disabled={busy || sharing} {...pullHandlers}
             onKeyDown={steerWithKeyboard}
             onClick={event => pullClick(event, togglePreview)}>
@@ -434,7 +511,7 @@ export default function ChatGroupFrequency({ group, owner, language, trigger, on
           </div>
         </> : <p className="group-frequency-instruction">{copy.group_discovery_orb_hint}</p>}
         <div className="group-frequency-decision" aria-live="polite">
-          {(catalog.isPending || busy) && <p role="status"><LoaderCircle aria-hidden="true" className="animate-spin" size={16} />{busy ? copy.group_discovery_preview_loading : copy.group_discovery_loading}</p>}
+          {(catalog.isPending || busy) && <p role="status"><LoaderCircle aria-hidden="true" className="animate-spin" size={16} />{busy ? copy.group_discovery_preview_loading : direct ? copy.chat_discovery_loading : copy.group_discovery_loading}</p>}
           {problem === 'preview' && <><p role="alert">{copy.group_discovery_preview_failed}</p>
             <button className="group-frequency-link" onClick={() => void audition(1)}>{copy.group_discovery_rediscover}</button></>}
           {station && ready && offer && <><button type="button" className="group-frequency-share" disabled={sharing || !playing} onClick={() => void share()}>
@@ -444,6 +521,5 @@ export default function ChatGroupFrequency({ group, owner, language, trigger, on
           {problem === 'share' && <p role="alert">{copy.group_discovery_failed}</p>}
         </div>
       </>}
-    </DialogContent>
-  </Dialog>;
+  </>;
 }
