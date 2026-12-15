@@ -35,6 +35,35 @@ beforeEach(() => {
 afterEach(() => { cleanup(); client.clear(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 const mount = () => render(<ProfileSettings />, { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> });
 
+it('saves and clears the bio through the shared profile endpoint', async () => {
+  fixture.user = { ...user(), bio: 'Nachts höre ich Jazz.' };
+  fixture.request.mockImplementation(async (_method, _path, { body }) => ({
+    json: async () => ({ user: { ...fixture.user, bio: body.bio } }),
+  }));
+  mount();
+  const bio = screen.getByRole('textbox', { name: 'Über mich' });
+  expect(bio).toHaveValue('Nachts höre ich Jazz.');
+  fireEvent.change(bio, { target: { value: '  Meine Radios  ' } });
+  const submit = screen.getByRole('button', { name: 'Änderungen speichern' });
+  fireEvent.click(submit);
+  await waitFor(() => expect(bio).toHaveValue('Meine Radios'));
+  fireEvent.change(bio, { target: { value: '' } });
+  fireEvent.click(submit);
+  await waitFor(() => expect(submit).toBeDisabled());
+  expect(fixture.request.mock.calls.map(call => call[2].body.bio)).toEqual(['Meine Radios', '']);
+});
+
+it('keeps new bio text in the editor when an old server omits it from the save response', async () => {
+  mount();
+  const bio = screen.getByRole('textbox', { name: 'Über mich' });
+  fireEvent.change(bio, { target: { value: 'Meine Radios' } });
+  const submit = screen.getByRole('button', { name: 'Änderungen speichern' });
+  fireEvent.click(submit);
+  expect(await screen.findByRole('alert')).toBeVisible();
+  expect(bio).toHaveValue('Meine Radios');
+  expect(submit).toBeEnabled();
+});
+
 it('reads the favorite total from the same API as the saved stations and refreshes after a favorite edit', async () => {
   fixture.user = { ...user(), favoriteStationsCount: 0 };
   fixture.favoritePage.mockResolvedValue({ pagination: { total: 145 } });

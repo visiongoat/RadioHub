@@ -10,6 +10,7 @@ import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -39,6 +40,7 @@ const selectTriggerClass = `${inputClass} [&>svg]:shrink-0 [&>svg]:transition-tr
 const selectContentClass = 'w-[var(--radix-select-trigger-width)] min-w-0 max-h-[min(18rem,var(--radix-select-content-available-height))] border-white/10 bg-[#202020] text-white [&_[data-radix-select-viewport]]:h-auto';
 const selectItemClass = 'min-h-10 cursor-pointer ps-3 pe-9 focus:bg-white/10 focus:text-white hover:bg-white/10 [&>span:first-child]:left-auto [&>span:first-child]:end-3';
 const favoriteCountParams = { sort: 'newest', page: 1, limit: 1, slim: 1 };
+const profileBioLimit = 160;
 type FavoritePageCount = { pagination?: { total?: number } };
 
 function SettingsContent() {
@@ -82,6 +84,7 @@ function ProfileSettingsForm({ user }: { user: SettingsUser | null }) {
   const form = useForm<ProfileSettingsData>({ resolver: zodResolver(profileSettingsSchema(copy, socialCopy.invalid)), defaultValues: profileSettingsDefaults(user, language) });
   const { isDirty, errors } = form.formState;
   const autoplay = form.watch('is_autoplay_at_login');
+  const bio = form.watch('bio');
 
 
   useEffect(() => {
@@ -93,12 +96,19 @@ function ProfileSettingsForm({ user }: { user: SettingsUser | null }) {
   }, [user, language, form]);
 
   const updateProfileMutation = useMutation({
-    mutationFn: async ({ data, socialChanged }: { data: ProfileSettingsData; socialChanged: boolean }) => (await apiRequest('PUT', '/api/auth/profile', {
-      body: profileSettingsPayload(data, data.language !== savedLanguage.current, socialChanged),
-    })).json() as Promise<{ user?: SettingsUser }>,
+    mutationFn: async ({ data, socialChanged, bioChanged }: { data: ProfileSettingsData; socialChanged: boolean; bioChanged: boolean }) => {
+      const response = await apiRequest('PUT', '/api/auth/profile', {
+        body: profileSettingsPayload(data, data.language !== savedLanguage.current, socialChanged, bioChanged),
+      });
+      const result: { user?: SettingsUser } = await response.json();
+      if (bioChanged && (result.user?._id !== user?._id || result.user?.bio !== data.bio)) {
+        throw new Error('Profile bio save was not confirmed');
+      }
+      return result;
+    },
     onSuccess: (result, { data }) => {
       if (!active.current) return;
-      const submitted = { ...data, profileSocial: result.user?.profileSocial ?? data.profileSocial };
+      const submitted = { ...data, bio: result.user?.bio ?? data.bio, profileSocial: result.user?.profileSocial ?? data.profileSocial };
       setSaveResult('saved');
       toast({ title: copy.success, description: copy.saved });
       if (result.user?._id === user?._id && result.user) {
@@ -108,7 +118,7 @@ function ProfileSettingsForm({ user }: { user: SettingsUser | null }) {
           ...previous, user: {
             ...previous.user, fullName: updated.fullName, email: updated.email, emailVerified: updated.emailVerified,
             location: updated.location, isPublicProfile: updated.isPublicProfile, preferences: updated.preferences,
-            profileSocial: updated.profileSocial,
+            profileSocial: updated.profileSocial, bio: updated.bio ?? previous.user.bio,
           },
         } : previous);
       }
@@ -185,9 +195,15 @@ function ProfileSettingsForm({ user }: { user: SettingsUser | null }) {
 
   const onSubmit = (data: ProfileSettingsData) => {
     if (savePending.current) return;
+    const savedBio = form.formState.defaultValues?.bio ?? '';
+    const bioChanged = data.bio !== savedBio.trim();
+    if (bioChanged && data.bio.length > profileBioLimit) {
+      form.setError('bio', { message: accountCopy.bioLimit }, { shouldFocus: true });
+      return;
+    }
     savePending.current = true; submittedDraft.current = form.getValues(); setSaveResult(null);
     const socialChanged = JSON.stringify(data.profileSocial) !== JSON.stringify(form.formState.defaultValues?.profileSocial);
-    updateProfileMutation.mutate({ data, socialChanged });
+    updateProfileMutation.mutate({ data, socialChanged, bioChanged });
   };
   const resetDraft = () => {
     form.reset();
@@ -308,6 +324,15 @@ function ProfileSettingsForm({ user }: { user: SettingsUser | null }) {
             <Input id="profile-email" type="email" autoComplete="email" dir="ltr" className={inputClass} aria-invalid={!!errors.email} aria-describedby={errors.email ? 'profile-email-error' : undefined} {...form.register('email')} />
             {errors.email && <p id="profile-email-error" role="alert" className="mt-2 text-sm text-[#ff91aa]">{errors.email.message}</p>}
           </div>
+        </div>
+        <div className="mt-6 min-w-0">
+          <Label htmlFor="profile-bio" className="mb-3 block text-sm font-bold">{accountCopy.bio}</Label>
+          <Textarea id="profile-bio" dir="auto" rows={3} placeholder={accountCopy.bioHint}
+            maxLength={Math.max(profileBioLimit, form.formState.defaultValues?.bio?.length ?? 0)}
+            className="min-h-24 resize-y rounded-lg border-[#656565] bg-transparent px-4 py-3 text-base leading-6 text-white placeholder:text-[#a3a3a3] focus-visible:border-[#FF4199] focus-visible:ring-[#FF4199]/30"
+            aria-invalid={!!errors.bio} aria-describedby={errors.bio ? 'profile-bio-error' : 'profile-bio-count'} {...form.register('bio')} />
+          <p id="profile-bio-count" className="mt-2 text-end text-sm tabular-nums text-[#a3a3a3]"><bdi>{numberFormat.format(bio.length)}/{numberFormat.format(profileBioLimit)}</bdi></p>
+          {errors.bio && <p id="profile-bio-error" role="alert" className="mt-2 text-sm text-[#ff91aa]">{errors.bio.message}</p>}
         </div>
         <div className="mt-6 border-t border-white/[0.08] pt-5">
           <Button asChild variant="outline" className="min-h-11 border-white/20 bg-transparent">

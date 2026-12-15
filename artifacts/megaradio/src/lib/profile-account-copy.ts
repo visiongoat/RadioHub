@@ -1,5 +1,6 @@
 const english = {
   account: 'Account', managePassword: 'Manage password', subscription: 'Subscription',
+  bio: "About me", bioHint: "Write a little about yourself.", bioLimit: "Use up to 160 characters.",
   countryHint: 'This country is shown on your profile.',
   languageHint: 'Save a new language to switch this page to it.',
   accountPush: 'Push notifications on your devices', browserPush: 'This browser',
@@ -22,6 +23,7 @@ const english = {
 const translations: Partial<Record<string, typeof english>> = {
   tr: {
     account: 'Hesap', managePassword: 'Şifreyi yönet', subscription: 'Abonelik',
+    bio: "Hakkımda", bioHint: "Kendinden kısaca bahset.", bioLimit: "En fazla 160 karakter yazabilirsin.",
     countryHint: 'Bu ülke profilinde görünür.', languageHint: 'Yeni bir dil seçip kaydettiğinde bu sayfa o dile geçer.',
     accountPush: 'Cihazlarında anlık bildirimler', browserPush: 'Bu tarayıcı',
     accountPushHint: 'Bu tercih MegaRadio hesabının tamamı için geçerli. Uygulama içi bildirimlerin listede kalır.',
@@ -39,6 +41,7 @@ const translations: Partial<Record<string, typeof english>> = {
   },
   de: {
     account: 'Konto', managePassword: 'Passwort verwalten', subscription: 'Abonnement',
+    bio: "Über mich", bioHint: "Erzähl etwas über dich.", bioLimit: "Verwende bis zu 160 Zeichen.",
     countryHint: 'Dieses Land wird in deinem Profil angezeigt.', languageHint: 'Speichere eine neue Sprache, um diese Seite umzustellen.',
     accountPush: 'Push-Benachrichtigungen auf deinen Geräten', browserPush: 'Dieser Browser',
     accountPushHint: 'Diese Einstellung gilt für dein MegaRadio-Konto. Die Benachrichtigungen in der App bleiben erhalten.',
@@ -56,6 +59,7 @@ const translations: Partial<Record<string, typeof english>> = {
   },
   es: {
     account: 'Cuenta', managePassword: 'Gestionar contraseña', subscription: 'Suscripción',
+    bio: "Sobre mí", bioHint: "Cuéntanos un poco sobre ti.", bioLimit: "Usa hasta 160 caracteres.",
     countryHint: 'Este país aparece en tu perfil.', languageHint: 'Guarda el nuevo idioma para mostrar esta página en él.',
     accountPush: 'Notificaciones push en tus dispositivos', browserPush: 'Este navegador',
     accountPushHint: 'Este ajuste se aplica a tu cuenta de MegaRadio. Las notificaciones de la aplicación seguirán en tu bandeja.',
@@ -70,6 +74,7 @@ const translations: Partial<Record<string, typeof english>> = {
   },
   fr: {
     account: 'Compte', managePassword: 'Gérer le mot de passe', subscription: 'Abonnement',
+    bio: "À propos de moi", bioHint: "Parle un peu de toi.", bioLimit: "Utilise au maximum 160 caractères.",
     countryHint: 'Ce pays est affiché sur ton profil.', languageHint: 'Enregistre la nouvelle langue pour afficher cette page dans cette langue.',
     accountPush: 'Notifications push sur tes appareils', browserPush: 'Ce navigateur',
     accountPushHint: 'Ce réglage s’applique à ton compte MegaRadio. Tes notifications dans l’application restent dans ta boîte.',
@@ -84,6 +89,7 @@ const translations: Partial<Record<string, typeof english>> = {
   },
   it: {
     account: 'Account', managePassword: 'Gestisci password', subscription: 'Abbonamento',
+    bio: "Su di me", bioHint: "Racconta qualcosa di te.", bioLimit: "Usa al massimo 160 caratteri.",
     countryHint: 'Questo Paese è mostrato nel tuo profilo.', languageHint: 'Salva la nuova lingua per visualizzare questa pagina nella lingua scelta.',
     accountPush: 'Notifiche push sui tuoi dispositivi', browserPush: 'Questo browser',
     accountPushHint: 'Questa impostazione vale per il tuo account MegaRadio. Le notifiche nell’app restano nella tua casella.',
@@ -98,6 +104,7 @@ const translations: Partial<Record<string, typeof english>> = {
   },
   pt: {
     account: 'Conta', managePassword: 'Gerir palavra-passe', subscription: 'Subscrição',
+    bio: "Sobre mim", bioHint: "Escreve um pouco sobre ti.", bioLimit: "Usa até 160 caracteres.",
     countryHint: 'Este país aparece no teu perfil.', languageHint: 'Guarda o novo idioma para apresentar esta página nesse idioma.',
     accountPush: 'Notificações push nos teus dispositivos', browserPush: 'Este navegador',
     accountPushHint: 'Esta opção aplica-se à tua conta MegaRadio. As notificações na aplicação continuam na tua caixa.',
@@ -112,6 +119,7 @@ const translations: Partial<Record<string, typeof english>> = {
   },
   ru: {
     account: 'Аккаунт', managePassword: 'Управление паролем', subscription: 'Подписка',
+    bio: "О себе", bioHint: "Расскажите немного о себе.", bioLimit: "Используйте до 160 символов.",
     countryHint: 'Эта страна отображается в вашем профиле.', languageHint: 'Сохраните новый язык, чтобы переключить эту страницу.',
     accountPush: 'Пуш-уведомления на ваших устройствах', browserPush: 'Этот браузер',
     accountPushHint: 'Настройка действует для всего аккаунта MegaRadio. Уведомления в приложении остаются в списке.',
@@ -126,6 +134,7 @@ const translations: Partial<Record<string, typeof english>> = {
   },
   ar: {
     account: 'الحساب', managePassword: 'إدارة كلمة المرور', subscription: 'الاشتراك',
+    bio: "نبذة عني", bioHint: "اكتب نبذة قصيرة عن نفسك.", bioLimit: "اكتب 160 حرفًا كحد أقصى.",
     countryHint: 'يظهر هذا البلد في ملفك الشخصي.', languageHint: 'احفظ اللغة الجديدة لتغيير لغة هذه الصفحة.',
     accountPush: 'الإشعارات الفورية على أجهزتك', browserPush: 'هذا المتصفح',
     accountPushHint: 'ينطبق هذا الخيار على حساب MegaRadio. تبقى إشعارات التطبيق في صندوق الوارد.',
@@ -140,6 +149,7 @@ const translations: Partial<Record<string, typeof english>> = {
   },
   he: {
     account: 'חשבון', managePassword: 'ניהול סיסמה', subscription: 'מינוי',
+    bio: "עליי", bioHint: "אפשר לכתוב קצת על עצמך.", bioLimit: "אפשר לכתוב עד 160 תווים.",
     countryHint: 'המדינה הזאת מוצגת בפרופיל שלך.', languageHint: 'שמירת שפה חדשה תעביר את הדף לשפה שנבחרה.',
     accountPush: 'התראות דחיפה במכשירים שלך', browserPush: 'הדפדפן הזה',
     accountPushHint: 'ההגדרה חלה על חשבון MegaRadio שלך. ההתראות בתוך האפליקציה נשארות בתיבה שלך.',
@@ -154,6 +164,7 @@ const translations: Partial<Record<string, typeof english>> = {
   },
   hi: {
     account: 'खाता', managePassword: 'पासवर्ड प्रबंधित करें', subscription: 'सदस्यता',
+    bio: "मेरे बारे में", bioHint: "अपने बारे में थोड़ा लिखें।", bioLimit: "अधिकतम 160 वर्ण लिखें।",
     countryHint: 'यह देश आपकी प्रोफ़ाइल पर दिखता है।', languageHint: 'इस पेज की भाषा बदलने के लिए नई भाषा सहेजें।',
     accountPush: 'आपके डिवाइस पर पुश सूचनाएँ', browserPush: 'यह ब्राउज़र',
     accountPushHint: 'यह सेटिंग आपके MegaRadio खाते पर लागू होती है। ऐप की सूचनाएँ इनबॉक्स में बनी रहती हैं।',
@@ -168,6 +179,7 @@ const translations: Partial<Record<string, typeof english>> = {
   },
   ja: {
     account: 'アカウント', managePassword: 'パスワードを管理', subscription: 'サブスクリプション',
+    bio: "自己紹介", bioHint: "自分について短く書いてください。", bioLimit: "160文字以内で入力してください。",
     countryHint: 'この国はプロフィールに表示されます。', languageHint: '新しい言語を保存すると、このページの表示言語が切り替わります。',
     accountPush: '端末へのプッシュ通知', browserPush: 'このブラウザー',
     accountPushHint: 'この設定はMegaRadioアカウント全体に適用されます。アプリ内の通知は受信箱に残ります。',
@@ -182,6 +194,7 @@ const translations: Partial<Record<string, typeof english>> = {
   },
   ko: {
     account: '계정', managePassword: '비밀번호 관리', subscription: '구독',
+    bio: "내 소개", bioHint: "나를 간단히 소개해 보세요.", bioLimit: "160자 이내로 작성해 주세요.",
     countryHint: '이 국가는 프로필에 표시됩니다.', languageHint: '새 언어를 저장하면 이 페이지가 선택한 언어로 바뀝니다.',
     accountPush: '기기로 받는 푸시 알림', browserPush: '이 브라우저',
     accountPushHint: '이 설정은 MegaRadio 계정 전체에 적용됩니다. 앱 내 알림은 알림함에 남습니다.',
@@ -196,6 +209,7 @@ const translations: Partial<Record<string, typeof english>> = {
   },
   zh: {
     account: '账户', managePassword: '管理密码', subscription: '订阅',
+    bio: "关于我", bioHint: "简单介绍一下自己。", bioLimit: "最多可输入 160 个字符。",
     countryHint: '此国家或地区会显示在你的个人资料中。', languageHint: '保存新语言后，此页面将切换到该语言。',
     accountPush: '接收设备推送通知', browserPush: '此浏览器',
     accountPushHint: '此设置适用于你的 MegaRadio 账户。应用内通知仍会保留在收件箱中。',

@@ -8,6 +8,7 @@ export function profileSettingsSchema(copy: ProfileSettingsCopy, invalidSocialLi
   return z.object({
     name: z.string().trim().min(1, copy.nameInvalid).max(200, copy.nameInvalid),
     email: z.string().trim().email(copy.emailInvalid).max(254, copy.emailInvalid),
+    bio: z.string().trim(),
     country: z.string().optional(), language: z.string().optional(),
     is_public_profile: z.boolean(), is_autoplay_at_login: z.boolean(),
     play_at_login: z.enum(['LAST_PLAYED', 'RANDOM', 'FAVORITE']),
@@ -33,7 +34,7 @@ export function profileSettingsDefaults(user: SettingsUser | null | undefined, a
   const playAtLogin = user?.preferences?.playAtLogin;
   const preferredLanguage = (activeLanguage || user?.preferences?.language)?.toLowerCase().split('-')[0];
   return {
-    name: user?.fullName || '', email: user?.email || '', country: user?.location || '',
+    name: user?.fullName || '', email: user?.email || '', country: user?.location || '', bio: user?.bio || '',
     language: ACTIVE_SITEMAP_LANGUAGES.some(code => code === preferredLanguage) ? preferredLanguage : 'en', is_public_profile: user?.isPublicProfile || false,
     is_autoplay_at_login: user?.preferences?.autoplay || false,
     play_at_login: playAtLogin === 'RANDOM' || playAtLogin === 'FAVORITE' ? playAtLogin : 'LAST_PLAYED',
@@ -41,10 +42,11 @@ export function profileSettingsDefaults(user: SettingsUser | null | undefined, a
   };
 }
 
-export function profileSettingsPayload(data: ProfileSettingsData, includeLanguage = true, includeSocial = true) {
+export function profileSettingsPayload(data: ProfileSettingsData, includeLanguage = true, includeSocial = true, includeBio = false) {
   return {
     fullName: data.name, email: data.email, location: data.country, isPublicProfile: data.is_public_profile,
     preferences: { ...(includeLanguage ? { language: data.language } : {}), autoplay: data.is_autoplay_at_login, playAtLogin: data.play_at_login },
     ...(includeSocial && { profileSocial: parseProfileSocial(data.profileSocial) }),
+    ...(includeBio && { bio: data.bio }),
   };
 }
