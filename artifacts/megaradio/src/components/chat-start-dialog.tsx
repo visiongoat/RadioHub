@@ -1,21 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { ChatGroupMusicStyles, searchKey } from '@/components/chat-group-music-styles';
 import { Camera, Check, Search, X } from 'lucide-react';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { PublicProfileAvatar } from '@/components/ui/public-profile-avatar';
 import { apiRequest, oauthBearerHeader, resolveApiUrl } from '@/lib/queryClient';
-import { chatGet, getChatWorkflowCopy, type ChatContact } from '@/lib/chat-workflow';
-
-const musicStyles = ['pop', 'rock', 'jazz', 'electronic', 'classical', 'hip-hop', 'rnb', 'folk', 'turkish', 'world', 'ambient', 'latin'] as const;
-type Style = { slug: string; name: string };
-type CatalogPage = { data: Style[]; totalPages?: number };
-
-function searchKey(value: string) {
-  return value.toLowerCase().normalize('NFKD').replace(/\p{M}/gu, '').replace(/ı/g, 'i');
-}
+import { getChatWorkflowCopy, type ChatContact } from '@/lib/chat-workflow';
 
 interface ChatStartDialogProps {
   mode: 'direct' | 'group';
+  invite?: (person: ChatContact, signal: AbortSignal) => Promise<void>;
   language: string;
   contacts: ChatContact[];
   loading: boolean;
@@ -27,7 +20,7 @@ interface ChatStartDialogProps {
   trigger: HTMLElement | null;
 }
 
-export function ChatStartDialog({ mode, language, contacts, loading, failed, onRetry, onClose, onDirect, onGroup, trigger }: ChatStartDialogProps) {
+export function ChatStartDialog({ mode, language, contacts, loading, failed, onRetry, onClose, onDirect, onGroup, trigger, invite }: ChatStartDialogProps) {
   const copy = getChatWorkflowCopy(language);
   const isGroup = mode === 'group';
   const [details, setDetails] = useState(false);
@@ -37,8 +30,6 @@ export function ChatStartDialog({ mode, language, contacts, loading, failed, onR
   const [photo, setPhoto] = useState<File | null>(null);
   const [photoPreview, setPhotoPreview] = useState('');
   const [genres, setGenres] = useState<string[]>([]);
-  const [moreStyles, setMoreStyles] = useState(false);
-  const [genreSearch, setGenreSearch] = useState('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const pending = useRef(false);
@@ -52,24 +43,6 @@ export function ChatStartDialog({ mode, language, contacts, loading, failed, onR
     return () => URL.revokeObjectURL(url);
   }, [photo]);
 
-  const catalog = useQuery({
-    queryKey: ['chat-group-genre-catalog'],
-    enabled: moreStyles,
-    staleTime: 10 * 60_000,
-    queryFn: async ({ signal }) => {
-      const first = await chatGet<CatalogPage>('/api/genres?page=1&limit=500', signal);
-      const styles = new Map((first.data || []).map(style => [style.slug, style]));
-      for (let page = 2; page <= (first.totalPages ?? 1); page++) {
-        const next = await chatGet<CatalogPage>(`/api/genres?page=${page}&limit=500`, signal);
-        for (const style of next.data || []) styles.set(style.slug, style);
-      }
-      return styles;
-    },
-  });
-  const primaryStyles = musicStyles.map(slug => ({ slug, name: copy[`group_music_${slug}`] }));
-  const primarySlugs = new Set<string>(musicStyles);
-  const extraStyles = Array.from(catalog.data?.values() ?? [])
-    .filter(style => style.slug && style.name && !primarySlugs.has(style.slug) && searchKey(style.name).includes(searchKey(genreSearch.trim())));
   const people = contacts.filter(person => person.canMessage !== false
     && searchKey(`${person.fullName ?? ''} ${person.username}`).includes(searchKey(search.trim())));
   const groupTitle = details ? copy.group_details : copy.group_new;
@@ -77,9 +50,26 @@ export function ChatStartDialog({ mode, language, contacts, loading, failed, onR
   const togglePerson = (person: ChatContact) => setSelected(current => current.some(entry => entry._id === person._id)
     ? current.filter(entry => entry._id !== person._id)
     : current.length < 49 ? [...current, person] : current);
-  const toggleGenre = (slug: string) => setGenres(current => current.includes(slug)
-    ? current.filter(value => value !== slug)
-    : current.length < 3 ? [...current, slug] : current);
+  const pickPerson = async (person: ChatContact) => {
+    if (pending.current) return;
+    if (isGroup) { togglePerson(person); return; }
+    if (!invite) { onDirect(person); return; }
+    pending.current = true;
+    setSaving(true);
+    setError('');
+    const request = new AbortController();
+    controller.current = request;
+    try {
+      await invite(person, request.signal);
+    } catch {
+      if (!request.signal.aborted) setError(copy.group_manage_failed);
+    } finally {
+      if (!request.signal.aborted) {
+        pending.current = false;
+        setSaving(false);
+      }
+    }
+  };
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -126,19 +116,12 @@ export function ChatStartDialog({ mode, language, contacts, loading, failed, onR
     }
   };
 
-  const genreButton = ({ slug, name: label }: Style) => (
-    <button className="chat-style-choice" key={slug} type="button" aria-pressed={genres.includes(slug)}
-      disabled={saving || (genres.length >= 3 && !genres.includes(slug))} onClick={() => toggleGenre(slug)}>
-      {label}
-    </button>
-  );
-
   return (
     <Dialog open onOpenChange={open => { if (!open && !pending.current) onClose(); }}>
       <DialogContent className="chat-workflow-dialog" dir={/^(ar|he)(-|$)/.test(language) ? 'rtl' : 'ltr'}
         onCloseAutoFocus={event => { if (trigger?.isConnected) { event.preventDefault(); trigger.focus(); } }}
         dismiss={<DialogClose className="chat-workflow-close" aria-label={copy.close} disabled={saving}><X size={20} /></DialogClose>}>
-        <DialogTitle className="pe-12 text-lg">{isGroup ? groupTitle : copy.chat_new_conversation}</DialogTitle>
+        <DialogTitle className="pe-12 text-lg">{isGroup ? groupTitle : invite ? copy.group_add_member : copy.chat_new_conversation}</DialogTitle>
         <DialogDescription className={isGroup ? 'text-sm text-[#b3b3ba]' : 'sr-only'}>
           {isGroup ? copy.group_step.replace('{{step}}', details ? '2' : '1') : copy.group_contacts}
         </DialogDescription>
@@ -164,14 +147,15 @@ export function ChatStartDialog({ mode, language, contacts, loading, failed, onR
                   const picked = selected.some(entry => entry._id === person._id);
                   return <button className="chat-contact-choice" key={person._id} type="button"
                     role={isGroup ? 'checkbox' : undefined} aria-checked={isGroup ? picked : undefined}
-                    disabled={isGroup && selected.length >= 49 && !picked}
-                    onClick={() => isGroup ? togglePerson(person) : onDirect(person)}>
+                    disabled={saving || isGroup && selected.length >= 49 && !picked}
+                    onClick={() => void pickPerson(person)}>
                     <PublicProfileAvatar profile={person} name="" size={38} className="size-[38px]" />
                     <span className="min-w-0 flex-1 truncate text-start">{person.fullName || person.username}</span>
                     {picked && <Check size={18} className="text-[#ff4199]" aria-hidden="true" />}
                   </button>;
                 })}
             </div>
+            {invite && error && <p role="alert" className="text-sm text-[#ff91b8]">{error}</p>}
             {isGroup && <div className="space-y-3">
               <p className="text-sm text-[#b3b3ba]">{copy.group_invite_hint}</p>
               <button type="button" className="chat-workflow-primary" disabled={!selected.length} onClick={() => setDetails(true)}>{copy.group_next}</button>
@@ -201,24 +185,7 @@ export function ChatStartDialog({ mode, language, contacts, loading, failed, onR
             </label>
             {photo && <button className="chat-workflow-secondary ms-2" type="button" disabled={saving}
               aria-label={copy.group_remove.replace('{{name}}', copy.group_photo)} onClick={() => setPhoto(null)}><X size={16} /></button>}
-            <fieldset>
-              <legend className="text-sm font-bold">{copy.group_music_title} · {genres.length}/3</legend>
-              <p className="mb-2 text-sm text-[#b3b3ba]">{copy.group_music_hint}</p>
-              <div className="flex flex-wrap gap-2">
-                {primaryStyles.map(genreButton)}
-                {genres.filter(slug => !primarySlugs.has(slug) && !moreStyles).map(slug => genreButton(catalog.data?.get(slug) ?? { slug, name: slug }))}
-                <button type="button" className="chat-style-choice" aria-expanded={moreStyles} onClick={() => setMoreStyles(current => !current)}>{copy.group_more_genres}</button>
-              </div>
-              {moreStyles && <div className="mt-2 space-y-2">
-                <input className="chat-workflow-field" aria-label={`${copy.group_music_title} · ${copy.search}`} placeholder={copy.search}
-                  value={genreSearch} onChange={event => setGenreSearch(event.target.value)} />
-                <div className="chat-workflow-genre-catalog flex flex-wrap gap-2">
-                  {catalog.isPending ? <p role="status">{copy.loading}</p> : catalog.isError
-                    ? <button type="button" className="chat-workflow-secondary" onClick={() => void catalog.refetch()}>{copy.retry}</button>
-                    : extraStyles.map(genreButton)}
-                </div>
-              </div>}
-            </fieldset>
+            <ChatGroupMusicStyles language={language} genres={genres} onChange={setGenres} saving={saving} />
             {error && <p role="alert" className="text-sm text-[#ff91b8]">{error}</p>}
             <div className="flex flex-wrap justify-end gap-2">
               <button type="button" className="chat-workflow-secondary" disabled={saving} onClick={() => { setDetails(false); setError(''); }}>{copy.back}</button>

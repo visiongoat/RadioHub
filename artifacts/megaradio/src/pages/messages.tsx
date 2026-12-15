@@ -1,6 +1,8 @@
 import { ChatRadioMessage } from '@/components/chat-radio-message';
+import { ChatGroupPresence } from '@/components/chat-group-presence';
+import type { DiscoveryStation } from '@/lib/chat-group-discovery';
 import { parseRadioGift } from '@/lib/chat-radio';
-import { Fragment, useState, useEffect, useLayoutEffect, useRef, useCallback } from "react";
+import { Fragment, Suspense, lazy, useState, useEffect, useLayoutEffect, useRef, useCallback } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Search, Circle, CheckCheck, Users, MessageCircle, ArrowLeft, ArrowDown, Camera, ImagePlus, Smile, X, SquarePen, UsersRound, MoreHorizontal, Pin, Trash2 } from "lucide-react";
 import { Link, useLocation, useSearch } from 'wouter';
@@ -21,6 +23,10 @@ import { chatGet, chatInboxStateKey, getChatWorkflowCopy, groupIdentityKey, grou
 import { gifReference, recordGifShare, type ChatGif } from '@/lib/chat-gifs';
 import type { InboxMessagePreview } from '@/hooks/useUnreadMessageCount';
 import './messages.css';
+import './chat-group.css';
+
+const ChatGroupInfo = lazy(() => import('@/components/chat-group-info'));
+const ChatGroupFrequency = lazy(() => import('@/components/chat-group-frequency'));
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -177,12 +183,12 @@ function ConvItem({ conv, active, onClick, language }: { conv: Conversation; act
 
 // ─── Message Bubble ───────────────────────────────────────────────────────────
 
-function Bubble({ msg, isOwn, isLast, language, peerExpiresAt }: { msg: Message; isOwn: boolean; isLast: boolean; language: string; peerExpiresAt?:number }) {
+function Bubble({ msg, isOwn, isLast, language, peerExpiresAt, onGroupListen }: { msg: Message; isOwn: boolean; isLast: boolean; language: string; peerExpiresAt?:number; onGroupListen?:(stationId:string)=>void }) {
   if(msg.deletedAt)return <div className={`flex ${isOwn?'justify-end':'justify-start'} chat-message-row`}><div className="rounded-2xl bg-white/5 px-4 py-3 text-sm italic text-gray-400">{language.startsWith('tr')?'Bu mesaj silindi':language.startsWith('de')?'Diese Nachricht wurde gelöscht':'This message was deleted'}</div></div>;
   const isEmoji = msg.messageType === 'emoji';
   const isImage = msg.messageType === 'image' && msg.imageUrl;
 
-  if(msg.messageType==='station')return <div className={`flex ${isOwn?'justify-end':'justify-start'} chat-message-row`}><ChatRadioMessage content={msg.content} messageId={msg._id} language={language} peerExpiresAt={peerExpiresAt}/></div>;
+  if(msg.messageType==='station')return <div className={`flex ${isOwn?'justify-end':'justify-start'} chat-message-row`}><ChatRadioMessage content={msg.content} messageId={msg._id} language={language} peerExpiresAt={peerExpiresAt} onGroupListen={onGroupListen}/></div>;
   if(msg.messageType==='audio')return <div className={`flex ${isOwn?'justify-end':'justify-start'} chat-message-row`}><div className="rounded-2xl bg-white/5 p-3"><audio controls preload="none" src={/^\/uploads\/chat\/voice-[a-z0-9_-]+\.(?:m4a|webm|ogg)$/i.test(msg.imageUrl||'')?msg.imageUrl:undefined} aria-label="Voice message"/><span className="text-[10px] text-gray-400">{new Date(msg.createdAt).toLocaleTimeString(language,{hour:'2-digit',minute:'2-digit'})}</span></div></div>;
   if (isEmoji) {
     return (
@@ -332,6 +338,10 @@ function MessagesSession({ myId, dock, groupPage }: {
   const [localMsgs, setLocalMsgs] = useState<Message[]>([]);
   const [wsOk, setWsOk] = useState(false);
   const [tab, setTab] = useState<"chats" | "contacts">("chats");
+  const [groupPanel, setGroupPanel] = useState<'info' | 'frequency' | 'invite' | null>(null);
+  const [groupStation, setGroupStation] = useState<string>();
+  const groupNameTrigger = useRef<HTMLButtonElement>(null);
+  const groupFrequencyTrigger = useRef<HTMLButtonElement>(null);
   const [startMode, setStartMode] = useState<'direct' | 'group' | null>(null);
   const [showArchived, setShowArchived] = useState(false);
   const startTrigger = useRef<HTMLElement | null>(null);
@@ -448,8 +458,32 @@ function MessagesSession({ myId, dock, groupPage }: {
     queryFn: ({ signal }) => chatGet<{ group: WebChatGroup }>(`/api/messages/groups/${activeId}`, signal),
     enabled: !!myId && isGroup && !!activeId && visible,
     staleTime: 30_000,
+    refetchInterval: groupPanel === 'info' && !wsOk ? 15_000 : false,
   });
   const group = groupInfo.data?.group;
+  useEffect(() => { setGroupPanel(null); setGroupStation(undefined); }, [activeId, visible]);
+  const refreshGroupInfo = async () => {
+    await Promise.all([
+      qc.invalidateQueries({ queryKey: groupIdentityKey(myId, activeId) }),
+      qc.invalidateQueries({ queryKey: groupInboxKey(myId) }),
+    ]);
+  };
+  const shareGroupStation = async (station: DiscoveryStation) => {
+    if (!activeId || group?.status !== 'active' || busyRef.current || selectedIdRef.current !== activeId) throw new Error('Group unavailable');
+    busyRef.current = true;
+    try {
+      await apiRequest('POST', conversationPath(activeId), {
+        body: { messageType: 'station', content: JSON.stringify({ version: 1, stationId: station._id, intent: 'together' }) },
+        headers: oauthBearerHeader(),
+      });
+      if (mountedRef.current && selectedIdRef.current === activeId) {
+        setGroupStation(station._id);
+        setDetachedHistory(false);
+      }
+      void qc.invalidateQueries({ queryKey: [conversationPrefix, myId, activeId] });
+      void qc.invalidateQueries({ queryKey: groupInboxKey(myId) });
+    } finally { busyRef.current = false; }
+  };
   const canRead = !isGroup || group?.status === 'active' || group?.status === 'left';
   const invalidateGroup = (id: string) => {
     void qc.invalidateQueries({ queryKey: groupInboxKey(myId) });
@@ -551,6 +585,11 @@ function MessagesSession({ myId, dock, groupPage }: {
             return next;
           }), 3200);
         }
+        break;
+
+      case 'group:listening':
+        if (isGroup && ev.groupId && ev.groupId === activeIdRef.current)
+          void qc.invalidateQueries({ queryKey: groupIdentityKey(myId, ev.groupId) });
         break;
 
       case 'group:updated':
@@ -1226,6 +1265,24 @@ function MessagesSession({ myId, dock, groupPage }: {
                 >
                   <ArrowLeft size={20} className="text-white rtl:rotate-180" />
                 </button>}
+                {isGroup && group?.status === 'active' && !selectedMessages.length ? <>
+                  <button type="button" ref={groupNameTrigger} className="chat-group-header-identity" aria-haspopup="dialog"
+                    onClick={() => setGroupPanel('info')}>
+                    <Avatar user={{ _id: activeId, username: activeName, avatar: group.avatar }} size={38} />
+                    <span className="min-w-0 text-start">
+                      <span className="block truncate text-base font-semibold text-white" dir="auto">{activeName}</span>
+                      <span className="block truncate text-xs text-[#a2a3ac]">
+                        {partnerTyping ? chatLabel('messages_typing', copy.typing)
+                          : group.members?.filter(member => member.status === 'active').map(member =>
+                            member.user._id === myId ? workflow.chat_you : member.user.fullName || member.user.username).filter(Boolean).join(', ')}
+                      </span>
+                    </span>
+                  </button>
+                  <button type="button" ref={groupFrequencyTrigger} className="group-frequency-trigger" aria-haspopup="dialog"
+                    aria-label={workflow.group_discovery_open} title={workflow.group_discovery_title} onClick={() => setGroupPanel('frequency')}>
+                    <span className="group-frequency-trigger-orb"><span className="group-frequency-mark" aria-hidden="true" /></span>
+                  </button>
+                </> : <>
                 <Avatar user={isGroup ? { _id: activeId, username: activeName, avatar: group?.avatar }
                   : partner ? { ...partner, online: partnerOnline } : null} size={38} />
                 <div className="flex-1 min-w-0">
@@ -1237,6 +1294,7 @@ function MessagesSession({ myId, dock, groupPage }: {
                     {partnerTyping ? chatLabel('messages_typing', copy.typing) : partnerOnline ? chatLabel('messages_online', copy.online) : chatLabel('messages_offline', copy.offline)}
                   </div>}
                 </div>
+                </>}
               </div>}
 
               {group?.status === 'invited' && (
@@ -1321,6 +1379,7 @@ function MessagesSession({ myId, dock, groupPage }: {
                         isOwn={m.fromUserId === myId}
                         isLast={i === messages.length - 1}
                         language={language}
+                        onGroupListen={group?.status === 'active' ? setGroupStation : undefined}
                         peerExpiresAt={Math.max(0,...(chatData?.listening||[]).filter(entry=>entry.userId!==myId&&entry.messageId===m._id).map(entry=>entry.expiresAt))}
                       />}
                       {canCompose && (selectedMessages.length ? <button type="button" className="chat-message-action"
@@ -1502,6 +1561,26 @@ function MessagesSession({ myId, dock, groupPage }: {
           )}
         </div>
       </div>
+      {visible && group?.status === 'active' && groupStation && <ChatGroupPresence groupId={group._id} stationId={groupStation} />}
+      {visible && group?.status === 'active' && groupPanel && <Suspense fallback={null}>
+        {groupPanel === 'info' && <ChatGroupInfo group={group} owner={myId} language={language} trigger={groupNameTrigger.current}
+          onClose={() => setGroupPanel(null)} onUpdate={refreshGroupInfo} onInvite={() => setGroupPanel('invite')}
+          onLeave={() => { setGroupPanel(null); setGroupStation(undefined); if (groupPage) navigate(groupPage.backHref); }} />}
+        {groupPanel === 'frequency' && <ChatGroupFrequency key={group._id + (group.genres ?? []).join(',')} group={group}
+          owner={myId} language={language} trigger={groupFrequencyTrigger.current} onClose={() => setGroupPanel(null)}
+          onDetails={() => setGroupPanel('info')} onShare={shareGroupStation} />}
+        {groupPanel === 'invite' && group.role === 'admin' && <ChatStartDialog mode="direct" language={language}
+          contacts={(contactsData?.contacts ?? []).filter(person => person._id !== myId && !group.members?.some(member => member.user._id === person._id))}
+          loading={contactsLoading} failed={contactsError} onRetry={() => void refetchContacts()}
+          trigger={groupNameTrigger.current} onClose={() => setGroupPanel('info')} onDirect={() => {}} onGroup={() => {}}
+          invite={async (person, signal) => {
+            await apiRequest('POST', '/api/messages/groups/' + group._id + '/invite', {
+              body: { memberIds: [person._id] }, signal, headers: oauthBearerHeader(),
+            });
+            await refreshGroupInfo();
+            if (!signal.aborted) setGroupPanel('info');
+          }} />}
+      </Suspense>}
       {startMode && <ChatStartDialog mode={startMode} language={language} contacts={startMode === 'direct' ? directContacts : contacts} loading={contactsLoading}
         failed={contactsError} onRetry={() => void refetchContacts()} onClose={() => setStartMode(null)}
         onDirect={person => openConv(person._id)}
