@@ -50,7 +50,7 @@ afterEach(() => {cleanup();client.clear();vi.unstubAllGlobals();});
 it('opens a group inside mobile web messages and uses the same composer', async () => {
   window.history.replaceState({}, '', `/de/profile/messages?group=${C}`);
   fetchMock.mockImplementation(async (url: string, options?: RequestInit) => {
-    if (url === `/api/messages/groups/${C}`) return json({ group: { name: 'Radio Group' } });
+    if (url === `/api/messages/groups/${C}`) return json({ group: { _id: C, name: 'Radio Group', status: 'active' } });
     if (url === `/api/messages/groups/${C}/messages`) {
       if (options?.method === 'POST') return json({ success: true });
       return json({ messages: [{ ...chatMessage(), groupId: C }], hasMore: false });
@@ -67,6 +67,27 @@ it('opens a group inside mobile web messages and uses the same composer', async 
   await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(`/api/messages/groups/${C}/messages`, expect.objectContaining({
     method: 'POST', body: JSON.stringify({ content: 'Group reply', messageType: 'text' }),
   })));
+});
+
+it('waits for group membership before loading history or showing the composer', async () => {
+  window.history.replaceState({}, '', `/de/profile/messages?group=${C}`);
+  let joined = false;
+  fetchMock.mockImplementation(async (url: string, options?: RequestInit) => {
+    if (url === `/api/messages/groups/${C}`) return json({ group: { _id: C, name: 'Radio Group', status: joined ? 'active' : 'invited' } });
+    if (url === `/api/messages/groups/${C}/respond` && options?.method === 'POST') {
+      expect(options.body).toBe(JSON.stringify({ accept: true }));
+      joined = true;
+      return json({ success: true });
+    }
+    if (url === `/api/messages/groups/${C}/messages`) return json({ messages: [], hasMore: false });
+    return defaults(url);
+  });
+  mount(<MessagesPage />);
+  const join = await screen.findByRole('button', { name: /beitreten/i });
+  expect(screen.queryByTestId('chat-composer')).toBeNull();
+  expect(fetchMock.mock.calls.some(([url]) => url.endsWith(`groups/${C}/messages`))).toBe(false);
+  fireEvent.click(join);
+  expect(await screen.findByTestId('chat-composer')).toBeVisible();
 });
 
 it('uploads a selected image as multipart, retains it after failed send, and never uploads unsupported files', async () => {

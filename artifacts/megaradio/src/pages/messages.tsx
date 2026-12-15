@@ -1,7 +1,8 @@
 import { ChatRadioMessage } from '@/components/chat-radio-message';
+import { parseRadioGift } from '@/lib/chat-radio';
 import { Fragment, useState, useEffect, useLayoutEffect, useRef, useCallback } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Search, Circle, CheckCheck, Users, MessageCircle, ArrowLeft, ArrowDown, Camera, ImagePlus, Smile, X } from "lucide-react";
+import { Search, Circle, CheckCheck, Users, MessageCircle, ArrowLeft, ArrowDown, Camera, ImagePlus, Smile, X, SquarePen, UsersRound, MoreHorizontal, Pin, Trash2 } from "lucide-react";
 import { Link, useLocation, useSearch } from 'wouter';
 
 import { useAuth } from "@/hooks/useAuth";
@@ -13,20 +14,17 @@ import { PublicProfileAvatar } from '@/components/ui/public-profile-avatar';
 import { ChatMediaPicker, GifPicture, MessageGif } from '@/components/chat-media-picker';
 import { ChatPhotoCapture, ChatViewOncePhoto } from '@/components/chat-photo';
 import { getChatMediaCopy } from '@/lib/chat-media-copy';
+import { ChatStartDialog } from '@/components/chat-start-dialog';
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { chatGet, chatInboxStateKey, getChatWorkflowCopy, groupIdentityKey, groupInboxKey, type ChatContact, type ChatInboxState, type WebChatGroup } from '@/lib/chat-workflow';
 import { gifReference, recordGifShare, type ChatGif } from '@/lib/chat-gifs';
 import type { InboxMessagePreview } from '@/hooks/useUnreadMessageCount';
 import './messages.css';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-interface UserInfo {
-  _id: string;
-  username: string;
-  fullName?: string;
-  avatar?: string;
-  profileImageUrl?: string;
-  online?: boolean;
-}
+type UserInfo = ChatContact;
 
 interface Conversation {
   partnerId: string;
@@ -36,6 +34,15 @@ interface Conversation {
   lastMessageAt: string;
   unreadCount: number;
   online?: boolean;
+  group?: WebChatGroup;
+}
+
+interface MessageReference {
+  _id: string;
+  fromUserId: string;
+  content: string;
+  messageType?: Message['messageType'];
+  deletedAt?: string | null;
 }
 
 interface Message {
@@ -50,6 +57,8 @@ interface Message {
   viewOnce?: boolean;
   viewOnceOpened?: boolean;
   deletedAt?: string|null;
+  replyTo?: MessageReference | null;
+  pinnedAt?: string | null;
   read: boolean;
   createdAt: string;
 }
@@ -70,6 +79,22 @@ interface WsEvent {
   echo?: boolean;
   onlineUsers?: string[];
   preview?: string;
+  action?: string;
+}
+
+function messageSnippet(message: MessageReference, deleted: string) {
+  if (message.deletedAt) return deleted;
+  return message.messageType === 'station' ? parseRadioGift(message.content)?.name ?? '' : message.content;
+}
+
+function applyMessageDeletion(messages: Message[], id: string, scope: 'self' | 'everyone', deletedAt: string) {
+  return messages.flatMap(message => {
+    if (message._id === id) return scope === 'self' ? [] : [{
+      ...message, deletedAt, content: '', imageUrl: undefined, replyTo: null, pinnedAt: null, messageType: 'text' as const,
+    }];
+    if (message.replyTo?._id !== id) return [message];
+    return [{ ...message, replyTo: scope === 'self' ? null : { ...message.replyTo, deletedAt, content: '' } }];
+  });
 }
 
 // ─── Avatar ───────────────────────────────────────────────────────────────────
@@ -132,6 +157,7 @@ function ConvItem({ conv, active, onClick, language }: { conv: Conversation; act
       <div className="flex-1 min-w-0">
         <div className="flex items-center justify-between">
           <span className="text-white font-bold text-base truncate">{name}</span>
+          {conv.group && <UsersRound size={15} className="mx-1 shrink-0 text-[#adadb6]" {...(language.startsWith('tr') ? { 'aria-label': 'Grup' } : { 'aria-label': 'Group' })} />}
           {conv.lastMessageAt && (
             <span className="text-gray-500 text-[11px] flex-shrink-0 ml-1">{formatTime(conv.lastMessageAt, language)}</span>
           )}
@@ -253,7 +279,7 @@ export function DockConversation({ owner, target, visible }: { owner: string; ta
 }
 
 async function messageJson(url: string, signal?: AbortSignal) {
-  return (await apiRequest('GET', url, { signal, headers: oauthBearerHeader() })).json();
+  return chatGet<any>(url, signal);
 }
 
 function readDraft(key: string) {
@@ -284,9 +310,11 @@ function MessagesSession({ myId, dock, groupPage }: {
   };
   const chatViewportRef = useChatViewport();
   const qc = useQueryClient();
+  const [pathname, navigate] = useLocation();
+  const workflow = getChatWorkflowCopy(language);
 
   const isGroup = Boolean(groupPage) || dock?.target.kind === 'group';
-  const showsConversationList = !dock && !groupPage;
+  const showsConversationList = !dock;
   const visible = dock?.visible ?? true;
   const conversationPrefix = isGroup ? '/api/messages/groups' : '/api/messages/conversation';
   const conversationPath = (id: string) => `${conversationPrefix}/${id}${isGroup ? '/messages' : ''}`;
@@ -304,6 +332,15 @@ function MessagesSession({ myId, dock, groupPage }: {
   const [localMsgs, setLocalMsgs] = useState<Message[]>([]);
   const [wsOk, setWsOk] = useState(false);
   const [tab, setTab] = useState<"chats" | "contacts">("chats");
+  const [startMode, setStartMode] = useState<'direct' | 'group' | null>(null);
+  const [showArchived, setShowArchived] = useState(false);
+  const startTrigger = useRef<HTMLElement | null>(null);
+  const [reply, setReply] = useState<MessageReference | null>(null);
+  const [selectedMessages, setSelectedMessages] = useState<Message[]>([]);
+  const [deleteTargets, setDeleteTargets] = useState<Message[]>([]);
+  const [actionError, setActionError] = useState('');
+  const [detachedHistory, setDetachedHistory] = useState(false);
+  const messageOpenRef = useRef<string | null>(null);
   const mediaCopy = getChatMediaCopy(language);
   const [selectedGif, setSelectedGif] = useState<ChatGif | null>(null);
   const [mediaPicker, setMediaPicker] = useState<'gif' | 'emoji' | null>(null);
@@ -347,11 +384,11 @@ function MessagesSession({ myId, dock, groupPage }: {
 
   // Auto-open conversation from ?partner= URL param (e.g. when clicking a message notification)
   useEffect(() => {
-    if (!showsConversationList) return;
+    if (!showsConversationList || groupPage) return;
     const params = new URLSearchParams(window.location.search);
     const partner = params.get("partner");
     if (partner && /^[a-f0-9]{24}$/i.test(partner)) { setActiveId(partner.toLowerCase()); setMobileView('chat'); }
-  }, [showsConversationList]);
+  }, [showsConversationList, groupPage]);
 
   // When opening a conversation, invalidate notifications (server marks them read on fetch)
   useEffect(() => {
@@ -360,6 +397,7 @@ function MessagesSession({ myId, dock, groupPage }: {
     setOlderMessages([]); setOlderHasMore(null); setLoadingOlder(false);
     setInput(readDraft(draftKey)); setAwayFromLatest(false); setSendError('');
     setImageFile(null); setImagePreview(null); setPhotoOnce(false); setCameraOpen(false); setSelectedGif(null); setMediaPicker(null);
+    setReply(null); setSelectedMessages([]); setDeleteTargets([]); setActionError(''); setDetachedHistory(false);
     // Tell server which conversation we're viewing so it skips notifications for active chats
     const ws = wsRef.current;
     if (!isGroup && ws?.readyState === WebSocket.OPEN) {
@@ -383,7 +421,7 @@ function MessagesSession({ myId, dock, groupPage }: {
     retry: 1,
   });
 
-  const { data: contactsData, isLoading: contactsLoading, isError: contactsError } = useQuery<{ contacts: UserInfo[] }>({
+  const { data: contactsData, isLoading: contactsLoading, isError: contactsError, refetch: refetchContacts } = useQuery<{ contacts: UserInfo[] }>({
     queryKey: ["/api/messages/contacts", myId],
     queryFn: ({ signal }) => messageJson('/api/messages/contacts', signal),
     enabled: !!myId && showsConversationList,
@@ -391,26 +429,61 @@ function MessagesSession({ myId, dock, groupPage }: {
     retry: 1,
   });
 
-  const { data: groupData } = useQuery<{ group: { name: string; avatar?: string } }>({
-    queryKey: ['/api/messages/groups/identity', myId, groupPage?.id],
-    queryFn: ({ signal }) => messageJson(`/api/messages/groups/${groupPage!.id}`, signal),
-    enabled: !!myId && !!groupPage,
+  const groups = useQuery({
+    queryKey: groupInboxKey(myId),
+    queryFn: ({ signal }) => chatGet<{ groups: WebChatGroup[] }>('/api/messages/groups', signal),
+    enabled: !!myId && showsConversationList,
+    staleTime: 15_000,
+    refetchInterval: wsOk ? 30_000 : 12_000,
+  });
+  const inboxState = useQuery({
+    queryKey: chatInboxStateKey(myId),
+    queryFn: ({ signal }) => chatGet<{ states: ChatInboxState[] }>('/api/messages/inbox-state', signal),
+    enabled: !!myId && showsConversationList,
+    staleTime: 15_000,
+    refetchInterval: 30_000,
+  });
+  const groupInfo = useQuery({
+    queryKey: groupIdentityKey(myId, activeId),
+    queryFn: ({ signal }) => chatGet<{ group: WebChatGroup }>(`/api/messages/groups/${activeId}`, signal),
+    enabled: !!myId && isGroup && !!activeId && visible,
     staleTime: 30_000,
+  });
+  const group = groupInfo.data?.group;
+  const canRead = !isGroup || group?.status === 'active' || group?.status === 'left';
+  const invalidateGroup = (id: string) => {
+    void qc.invalidateQueries({ queryKey: groupInboxKey(myId) });
+    void qc.invalidateQueries({ queryKey: groupIdentityKey(myId, id) });
+    void qc.invalidateQueries({ queryKey: ['/api/messages/groups', myId, id] });
+    void qc.invalidateQueries({ queryKey: ['/api/messages/unread-count', myId] });
+    void qc.invalidateQueries({ queryKey: ['/api/user/notifications'] });
+  };
+  const respondToGroup = useMutation({
+    mutationFn: ({ id, accept }: { id: string; accept: boolean }) => apiRequest('POST', `/api/messages/groups/${id}/respond`, {
+      body: { accept }, headers: oauthBearerHeader(),
+    }),
+    onSuccess: (_response, { id, accept }) => {
+      invalidateGroup(id);
+      if (!accept && groupPage && mountedRef.current) navigate(groupPage.backHref);
+    },
   });
 
   const { data: chatData, isLoading: chatLoading, isError: chatError } = useQuery<{
     listening?: {userId:string;messageId:string;expiresAt:number}[];
     messages: Message[];
+    pinnedMessages?: Message[];
     partner: UserInfo | null;
+    canSend?: boolean;
     hasMore: boolean;
   }>({
     queryKey: [conversationPrefix, myId, activeId],
     queryFn: ({ signal }) => messageJson(conversationPath(activeId!), signal),
-    enabled: !!myId && !!activeId && visible,
+    enabled: !!myId && !!activeId && visible && canRead,
     staleTime: 0,
     refetchInterval: wsOk ? false : 5_000,
     retry: 1,
   });
+  const canCompose = isGroup ? group?.status === 'active' : !!chatData && chatData.canSend !== false;
 
   const convs = convsData?.conversations ?? [];
   const contacts = contactsData?.contacts ?? [];
@@ -418,15 +491,16 @@ function MessagesSession({ myId, dock, groupPage }: {
   const partner = chatData?.partner ?? convs.find(c => c.partnerId === activeId)?.partner ?? null;
   useEffect(() => {
     if (!chatData) return;
-    qc.invalidateQueries({ queryKey: ['/api/messages/conversations', myId] });
+    qc.invalidateQueries({ queryKey: isGroup ? groupInboxKey(myId) : ['/api/messages/conversations', myId] });
+    qc.invalidateQueries({ queryKey: chatInboxStateKey(myId) });
     qc.invalidateQueries({ queryKey: ['/api/messages/unread-count'] });
     qc.invalidateQueries({ queryKey: ['/api/user/notifications'] });
-  }, [chatData, myId, qc]);
+  }, [chatData, isGroup, myId, qc]);
 
   // Merge DB + local WS messages (deduplicated, chronological)
   const messages = (() => {
     const unique = new Map<string, Message>();
-    for (const message of [...olderMessages, ...localMsgs, ...dbMsgs]) {
+    for (const message of detachedHistory ? olderMessages : [...olderMessages, ...localMsgs, ...dbMsgs]) {
       const belongs = isGroup ? message.groupId === activeId
         : (message.fromUserId === myId && message.toUserId === activeId) ||
           (message.toUserId === myId && message.fromUserId === activeId);
@@ -481,9 +555,31 @@ function MessagesSession({ myId, dock, groupPage }: {
 
       case 'group:updated':
       case 'group:message-updated':
+        void qc.invalidateQueries({ queryKey: groupInboxKey(myId) });
+        void qc.invalidateQueries({ queryKey: chatInboxStateKey(myId) });
+        void qc.invalidateQueries({ queryKey: ['/api/messages/unread-count', myId] });
         if (isGroup && ev.groupId && ev.groupId === activeIdRef.current) {
+          if (ev.messageId && ev.scope) {
+            const id = ev.messageId, scope = ev.scope, when = ev.deletedAt || new Date().toISOString();
+            setOlderMessages(previous => applyMessageDeletion(previous, id, scope, when));
+            setLocalMsgs(previous => applyMessageDeletion(previous, id, scope, when));
+            setReply(previous => previous?._id === id ? null : previous);
+            qc.setQueryData<{ messages: Message[]; pinnedMessages?: Message[] }>([conversationPrefix, myId, ev.groupId], previous => previous && {
+              ...previous, messages: applyMessageDeletion(previous.messages, id, scope, when),
+              pinnedMessages: previous.pinnedMessages?.filter(message => message._id !== id),
+            });
+          }
           void qc.invalidateQueries({ queryKey: [conversationPrefix, myId, ev.groupId] });
+          void qc.invalidateQueries({ queryKey: groupIdentityKey(myId, ev.groupId) });
         }
+        break;
+
+      case 'chat:inbox-updated':
+        if (ev.action === 'clear' || ev.action === 'delete') { setOlderMessages([]); setLocalMsgs([]); }
+        void qc.invalidateQueries({ queryKey: chatInboxStateKey(myId) });
+        void qc.invalidateQueries({ queryKey: groupInboxKey(myId) });
+        void qc.invalidateQueries({ queryKey: ['/api/messages/conversations', myId] });
+        void qc.invalidateQueries({ queryKey: [conversationPrefix, myId, activeIdRef.current] });
         break;
 
       case "notification:new_message":
@@ -493,12 +589,24 @@ function MessagesSession({ myId, dock, groupPage }: {
       case "chat:deleted": {
         if(!ev.messageId||![ev.fromUserId,ev.toUserId].includes(myId))break;
         const other=ev.fromUserId===myId?ev.toUserId:ev.fromUserId;
-        const apply=(messages:Message[])=>ev.scope==='self'?messages.filter(m=>m._id!==ev.messageId):messages.map(m=>m._id===ev.messageId?{...m,deletedAt:ev.deletedAt||new Date().toISOString(),content:'',imageUrl:undefined,messageType:'text' as const}:m);
-        if(activeIdRef.current===other){setLocalMsgs(apply);setOlderMessages(apply);}
-        qc.setQueryData(["/api/messages/conversation",myId,other],(old:any)=>old?{...old,messages:apply(old.messages||[])}:old);
+        const id = ev.messageId, scope = ev.scope ?? 'everyone', when = ev.deletedAt || new Date().toISOString();
+        const apply = (messages: Message[]) => applyMessageDeletion(messages, id, scope, when);
+        if(!isGroup && activeIdRef.current===other){
+          setLocalMsgs(apply);setOlderMessages(apply);
+          setReply(previous => previous?._id === id ? null : previous);
+        }
+        qc.setQueryData<{ messages: Message[]; pinnedMessages?: Message[] }>(["/api/messages/conversation",myId,other], old => old && {
+          ...old, messages: apply(old.messages), pinnedMessages: old.pinnedMessages?.filter(message => message._id !== id),
+        });
         qc.invalidateQueries({queryKey:["/api/messages/conversations"]});qc.invalidateQueries({queryKey:["/api/messages/unread-count"]});qc.invalidateQueries({queryKey:["/api/user/notifications"]});
         break;
       }
+      case 'chat:pinned':
+        if (ev.message && [ev.message.fromUserId, ev.message.toUserId].includes(myId)) {
+          const other = ev.message.fromUserId === myId ? ev.message.toUserId : ev.message.fromUserId;
+          void qc.invalidateQueries({ queryKey: ['/api/messages/conversation', myId, other] });
+        }
+        break;
       case "chat:listening":
         if(ev.participants?.includes(myId)&&ev.participants.includes(activeIdRef.current||'')&&Array.isArray(ev.entries))qc.setQueryData(["/api/messages/conversation",myId,activeIdRef.current],(old:any)=>old?{...old,listening:ev.entries}:old);
         break;
@@ -602,9 +710,9 @@ function MessagesSession({ myId, dock, groupPage }: {
   // ─── Send mutation ─────────────────────────────────────────────────────────
 
   const sendMut = useMutation({
-    mutationFn: ({ toUserId, content, messageType, imageUrl }: { toUserId: string; content: string; messageType: 'text' | 'image' | 'emoji' | 'gif'; imageUrl?: string; gif?: ChatGif; draft?: string }) =>
+    mutationFn: ({ toUserId, content, messageType, imageUrl, replyToId }: { toUserId: string; content: string; messageType: 'text' | 'image' | 'emoji' | 'gif'; imageUrl?: string; gif?: ChatGif; draft?: string; replyToId?: string }) =>
       apiRequest('POST', isGroup ? conversationPath(toUserId) : '/api/messages/send', {
-        body: { ...(!isGroup && { toUserId }), content, messageType, imageUrl }, headers: oauthBearerHeader(),
+        body: { ...(!isGroup && { toUserId }), content, messageType, imageUrl, replyToId }, headers: oauthBearerHeader(),
       }),
     retry: false,
     onSuccess: (_response, data) => {
@@ -615,10 +723,12 @@ function MessagesSession({ myId, dock, groupPage }: {
         setInput(current => current.trim() === sentDraft ? '' : current);
         if (data.messageType === 'gif') setSelectedGif(current => current?.slug === data.gif?.slug ? null : current);
         if (data.messageType === 'image') cancelImage();
+        setReply(current => current?._id === data.replyToId ? null : current);
+        setDetachedHistory(false);
       }
       if (data.gif) void recordGifShare(data.gif);
       qc.invalidateQueries({ queryKey: [conversationPrefix, myId, data.toUserId] });
-      qc.invalidateQueries({ queryKey: ["/api/messages/conversations", myId] });
+      qc.invalidateQueries({ queryKey: isGroup ? groupInboxKey(myId) : ["/api/messages/conversations", myId] });
     },
     onError: (_err, data) => {
       if (mountedRef.current && selectedIdRef.current === data.toUserId)
@@ -627,6 +737,81 @@ function MessagesSession({ myId, dock, groupPage }: {
     onSettled: () => { busyRef.current = false; },
   });
 
+  const actionPath = (id: string, operation: 'pin' | 'delete') =>
+    isGroup ? `/api/messages/groups/${id}/${operation}` : `/api/messages/${operation}`;
+  const pinMessage = useMutation({
+    mutationFn: ({ id, message }: { id: string; message: Message }) =>
+      apiRequest('POST', actionPath(id, 'pin'), {
+        body: { messageId: message._id, pinned: !message.pinnedAt }, headers: oauthBearerHeader(),
+      }),
+    onSuccess: async (response, { id }) => {
+      const { message }: { message?: Message } = await response.json();
+      if (message && activeIdRef.current === id) {
+        setOlderMessages(previous => previous.map(item => item._id === message._id ? { ...item, pinnedAt: message.pinnedAt } : item));
+      }
+      void qc.invalidateQueries({ queryKey: [conversationPrefix, myId, id] });
+    },
+    onError: () => { if (mountedRef.current) setActionError(workflow.chat_action_failed); },
+  });
+  const deleteMessages = useMutation({
+    mutationFn: async ({ id, targets, scope }: { id: string; targets: Message[]; scope: 'self' | 'everyone' }) => {
+      for (const message of targets) {
+        await apiRequest('POST', actionPath(id, 'delete'), {
+          body: { messageId: message._id, scope }, headers: oauthBearerHeader(),
+        });
+        const apply = (items: Message[]) => applyMessageDeletion(items, message._id, scope, new Date().toISOString());
+        if (mountedRef.current && activeIdRef.current === id) {
+          setLocalMsgs(apply); setOlderMessages(apply);
+          setReply(current => current?._id === message._id ? null : current);
+          setSelectedMessages(current => current.filter(item => item._id !== message._id));
+          setDeleteTargets(current => current.filter(item => item._id !== message._id));
+        }
+        qc.setQueryData<{ messages: Message[]; pinnedMessages?: Message[] }>([conversationPrefix, myId, id], old => old && {
+          ...old, messages: apply(old.messages), pinnedMessages: old.pinnedMessages?.filter(item => item._id !== message._id),
+        });
+      }
+    },
+    onError: () => { if (mountedRef.current) setActionError(workflow.chat_delete_failed); },
+    onSettled: (_data, _error, { id }) => {
+      void qc.invalidateQueries({ queryKey: [conversationPrefix, myId, id] });
+      void qc.invalidateQueries({ queryKey: isGroup ? groupInboxKey(myId) : ['/api/messages/conversations', myId] });
+    },
+  });
+  const chooseMessage = (message: Message) => setSelectedMessages(current => current.some(item => item._id === message._id)
+    ? current.filter(item => item._id !== message._id) : [...current, message]);
+  const showDeleteDialog = (targets: Message[]) => { setActionError(''); setDeleteTargets(targets); };
+  const replyTo = (message: Message) => {
+    setReply(message);
+    setMediaPicker(null);
+    requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
+  };
+  const scrollToChatMessage = (id: string) => {
+    const element = messagesRef.current;
+    const target = Array.from(element?.querySelectorAll<HTMLElement>('[data-chat-message-id]') ?? [])
+      .find(node => node.dataset.chatMessageId === id);
+    if (!element || !target) return false;
+    element.scrollTop += target.getBoundingClientRect().top - element.getBoundingClientRect().top - element.clientHeight / 3;
+    target.focus({ preventScroll: true });
+    return true;
+  };
+  const jumpToMessage = async (target: MessageReference) => {
+    if (!activeId || target.deletedAt || scrollToChatMessage(target._id)) return;
+    const id = activeId;
+    try {
+      const context = await chatGet<{ messages: Message[]; hasMore: boolean; targetFound?: boolean }>(
+        `${conversationPath(id)}?aroundMessageId=${encodeURIComponent(target._id)}`,
+      );
+      if (!mountedRef.current || selectedIdRef.current !== id) return;
+      if (!context.targetFound) { setActionError(workflow.chat_load_failed); return; }
+      messageOpenRef.current = target._id;
+      setOlderMessages(context.messages);
+      setOlderHasMore(context.hasMore);
+      setDetachedHistory(true);
+    } catch {
+      if (mountedRef.current && selectedIdRef.current === id) setActionError(workflow.chat_load_failed);
+    }
+  };
+
   // ─── Auto-scroll ───────────────────────────────────────────────────────────
 
   useLayoutEffect(() => {
@@ -634,7 +819,11 @@ function MessagesSession({ myId, dock, groupPage }: {
     if (!element) return;
     const last = messages[messages.length - 1];
     const previous = lastScrollRef.current;
-    if (prependScrollRef.current) {
+    if (messageOpenRef.current && scrollToChatMessage(messageOpenRef.current)) {
+      messageOpenRef.current = null;
+      nearBottomRef.current = false;
+      setAwayFromLatest(true);
+    } else if (prependScrollRef.current) {
       element.scrollTop = prependScrollRef.current.top + element.scrollHeight - prependScrollRef.current.height;
       prependScrollRef.current = null;
     } else if (previous.partner !== activeId ||
@@ -646,7 +835,7 @@ function MessagesSession({ myId, dock, groupPage }: {
       setAwayFromLatest(false);
     }
     lastScrollRef.current = { partner: activeId || '', message: last?._id || '' };
-  }, [activeId, messages.length, messages[messages.length - 1]?._id, typing.size, myId, mobileView]);
+  }, [activeId, detachedHistory, messages.length, messages[messages.length - 1]?._id, typing.size, myId, mobileView]);
 
   useLayoutEffect(() => {
     const element = inputRef.current;
@@ -670,7 +859,7 @@ function MessagesSession({ myId, dock, groupPage }: {
     });
     observer.observe(element);
     return () => observer.disconnect();
-  }, [input, activeId, dock]);
+  }, [input, activeId, dock, canCompose, selectedMessages.length]);
 
   useLayoutEffect(() => {
     const element = messagesRef.current;
@@ -684,7 +873,7 @@ function MessagesSession({ myId, dock, groupPage }: {
     });
     observer.observe(element);
     return () => observer.disconnect();
-  }, [activeId]);
+  }, [activeId, canRead]);
 
   // ─── Reset local msgs on conversation switch ───────────────────────────────
 
@@ -713,9 +902,9 @@ function MessagesSession({ myId, dock, groupPage }: {
 
   const doSend = () => {
     const t = input.trim();
-    if (!t || !activeId || busyRef.current) return;
+    if (!t || !activeId || !canCompose || busyRef.current) return;
     busyRef.current = true; setSendError('');
-    sendMut.mutate({ toUserId: activeId, content: t, messageType: 'text' as const });
+    sendMut.mutate({ toUserId: activeId, content: t, messageType: 'text' as const, replyToId: reply?._id });
   };
 
   const handleImageSelect = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -747,7 +936,7 @@ function MessagesSession({ myId, dock, groupPage }: {
   };
 
   const doSendImage = async () => {
-    if (!imageFile || !activeId || busyRef.current) return;
+    if (!imageFile || !activeId || !canCompose || busyRef.current) return;
     const toUserId = activeId;
     const draft = input.trim();
     const uploadPath = photoOnce ? '/api/messages/upload-view-once' : '/api/messages/upload-image';
@@ -763,7 +952,7 @@ function MessagesSession({ myId, dock, groupPage }: {
       const acceptedUrl = photoOnce ? /^view-once:[a-f0-9]{32}$/ : /^\/uploads\/chat\/[a-z0-9_-]+\.(?:jpe?g|png|gif|webp)$/i;
       if (typeof imageUrl !== 'string' || !acceptedUrl.test(imageUrl)) throw new Error(mediaCopy.upload);
       if (!mountedRef.current || selectedIdRef.current !== toUserId) { busyRef.current = false; setUploadingImage(false); return; }
-      sendMut.mutate({ toUserId, content: photoOnce ? '📷 Photo' : draft || '📷 Photo', draft, messageType: 'image', imageUrl });
+      sendMut.mutate({ toUserId, content: photoOnce ? '📷 Photo' : draft || '📷 Photo', draft, messageType: 'image', imageUrl, replyToId: reply?._id });
     } catch (error) {
       busyRef.current = false;
       if (mountedRef.current && selectedIdRef.current === toUserId) setSendError(error instanceof Error && [mediaCopy.size, mediaCopy.format].includes(error.message) ? error.message : mediaCopy.upload);
@@ -793,18 +982,28 @@ function MessagesSession({ myId, dock, groupPage }: {
   };
   const selectGif = (gif: ChatGif) => { cancelImage(); setSendError(''); setSelectedGif(gif); closeMediaPicker(); };
   const doSendGif = () => {
-    if (!selectedGif || !activeId || busyRef.current) return;
+    if (!selectedGif || !activeId || !canCompose || busyRef.current) return;
     busyRef.current = true; setSendError('');
-    sendMut.mutate({ toUserId: activeId, content: input.trim() || 'GIF', messageType: 'gif', imageUrl: gifReference(selectedGif.slug), gif: selectedGif });
+    sendMut.mutate({ toUserId: activeId, content: input.trim() || 'GIF', messageType: 'gif', imageUrl: gifReference(selectedGif.slug), gif: selectedGif, replyToId: reply?._id });
   };
 
   const openConv = (userId: string) => {
+    setStartMode(null);
+    if (groupPage) {
+      navigate(`${groupPage.backHref}?partner=${encodeURIComponent(userId)}`);
+      return;
+    }
     activeIdRef.current = userId;
     setActiveId(userId);
     setSearchQ("");
     setSearchRes([]);
     setTab("chats");
     setMobileView('chat');
+  };
+
+  const openGroup = (id: string) => {
+    setStartMode(null);
+    navigate(`${pathname}?group=${encodeURIComponent(id)}`);
   };
 
   const loadOlder = async () => {
@@ -825,9 +1024,36 @@ function MessagesSession({ myId, dock, groupPage }: {
   const partnerOnline = partner ? online.has(partner._id) : false;
   const partnerTyping = isGroup ? typing.size > 0 : Boolean(activeId && typing.has(activeId));
 
-  const enrichedConvs = convs.map(c => ({ ...c, online: c.partner ? online.has(c.partner._id) : false }));
+  const inboxStates = new Map((inboxState.data?.states ?? []).map(state => [`${state.kind}:${state.targetId}`, state]));
+  const groupConversations: Conversation[] = (groups.data?.groups ?? []).map(item => ({
+    partnerId: item._id,
+    partner: { _id: item._id, username: item.name, avatar: item.avatar },
+    lastMessage: item.status === 'invited' ? workflow.group_invited : item.status === 'left' ? workflow.group_left
+      : item.lastSender ? `${item.lastSenderId === myId ? workflow.chat_you : item.lastSender}: ${parseRadioGift(item.lastMessage ?? '')?.name ?? item.lastMessage ?? ''}` : item.lastMessage ?? '',
+    lastMessageDeleted: item.lastMessageDeleted,
+    lastMessageAt: item.lastMessageAt ?? '',
+    unreadCount: item.unreadCount ?? 0,
+    group: item,
+  }));
+  const enrichedConvs = [...convs.map(c => ({ ...c, online: c.partner ? online.has(c.partner._id) : false })), ...groupConversations]
+    .map(row => {
+      const state = inboxStates.get(`${row.group ? 'group' : 'direct'}:${row.partnerId}`);
+      return { ...row, unreadCount: Math.max(row.unreadCount, state?.markedUnread ? 1 : 0), state };
+    })
+    .filter(row => !row.state?.deleted)
+    .sort((a, b) => (Date.parse(b.lastMessageAt) || 0) - (Date.parse(a.lastMessageAt) || 0));
+  const threadSearch = searchQ.trim().toLocaleLowerCase(language);
+  const visibleConvs = enrichedConvs.filter(row => Boolean(row.state?.archived) === showArchived
+    && (!threadSearch || [row.partner?.fullName, row.partner?.username].some(name => name?.toLocaleLowerCase(language).includes(threadSearch))));
+  const hasArchived = enrichedConvs.some(row => row.state?.archived);
   const enrichedContacts = contacts.map(c => ({ ...c, online: online.has(c._id) }));
-  const activeName = partner?.fullName || partner?.username || dock?.target.name || groupData?.group?.name || '';
+  const existingPartnerIds = new Set(convs.map(item => item.partnerId));
+  const directContacts = contacts.filter(person => person.iFollow !== false || existingPartnerIds.has(person._id));
+  const activeName = isGroup ? group?.name || dock?.target.name || groupConversations.find(row => row.partnerId === activeId)?.partner?.username || ''
+    : partner?.fullName || partner?.username || dock?.target.name || '';
+  const pinnedMessage = chatData?.pinnedMessages?.find(item => !item.deletedAt);
+  const allowDeleteEveryone = deleteTargets.length > 0 && deleteTargets.every(item =>
+    item.fromUserId === myId && !item.deletedAt && Date.now() - Date.parse(item.createdAt) < 48 * 60 * 60_000);
 
   // ─── Render ────────────────────────────────────────────────────────────────
 
@@ -848,7 +1074,8 @@ function MessagesSession({ myId, dock, groupPage }: {
         >
           <div className="chat-list-header flex-shrink-0">
             <h1 className="mb-4 text-white font-bold text-2xl md:sr-only">{chatLabel('messages_title', copy.title)}</h1>
-            <div className="relative">
+            <div className="flex items-center gap-1">
+            <div className="relative min-w-0 flex-1">
               <Search aria-hidden="true" className="absolute start-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#A0A0A0]" />
               <input
                 value={searchQ}
@@ -857,6 +1084,15 @@ function MessagesSession({ myId, dock, groupPage }: {
                 placeholder={chatLabel('messages_search', copy.search)}
                 className="chat-person-search w-full min-w-0 ps-10 pe-3 text-base md:text-sm text-white outline-none"
               />
+            </div>
+              <button type="button" className="chat-start-trigger" title={workflow.chat_new_conversation}
+                aria-label={workflow.chat_new_conversation} onClick={event => { startTrigger.current = event.currentTarget; setStartMode('direct'); }}>
+                <SquarePen size={19} aria-hidden="true" />
+              </button>
+              <button type="button" className="chat-start-trigger" title={workflow.group_new}
+                aria-label={workflow.group_new} onClick={event => { startTrigger.current = event.currentTarget; setStartMode('group'); }}>
+                <UsersRound size={20} aria-hidden="true" />
+              </button>
             </div>
             <div className="chat-list-tabs flex items-center gap-5">
               {(["chats", "contacts"] as const).map(tabName => (
@@ -905,7 +1141,9 @@ function MessagesSession({ myId, dock, groupPage }: {
           <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
             {tab === "chats" && (
               <>
-                {convsLoading && (
+                {(hasArchived || showArchived) && <button type="button" className="w-full px-4 py-2 text-start text-sm text-[#c5c5c5] hover:bg-[#292929]"
+                  aria-pressed={showArchived} onClick={() => setShowArchived(value => !value)}>{showArchived ? copy.chats : workflow.inbox_archived}</button>}
+                {(convsLoading || groups.isLoading) && !visibleConvs.length && (
                   <div className="flex flex-col gap-2 p-3">
                     {[1, 2, 3].map(i => (
                       <div key={i} className="flex items-center gap-3 animate-pulse">
@@ -915,16 +1153,18 @@ function MessagesSession({ myId, dock, groupPage }: {
                     ))}
                   </div>
                 )}
-                {convsError && <p role="alert">{t('messages_load_failed', 'Messages could not be loaded. Please try again.')}</p>}
-                {!convsLoading && !convsError && enrichedConvs.length === 0 && !searchRes.length && (
+                {(convsError || groups.isError) && <p role="alert" className="px-4 py-2 text-sm">{workflow.chat_load_failed}</p>}
+                {!convsLoading && !groups.isLoading && !convsError && !groups.isError && visibleConvs.length === 0 && !searchRes.length && (
                   <div className="flex flex-col items-center justify-center h-32 text-center px-4">
                     <MessageCircle size={22} className="text-gray-700 mb-2" />
                     <p className="text-[#DADAE0] text-sm font-medium">{chatLabel('messages_empty', copy.empty)}</p>
                     <p className="text-[#9696A3] text-sm mt-2 max-w-60">{chatLabel('messages_start', copy.start)}</p>
                   </div>
                 )}
-                {enrichedConvs.map(c => (
-                  <ConvItem key={c.partnerId} conv={c} active={activeId === c.partnerId} onClick={() => openConv(c.partnerId)} language={language} />
+                {visibleConvs.map(c => (
+                  <ConvItem key={`${c.group ? 'group' : 'direct'}:${c.partnerId}`} conv={c}
+                    active={activeId === c.partnerId && isGroup === Boolean(c.group)}
+                    onClick={() => c.group ? openGroup(c.partnerId) : openConv(c.partnerId)} language={language} />
                 ))}
               </>
             )}
@@ -986,7 +1226,7 @@ function MessagesSession({ myId, dock, groupPage }: {
                 >
                   <ArrowLeft size={20} className="text-white rtl:rotate-180" />
                 </button>}
-                <Avatar user={groupPage && groupData?.group ? { _id: groupPage.id, username: activeName, avatar: groupData.group.avatar }
+                <Avatar user={isGroup ? { _id: activeId, username: activeName, avatar: group?.avatar }
                   : partner ? { ...partner, online: partnerOnline } : null} size={38} />
                 <div className="flex-1 min-w-0">
                   <div className="text-white font-semibold text-base truncate">{activeName}</div>
@@ -999,7 +1239,36 @@ function MessagesSession({ myId, dock, groupPage }: {
                 </div>
               </div>}
 
+              {group?.status === 'invited' && (
+                <section className="m-auto w-full max-w-sm space-y-4 p-5 text-center" aria-label={workflow.group_invited}>
+                  <p className="text-base font-bold">{workflow.group_invited}</p>
+                  <div className="flex flex-wrap justify-center gap-2">
+                    <button className="chat-workflow-secondary" type="button" disabled={respondToGroup.isPending}
+                      onClick={() => respondToGroup.mutate({ id: group._id, accept: false })}>{workflow.group_decline}</button>
+                    <button className="chat-workflow-primary" type="button" disabled={respondToGroup.isPending}
+                      onClick={() => respondToGroup.mutate({ id: group._id, accept: true })}>{workflow.group_join}</button>
+                  </div>
+                  {respondToGroup.isError && <p role="alert" className="text-sm text-[#ff91b8]">{workflow.group_failed}</p>}
+                </section>
+              )}
+              {isGroup && groupInfo.isError && <p role="alert" className="m-auto p-5 text-sm">{workflow.group_failed}</p>}
+              {isGroup && groupInfo.isLoading && <p role="status" className="m-auto p-5 text-sm">{workflow.loading}</p>}
+              {canRead && pinnedMessage && <div className="chat-pinned-strip">
+                <button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-start"
+                  onClick={() => void jumpToMessage(pinnedMessage)}>
+                  <Pin size={16} aria-hidden="true" />
+                  <span className="min-w-0">
+                    <span className="block text-xs font-bold">{workflow.chat_pinned}</span>
+                    <span className="block truncate text-xs text-[#b3b3ba]">{messageSnippet(pinnedMessage, workflow.chat_deleted)}</span>
+                  </span>
+                </button>
+                {canCompose && <button type="button" className="chat-start-trigger" aria-label={workflow.chat_unpin}
+                  disabled={pinMessage.isPending} onClick={() => pinMessage.mutate({ id: activeId, message: { ...pinnedMessage, pinnedAt: pinnedMessage.pinnedAt ?? pinnedMessage.createdAt } })}>
+                  <X size={16} aria-hidden="true" />
+                </button>}
+              </div>}
               {/* Messages area */}
+              {canRead && (
               <div className="relative flex min-h-0 flex-1 flex-col">
               <div
                 ref={messagesRef}
@@ -1040,7 +1309,13 @@ function MessagesSession({ myId, dock, groupPage }: {
                     messages.map((m, i) => (
                       <Fragment key={m._id}>
                       {(i === 0 || new Date(m.createdAt).toDateString() !== new Date(messages[i - 1].createdAt).toDateString()) && <div className="flex justify-center py-4"><time dateTime={m.createdAt} className="px-3 py-1 text-[11px] text-[#8C8C8C]">{new Date(m.createdAt).toLocaleDateString(language, { day: 'numeric', month: 'short', year: 'numeric' })}</time></div>}
+                      <div tabIndex={-1} data-chat-message-id={m._id} className={`chat-message-with-actions ${m.fromUserId === myId ? 'chat-message-with-actions--own' : ''}`}>
                       {isGroup && m.fromUserId !== myId && m.sender && <p className="mb-1 text-xs text-[#a2a2a2]">{m.sender.fullName || m.sender.username}</p>}
+                      {m.replyTo && !m.deletedAt && <button type="button" className="chat-message-quote"
+                        disabled={!!m.replyTo.deletedAt} onClick={() => m.replyTo && void jumpToMessage(m.replyTo)}>
+                        <span className="block font-bold">{workflow.chat_reply}</span>
+                        <span className="block truncate">{messageSnippet(m.replyTo, workflow.chat_deleted)}</span>
+                      </button>}
                       {visible && <Bubble
                         msg={m}
                         isOwn={m.fromUserId === myId}
@@ -1048,16 +1323,47 @@ function MessagesSession({ myId, dock, groupPage }: {
                         language={language}
                         peerExpiresAt={Math.max(0,...(chatData?.listening||[]).filter(entry=>entry.userId!==myId&&entry.messageId===m._id).map(entry=>entry.expiresAt))}
                       />}
+                      {canCompose && (selectedMessages.length ? <button type="button" className="chat-message-action"
+                        aria-label={workflow.chat_select_message} aria-pressed={selectedMessages.some(item => item._id === m._id)}
+                        onClick={() => chooseMessage(m)}><CheckCheck size={16} aria-hidden="true" /></button> :
+                        <DropdownMenu modal={false}>
+                          <DropdownMenuTrigger asChild>
+                            <button type="button" className="chat-message-action" aria-label={workflow.chat_message_actions}>
+                              <MoreHorizontal size={17} aria-hidden="true" />
+                            </button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent className="min-w-40 border-[#3b3b3b] bg-[#222] text-white">
+                            {!m.deletedAt && <>
+                              <DropdownMenuItem onSelect={() => replyTo(m)}>{workflow.chat_reply}</DropdownMenuItem>
+                              <DropdownMenuItem onSelect={() => {
+                                if (navigator.clipboard) {
+                                  void navigator.clipboard.writeText(messageSnippet(m, workflow.chat_deleted))
+                                    .catch(() => setActionError(workflow.chat_copy_failed));
+                                } else setActionError(workflow.chat_copy_failed);
+                              }}>{workflow.chat_copy}</DropdownMenuItem>
+                              <DropdownMenuItem disabled={pinMessage.isPending} onSelect={() => pinMessage.mutate({ id: activeId, message: m })}>
+                                {m.pinnedAt ? workflow.chat_unpin : workflow.chat_pin}
+                              </DropdownMenuItem>
+                            </>}
+                            <DropdownMenuItem onSelect={() => chooseMessage(m)}>{workflow.chat_select_message}</DropdownMenuItem>
+                            <DropdownMenuItem onSelect={() => showDeleteDialog([m])}>{workflow.chat_delete}</DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>)}
+                      </div>
                       </Fragment>
                     ))
                   )}
                   {partnerTyping && <TypingIndicator />}
                 </div>
               </div>
-              {awayFromLatest && <button type="button"
+              {(awayFromLatest || detachedHistory) && <button type="button"
                 className="absolute bottom-3 end-5 flex size-10 items-center justify-center rounded-full border border-white/15 bg-[#202226] text-white shadow-md hover:bg-[#303238]"
                 aria-label={t('messages_latest', tr ? 'Son mesaja dön' : 'Go to latest message')}
                 onClick={() => {
+                  if (detachedHistory) {
+                    setDetachedHistory(false); setOlderMessages([]); setOlderHasMore(null);
+                    lastScrollRef.current = { partner: '', message: '' };
+                  }
                   const node = messagesRef.current;
                   if (node) { node.scrollTop = node.scrollHeight; node.focus({ preventScroll: true }); }
                   nearBottomRef.current = true;
@@ -1066,7 +1372,25 @@ function MessagesSession({ myId, dock, groupPage }: {
                 <ArrowDown size={18} aria-hidden="true" />
               </button>}
               </div>
+              )}
 
+              {group?.status === 'left' && <p className="border-t border-white/10 p-4 text-center text-sm text-[#b3b3ba]">{workflow.inbox_left_hint}</p>}
+              {!isGroup && chatData?.canSend === false && <p className="border-t border-white/10 p-4 text-center text-sm text-[#b3b3ba]">{workflow.chat_follow_required}</p>}
+
+              {actionError && !deleteTargets.length && <p role="alert" className="px-3 text-sm text-[#ff91b8]">{actionError}</p>}
+              {selectedMessages.length > 0 && <div className="chat-pinned-strip">
+                <button type="button" className="chat-start-trigger" aria-label={workflow.cancel} onClick={() => setSelectedMessages([])}><X size={18} /></button>
+                <span className="flex-1 text-sm">{workflow.chat_selected_count.replace('{{count}}', String(selectedMessages.length))}</span>
+                <button type="button" className="chat-start-trigger" aria-label={workflow.chat_delete} onClick={() => showDeleteDialog(selectedMessages)}><Trash2 size={18} /></button>
+              </div>}
+              {canCompose && selectedMessages.length === 0 && <>
+              {reply && <div className="chat-pinned-strip">
+                <div className="min-w-0 flex-1 text-sm">
+                  <p className="font-bold">{workflow.chat_reply}</p>
+                  <p className="truncate text-[#b3b3ba]">{messageSnippet(reply, workflow.chat_deleted)}</p>
+                </div>
+                <button className="chat-start-trigger" type="button" aria-label={workflow.chat_reply_cancel} onClick={() => setReply(null)}><X size={17} /></button>
+              </div>}
               {/* Image preview */}
               {imagePreview && (
                 <div className="chat-photo-preview">
@@ -1164,6 +1488,7 @@ function MessagesSession({ myId, dock, groupPage }: {
                   <img src="/icons/station-chat/station-chat-send.svg" alt="" className="rtl:-scale-x-100" />
                 </button>
               </div>
+              </>}
             </>
           ) : (
             /* Empty state — only shown on sm+ when no conversation selected */
@@ -1177,6 +1502,24 @@ function MessagesSession({ myId, dock, groupPage }: {
           )}
         </div>
       </div>
+      {startMode && <ChatStartDialog mode={startMode} language={language} contacts={startMode === 'direct' ? directContacts : contacts} loading={contactsLoading}
+        failed={contactsError} onRetry={() => void refetchContacts()} onClose={() => setStartMode(null)}
+        onDirect={person => openConv(person._id)}
+        onGroup={id => { invalidateGroup(id); openGroup(id); }} trigger={startTrigger.current} />}
+      {activeId && deleteTargets.length > 0 && <Dialog open onOpenChange={open => { if (!open && !deleteMessages.isPending) setDeleteTargets([]); }}>
+        <DialogContent className="chat-workflow-dialog">
+          <DialogTitle className="pe-12 text-lg">{workflow.chat_delete_title}</DialogTitle>
+          <DialogDescription>{workflow.chat_delete_confirm.replace('{{count}}', String(deleteTargets.length))}</DialogDescription>
+          {actionError && <p role="alert" className="text-sm text-[#ff91b8]">{actionError}</p>}
+          <div className="flex flex-wrap justify-end gap-2">
+            <button type="button" className="chat-workflow-secondary" disabled={deleteMessages.isPending} onClick={() => setDeleteTargets([])}>{workflow.cancel}</button>
+            <button type="button" className="chat-workflow-secondary" disabled={deleteMessages.isPending}
+              onClick={() => deleteMessages.mutate({ id: activeId, targets: deleteTargets, scope: 'self' })}>{workflow.chat_delete_self}</button>
+            {allowDeleteEveryone && <button type="button" className="chat-workflow-primary" disabled={deleteMessages.isPending}
+              onClick={() => deleteMessages.mutate({ id: activeId, targets: deleteTargets, scope: 'everyone' })}>{workflow.chat_delete_everyone}</button>}
+          </div>
+        </DialogContent>
+      </Dialog>}
     </>
   );
 }
