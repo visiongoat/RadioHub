@@ -4,7 +4,7 @@ import { chatGet } from '@/lib/chat-workflow';
 import { getStreamProxyUrl, resolveStreamUrl } from '@/lib/utils';
 import type Hls from 'hls.js';
 
-type CatalogStation = Station & { genres?: string[] };
+type CatalogStation = Station & { city?: string };
 export type DiscoveryStation = CatalogStation & { artwork: string };
 const verified = new Map<string, { station: DiscoveryStation; until: number }>();
 const quarantine = new Map<string, number>();
@@ -26,29 +26,6 @@ export function rememberDiscovery(owner: string, id: string) {
   history.set(owner, [id, ...recentlyDiscovered(owner).filter(value => value !== id)].slice(0, 60));
 }
 
-const genreAliases: Record<string, string[]> = {
-  love: ['romantic', 'romance', 'romantica', 'romanticas', 'romantico', 'romanticos'],
-  electronic: ['electronica', 'dance', 'house', 'techno', 'trance'],
-  'hip-hop': ['hiphop', 'rap'],
-  rnb: ['r&b', 'rhythm and blues'],
-  folk: ['traditional'],
-  turkish: ['turkce'],
-  world: ['world music'],
-  ambient: ['chillout'],
-  latin: ['latino', 'salsa', 'reggaeton'],
-};
-
-function genreTerm(value: string) {
-  return value.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[-_]/g, ' ').trim();
-}
-
-function matchesGenre(station: CatalogStation, genre: string) {
-  const values = [...(station.genres ?? []), station.genre ?? '', ...(station.tags ?? '').split(','),
-    ...(genre === 'turkish' ? [station.language ?? ''] : [])].map(genreTerm);
-  return [genre, ...(genreAliases[genre] ?? [])].map(genreTerm)
-    .some(term => values.some(value => value === term || value.startsWith(term + ' ')));
-}
-
 export function discoveryStationIsEligible(id: string) {
   const blockedUntil = quarantine.get(id);
   return blockedUntil === undefined || blockedUntil <= Date.now();
@@ -59,9 +36,9 @@ export async function loadDiscoveryDeck(genres: string[], signal: AbortSignal): 
     const terms = genre === 'love' ? ['love', 'romantic'] : [genre];
     const pages = await Promise.all(terms.map(term => chatGet<{ stations?: CatalogStation[]; data?: CatalogStation[] } | CatalogStation[]>(
       '/api/stations?' + new URLSearchParams({ genre: term, page: '1', limit: '64', sort: 'clickCount', order: 'desc', excludeBroken: 'true' }), signal)));
+    // The catalog filters by canonical genre membership, including stations whose display tags omit that genre.
     return pages.flatMap(result => Array.isArray(result) ? result : result.stations ?? result.data ?? [])
-      .filter(station => station.lastCheckOk !== false && (station.urlResolved || station.url)
-        && matchesGenre(station, genre))
+      .filter(station => station.lastCheckOk !== false && (station.urlResolved || station.url))
       .map(station => ({ ...station, artwork: getStationLogoUrl(station, 256) }))
       .filter(station => !/(?:no-image|logo-icon|default[-_]?station[-_]?logo|placeholder|\/logo\.)/i.test(station.artwork));
   }));
