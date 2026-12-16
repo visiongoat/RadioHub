@@ -160,6 +160,78 @@ describe('PostgreSQL community identity, privacy and favorite activity', { skip:
     assert.equal(adminListing.users.find(user => user.id === 'older-many')!.favoriteStationsCount, 4);
   });
 
+  it('removes own and blocked profiles in either direction before paging eligible community cards', async () => {
+    await pool.query(`INSERT INTO direct_chat_blocks(user_id,blocked_user_id)
+      VALUES ('legacy-avatar','a-recent'),('b-recent','legacy-avatar')`);
+    const options = {
+      publicOnly: true, status: 'active', sortBy: 'recent_favorites', favoritesOnly: true,
+      communityViewerId: 'legacy-avatar', page: 1, limit: 1,
+    };
+    const first = await users.pgListUsers(options);
+    assert.equal(first.total, 2);
+    assert.deepEqual(first.users.map(row => [row.id, row.favoriteStationsCount]), [['expired', 1]]);
+    const second = await users.pgListUsers({ ...options, page: 2 });
+    assert.equal(second.total, 2);
+    assert.deepEqual(second.users.map(row => [row.id, row.favoriteStationsCount]), [['older-many', 3]]);
+    const everyone = await users.pgListUsers({ ...options, favoritesOnly: false, limit: 20 });
+    assert.equal(everyone.total, 4);
+    assert.deepEqual(everyone.users.map(row => row.id), ['expired', 'older-many', 'empty', 'hidden-only']);
+    const least = await users.pgListUsers({ ...options, favoritesOnly: false, sortBy: 'least_radios', limit: 20 });
+    assert.deepEqual(least.users.map(row => row.favoriteStationsCount), [0, 0, 1, 3]);
+    const most = await users.pgListUsers({ ...options, favoritesOnly: false, sortBy: 'most_radios', limit: 20 });
+    assert.deepEqual(most.users.map(row => row.favoriteStationsCount), [3, 1, 0, 0]);
+    const guest = await users.pgListUsers({ ...options, communityViewerId: undefined, limit: 20 });
+    assert.deepEqual(guest.users.map(row => row.id), rankedIds);
+    await pool.query(`UPDATE users SET source='{"listeningTotalSeconds":360}'`);
+    const listening = await users.pgListUsers({ ...options, sortBy: 'listening', favoritesOnly: false, limit: 20 });
+    assert.equal(listening.total, 4);
+    assert.deepEqual(listening.users.map(row => row.id), ['empty', 'expired', 'hidden-only', 'older-many']);
+  });
+
+  it('community card metadata distinguishes users who follow the viewer from the viewer’s own follows', async () => {
+    await pool.query(`INSERT INTO user_follows(follower_id,following_id)
+      VALUES ('b-recent','a-recent'),('a-recent','older-many')`);
+    const ids = ['b-recent', 'older-many', 'private', 'suspended'];
+    const cards = await engagement.pgCommunityCardDetails(ids, 'a-recent');
+    assert.equal(cards.size, 2);
+    assert.deepEqual(cards.get('b-recent'), { isPremium: false, recentFavoriteName: 'Visible 1', followsYou: true, sharedFavoriteCount: 1 });
+    assert.deepEqual(cards.get('older-many'), { isPremium: false, recentFavoriteName: 'Visible 1', sharedFavoriteCount: 1 });
+    const guest = await engagement.pgCommunityCardDetails(ids, null);
+    assert.deepEqual(guest.get('b-recent'), { isPremium: false, recentFavoriteName: 'Visible 1' });
+  });
+
+  it('only previews a visible favorite and gives signed-in listeners the same 30-day genre as the profile', async () => {
+    await pool.query(`INSERT INTO listening_history(id,user_id,session_id,station_id,station_name,genre,listen_duration,interaction_type,listened_at)
+      VALUES ('p','b-recent','session','visible-1','Visible 1','Pop',110,'listen',now()),
+        ('j','b-recent','session','visible-1','Visible 1','Jazz',40,'listen',now()),
+        ('r','b-recent','session','visible-1','Visible 1','Rock',500,'listen',now() - interval '31 days')`);
+    const ids = ['b-recent', 'hidden-only', 'empty', 'expired', 'private', 'suspended'];
+    const cards = await engagement.pgCommunityCardDetails(ids, 'a-recent');
+    assert.equal(cards.get('b-recent')?.topRecentGenre, 'pop');
+    assert.equal((await engagement.pgPublicProfile('b-recent','a-recent')).listeningStats.topRecentGenre, 'pop');
+    assert.equal(cards.get('expired')?.recentFavoriteName, 'Expired suppression');
+    assert.equal(cards.get('hidden-only')?.recentFavoriteName, undefined);
+    assert.equal(cards.get('empty')?.topRecentGenre, undefined);
+    assert.equal(cards.has('private') || cards.has('suspended'), false);
+    for (const viewer of [null, 'suspended']) {
+      const guest = await engagement.pgCommunityCardDetails(ids, viewer);
+      assert.deepEqual(guest.get('b-recent'), { isPremium: false, recentFavoriteName: 'Visible 1' });
+    }
+  });
+
+  it('public search excludes private email matches and short terms, while admin lookup still works', async () => {
+    const options = { publicOnly: true, status: 'active', page: 1, limit: 20 };
+    await pool.query("UPDATE users SET full_name='ŞİRİN ÇAĞRI', email='contact-secret@example.invalid' WHERE id='empty'");
+    for (const query of ['contact-secret', 'contact-secret@example.invalid', 'x', '@a', '@@']) {
+      assert.equal((await users.pgListUsers({ ...options, query })).total, 0, query);
+    }
+    const byName = await users.pgListUsers({ ...options, query: 'sirin cagri' });
+    assert.deepEqual(byName.users.map(row => row.id), ['empty']);
+    assert.deepEqual((await engagement.pgSearchPublicProfiles('sirin cagri')).map(row => row._id), ['empty']);
+    const adminLookup = await users.pgListUsers({ ...options, publicOnly: false, query: 'contact-secret' });
+    assert.deepEqual(adminLookup.users.map(row => row.id), ['empty']);
+  });
+
   it('uses the same actual listening totals for rankings, public search and pagination', async () => {
     await pool.query(`UPDATE users SET full_name='Şirin Dinleyici', source='{"listeningTotalSeconds":360,"totalListeningTime":99}' WHERE id='a-recent'`);
     await pool.query(`UPDATE users SET source='{"listeningTotalSeconds":"legacy","totalListeningTime":4}' WHERE id='empty'`);

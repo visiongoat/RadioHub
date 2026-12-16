@@ -5,7 +5,7 @@ import { stationVisibilityFields } from '../utils/station-visibility';
 import { lockStationIdentity, resolveStationId, resolveStationIds } from './station-identity-store';
 import { publicUserIdentity } from '../utils/public-user-identity';
 import { normalizePublicUserSearch } from '../utils/user-handle';
-import { resolveLegacyUserHandle } from './user-handle-store';
+import { publicUserSearchKeySql, resolveLegacyUserHandle } from './user-handle-store';
 import {stationCardSelection,stationCardFromPostgres} from './station-read-store';
 
 import { publicListeningSecondsSql } from './public-listening-total-sql';
@@ -67,10 +67,36 @@ function publicProfileHasPremium(row: PublicProfileSubscriptionRow): boolean {
   }).active;
 }
 
+function topRecentGenreSql(userId: 'u.id' | '$1') {
+  return `SELECT genre FROM (
+    SELECT lower(regexp_replace(trim(split_part(
+      coalesce(nullif(nullif(lower(trim(h.genre)), ''), 'unknown'), s.tags_raw, ''), ',', 1
+    )), '[[:space:]_]+', '-', 'g')) AS genre, h.listen_duration
+    FROM listening_history h LEFT JOIN stations s ON s.id=h.station_id
+    WHERE h.user_id=${userId} AND h.interaction_type='listen' AND h.listen_duration>0
+      AND h.listened_at >= now() - interval '30 days'
+  ) recent WHERE genre NOT IN ('','unknown') AND length(genre)<=80
+  GROUP BY genre ORDER BY sum(listen_duration) DESC, genre LIMIT 1`;
+}
+
+const followsViewerSql = `viewer.id IS NOT NULL AND u.id<>viewer.id AND EXISTS (
+  SELECT 1 FROM user_follows f WHERE f.follower_id=u.id AND f.following_id=viewer.id
+) AND NOT EXISTS (
+  SELECT 1 FROM direct_chat_blocks b
+  WHERE (b.user_id=u.id AND b.blocked_user_id=viewer.id) OR (b.user_id=viewer.id AND b.blocked_user_id=u.id)
+)`;
+
 export async function pgCommunityCardDetails(profileIds: string[], viewerId: string | null) {
-  if (!profileIds.length) return new Map<string, { isPremium: boolean; sharedFavoriteCount?: number }>();
-  const { rows } = await pool().query<PublicProfileSubscriptionRow & { id: string; shared_favorites: number | null }>(
+  type Card = { isPremium: boolean; sharedFavoriteCount?: number; followsYou?: boolean; topRecentGenre?: string; recentFavoriteName?: string };
+  if (!profileIds.length) return new Map<string, Card>();
+  const { rows } = await pool().query<PublicProfileSubscriptionRow & { id: string; shared_favorites: number | null; follows_you: boolean; top_recent_genre: string | null; recent_favorite: string | null }>(
     `SELECT u.id,${publicProfileSubscriptionColumns},
+       (${followsViewerSql}) AS follows_you,
+       CASE WHEN viewer.id IS NOT NULL THEN (${topRecentGenreSql('u.id')}) END AS top_recent_genre,
+       (SELECT left(trim(s.name),120) FROM user_favorites f JOIN stations s ON s.id=f.station_id
+        WHERE f.user_id=u.id AND (s.is_list_visible IS TRUE OR COALESCE(s.visibility_expires_at<=now(),false))
+          AND nullif(trim(s.name),'') IS NOT NULL
+        ORDER BY f.created_at DESC NULLS LAST, f.station_id LIMIT 1) AS recent_favorite,
        CASE WHEN viewer.id IS NOT NULL AND u.id<>viewer.id THEN (
          SELECT count(*)::int
          FROM user_favorites theirs
@@ -86,6 +112,9 @@ export async function pgCommunityCardDetails(profileIds: string[], viewerId: str
   return new Map(rows.map(row => [row.id, {
     isPremium: publicProfileHasPremium(row),
     ...(row.shared_favorites !== null ? { sharedFavoriteCount: row.shared_favorites } : {}),
+    ...(row.follows_you ? { followsYou: true } : {}),
+    ...(row.top_recent_genre ? { topRecentGenre: row.top_recent_genre } : {}),
+    ...(row.recent_favorite ? { recentFavoriteName: row.recent_favorite } : {}),
   }]));
 }
 
@@ -110,8 +139,10 @@ export async function pgPublicProfile(value: string, currentUserId?: string): Pr
        ((${publicListeningSecondsSql}) / 60)::float8 AS listening_minutes,
        (SELECT count(*)::int FROM user_follows f WHERE f.following_id=u.id) followers_count,
        (SELECT count(*)::int FROM user_follows f WHERE f.follower_id=u.id) following_count,
+       (${followsViewerSql}) AS follows_you,
        EXISTS(SELECT 1 FROM user_follows f WHERE f.follower_id=$2 AND f.following_id=u.id) is_following
      FROM users u LEFT JOIN subscriptions sub ON sub.user_id=u.id
+     LEFT JOIN users viewer ON viewer.id=$2 AND viewer.status='active'
      WHERE (u.id=$1 OR u.slug=$1 OR u.username=$1) AND u.is_public_profile=true AND u.status='active' LIMIT 1`,
     [value, currentUserId || ""],
   );
@@ -126,19 +157,7 @@ export async function pgPublicProfile(value: string, currentUserId?: string): Pr
        JOIN stations s ON s.id=f.station_id WHERE f.user_id=$1 AND (s.is_list_visible IS TRUE OR COALESCE(s.visibility_expires_at<=now(),false))`,
       [user.id],
     ),
-    currentUserId ? pool().query<{ genre: string }>(
-      `WITH recent AS (
-         SELECT lower(regexp_replace(trim(split_part(
-           coalesce(nullif(nullif(lower(trim(h.genre)), ''), 'unknown'), s.tags_raw, ''), ',', 1
-         )), '[[:space:]_]+', '-', 'g')) AS genre, h.listen_duration
-         FROM listening_history h LEFT JOIN stations s ON s.id=h.station_id
-         WHERE h.user_id=$1 AND h.interaction_type='listen' AND h.listen_duration>0
-           AND h.listened_at >= now() - interval '30 days'
-       )
-       SELECT genre FROM recent WHERE genre NOT IN ('','unknown') AND length(genre)<=80
-       GROUP BY genre ORDER BY sum(listen_duration) DESC, genre LIMIT 1`,
-      [user.id],
-    ) : null,
+    currentUserId ? pool().query<{ genre: string }>(topRecentGenreSql('$1'), [user.id]) : null,
   ]);
   const genres = new Map<string, { count: number; primaryCount: number }>();
   const countries = new Map<string, number>();
@@ -182,6 +201,7 @@ export async function pgPublicProfile(value: string, currentUserId?: string): Pr
     followersCount: user.followers_count,
     followingCount: user.following_count,
     isFollowing: user.is_following,
+    ...(user.follows_you ? { followsYou: true } : {}),
     listeningStats: {
       totalListenHours: user.listening_minutes == null ? null : user.listening_minutes / 60,
       uniqueStationsListened: null,
@@ -667,8 +687,8 @@ export async function pgSearchPublicProfiles(search: string, requestedLimit = 50
   const {rows} = await pool().query(`WITH matches AS (
     SELECT u.id AS _id,u.full_name AS "fullName",u.username,u.slug,u.avatar,
       u.source->>'profileImageUrl' AS "profileImageUrl",u.created_at AS "createdAt",
-      lower(translate(COALESCE(u.full_name,''),'çğıöşüÇĞİÖŞÜ','cgiosucgiosu')) AS full_key,
-      lower(translate(COALESCE(u.username,''),'çğıöşüÇĞİÖŞÜ','cgiosucgiosu')) AS user_key
+      ${publicUserSearchKeySql('u.full_name')} AS full_key,
+      ${publicUserSearchKeySql('u.username')} AS user_key
     FROM users u WHERE u.is_public_profile=true AND u.status='active'
   ) SELECT _id,"fullName",username,slug,avatar,"profileImageUrl","createdAt",
     (SELECT count(*)::int FROM user_favorites f JOIN stations s ON s.id=f.station_id WHERE f.user_id=matches._id

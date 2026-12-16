@@ -2,7 +2,7 @@ import { loginDevice } from "../auth/admin-device-history";
 import crypto from "node:crypto";
 import { getPostgresPool } from "../postgres-runtime";
 import { isLegacyGeneratedHandle, needsGeneratedHandle, normalizePublicUserSearch } from '../utils/user-handle';
-import { allocateUserHandle, lockUserHandles, resolveLegacyUserHandle, retiredUserHandleAliases, userHandleTaken } from './user-handle-store';
+import { allocateUserHandle, lockUserHandles, publicUserSearchKeySql, resolveLegacyUserHandle, retiredUserHandleAliases, userHandleTaken } from './user-handle-store';
 
 import { publicListeningSecondsSql } from './public-listening-total-sql';
 
@@ -457,7 +457,8 @@ export async function pgUserFavoriteCount(userId: string): Promise<number> {
 
 export async function pgListUsers(options: {
   query?: string; status?: string; role?: string; publicOnly?: boolean;
-  sortBy?: string; page: number; limit: number;
+  communityViewerId?: string; favoritesOnly?: boolean;
+  sortBy?: string; includeListeningTime?: boolean; page: number; limit: number;
 }): Promise<{ users: any[]; total: number }> {
   const sortByListening = options.publicOnly && options.sortBy === 'listening';
   const limit = Math.max(1, Math.min(Number(options.limit) || 20, 500));
@@ -466,19 +467,29 @@ export async function pgListUsers(options: {
   const conditions: string[] = [];
   const bind = (candidate: unknown) => { values.push(candidate); return `$${values.length}`; };
   if (options.publicOnly) conditions.push("u.is_public_profile=true");
+  if (options.publicOnly && options.communityViewerId) {
+    // Apply exclusions before ranking and pagination, including the total count.
+    const viewer = bind(options.communityViewerId);
+    conditions.push(`u.id <> ${viewer} AND u.id NOT IN (
+      SELECT blocked_user_id FROM direct_chat_blocks WHERE user_id=${viewer}
+      UNION ALL SELECT user_id FROM direct_chat_blocks WHERE blocked_user_id=${viewer}
+    )`);
+  }
   if (options.status) conditions.push(`u.status=${bind(options.status)}`);
   if (options.role) conditions.push(`u.role=${bind(options.role)}`);
-  if (options.query && options.query.length >= 2) {
+  if (options.query && (options.publicOnly || options.query.length >= 2)) {
     if (options.publicOnly) {
       const term = normalizePublicUserSearch(options.query);
+      if (term.length < 2) return { users: [], total: 0 };
       const legacyId = await resolveLegacyUserHandle(term);
       const escapeLike = (value: string) => '%'+value.replace(/[\\%_]/g, '\\$&')+'%';
       const parameter = bind(escapeLike(term));
       const tokens = bind(term.split(/[\s_.-]+/).filter(Boolean).slice(0, 10).map(escapeLike));
-      conditions.push(`(translate(lower(COALESCE(u.username,'')),'çğıöşü','cgiosu') LIKE ${parameter}
-        OR translate(lower(COALESCE(u.full_name,'')),'çğıöşü','cgiosu') LIKE ${parameter}
-        OR (cardinality(${tokens}::text[])>1 AND translate(lower(COALESCE(u.full_name,'')),'çğıöşü','cgiosu') LIKE ALL(${tokens}::text[]))
-        OR lower(u.email) LIKE ${parameter}${legacyId ? ` OR u.id=${bind(legacyId)}` : ''})`);
+      const fullName = publicUserSearchKeySql('u.full_name');
+      conditions.push(`(${publicUserSearchKeySql('u.username')} LIKE ${parameter}
+        OR ${fullName} LIKE ${parameter}
+        OR (cardinality(${tokens}::text[])>1 AND ${fullName} LIKE ALL(${tokens}::text[]))
+        ${legacyId ? `OR u.id=${bind(legacyId)}` : ''})`);
     } else {
       const parameter = bind(options.query);
       conditions.push(`(u.username ILIKE '%'||${parameter}||'%' OR u.full_name ILIKE '%'||${parameter}||'%' OR u.email ILIKE '%'||${parameter}||'%')`);
@@ -487,27 +498,40 @@ export async function pgListUsers(options: {
   if (sortByListening) conditions.push('listening.seconds > 0');
   const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
   const listeningJoin = sortByListening ? `CROSS JOIN LATERAL (SELECT ${publicListeningSecondsSql} AS seconds) listening` : '';
-  const listeningColumn = sortByListening ? '(listening.seconds / 60)::float8 AS listening_minutes,' : '';
+  const includeListeningTime = options.publicOnly && (sortByListening || options.includeListeningTime);
+  const listeningColumn = sortByListening ? '(listening.seconds / 60)::float8 AS listening_minutes,'
+    : includeListeningTime ? `(${publicListeningSecondsSql} / 60)::float8 AS listening_minutes,` : '';
   const order = sortByListening ? 'listening_minutes DESC'
     : options.sortBy === "oldest" ? "u.created_at ASC"
     : options.sortBy === "recent_favorites" ? "last_favorited_at DESC NULLS LAST,u.created_at DESC"
     : options.sortBy === "most_radios" ? "favorite_count DESC,u.created_at DESC"
       : options.sortBy === "least_radios" ? "favorite_count ASC,u.created_at DESC"
         : "u.created_at DESC";
-  const count = await getPostgresPool().query<{ count: string }>(`SELECT count(*)::text count FROM users u ${listeningJoin} ${where}`, values);
+  const favoritesOnly = options.publicOnly && options.favoritesOnly;
+  const visibleStationJoin = options.publicOnly
+    ? 'JOIN stations s ON s.id=f.station_id AND (s.is_list_visible IS TRUE OR COALESCE(s.visibility_expires_at<=now(),false))' : '';
+  // Aggregate once for the unfiltered directory instead of scanning favorites
+  // once per user before sorting. The home deck requires a matching row.
+  const groupedFavorites = favoritesOnly || (options.publicOnly && !options.query);
+  const favoritesJoin = groupedFavorites ? `${favoritesOnly ? 'JOIN' : 'LEFT JOIN'} (
+      SELECT f.user_id,count(*)::int favorite_count,max(f.created_at) last_favorited_at
+      FROM user_favorites f ${visibleStationJoin} GROUP BY f.user_id
+    ) favorites ON favorites.user_id=u.id` : `LEFT JOIN LATERAL (
+      SELECT count(*)::int favorite_count,max(f.created_at) last_favorited_at
+      FROM user_favorites f ${visibleStationJoin} WHERE f.user_id=u.id
+    ) favorites ON true`;
+  const count = await getPostgresPool().query<{ count: string }>(
+    `SELECT count(*)::text count FROM users u ${listeningJoin} ${favoritesOnly ? favoritesJoin : ''} ${where}`, values,
+  );
   const rowValues = [...values, limit, (page - 1) * limit];
   const result = await getPostgresPool().query(
     `SELECT u.*,
        ${listeningColumn}
-       favorites.favorite_count,favorites.last_favorited_at,
+       COALESCE(favorites.favorite_count,0) AS favorite_count,favorites.last_favorited_at,
        (SELECT count(*)::int FROM user_follows f WHERE f.following_id=u.id) followers_count,
        (SELECT count(*)::int FROM user_follows f WHERE f.follower_id=u.id) following_count,
        ${options.publicOnly ? '0::int' : "(SELECT count(*)::int FROM stations s WHERE s.source->>'createdBy'=u.id)"} stations_created_count
-     FROM users u ${listeningJoin} LEFT JOIN LATERAL (
-       SELECT count(*)::int favorite_count,max(f.created_at) last_favorited_at
-       FROM user_favorites f ${options.publicOnly ? 'JOIN stations s ON s.id=f.station_id' : ''}
-       WHERE f.user_id=u.id ${options.publicOnly ? 'AND (s.is_list_visible IS TRUE OR COALESCE(s.visibility_expires_at<=now(),false))' : ''}
-     ) favorites ON true ${where} ORDER BY ${order},u.id ASC
+     FROM users u ${listeningJoin} ${favoritesJoin} ${where} ORDER BY ${order},u.id ASC
      LIMIT $${rowValues.length - 1} OFFSET $${rowValues.length}`,
     rowValues,
   );
@@ -515,7 +539,7 @@ export async function pgListUsers(options: {
     total: Number(count.rows[0]?.count || 0),
     users: result.rows.map((row) => ({
       ...shape(row), location: row.source?.location,
-      ...(sortByListening ? { totalListeningMinutes: row.listening_minutes } : {}),
+      ...(includeListeningTime ? { totalListeningMinutes: row.listening_minutes } : {}),
       favoriteStationsCount: row.favorite_count, followersCount: row.followers_count,
       lastFavoritedAt: row.last_favorited_at,
       followingCount: row.following_count, stationsCreatedCount: row.stations_created_count,

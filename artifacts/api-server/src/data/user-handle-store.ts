@@ -2,6 +2,14 @@ import type pg from 'pg';
 import { getPostgresPool } from '../postgres-runtime';
 import { isLegacyGeneratedHandle, userHandleBase, userHandleCandidate } from '../utils/user-handle';
 
+/** PostgreSQL folds the constant CASE before planning. Preserve the trigram
+ * expressions from migration 0066 wherever lower() handles Turkish capitals. */
+export function publicUserSearchKeySql(column: 'u.username' | 'u.full_name'): string {
+  const lowered = `lower(COALESCE(${column},''))`;
+  return `(CASE WHEN lower('Şİ')='şi' THEN translate(${lowered},'çğıöşü','cgiosu')
+    ELSE translate(${lowered},'çğıöşüÇĞİÖŞÜ','cgiosucgiosu') END)`;
+}
+
 /** Every handle writer takes this lock before a user row lock, including custom handles. */
 export async function lockUserHandles(client: pg.PoolClient): Promise<void> {
   await client.query("SELECT pg_advisory_xact_lock(hashtextextended('public-user-handles:v1',0))");
