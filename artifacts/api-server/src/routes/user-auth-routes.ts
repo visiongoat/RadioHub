@@ -152,7 +152,7 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
     // PUBLIC USER DISCOVERY — no auth required
     // Lists/searches only users that have isPublicProfile:true (privacy-safe).
     // Default sort: createdAt desc (newest community members first).
-    // Used by /users (Discover/Community) page; supports search by username/fullName/email.
+    // Public discovery matches names and usernames only. Email lookup is admin-only.
     // Also supports sortBy: newest|oldest|most_radios|least_radios|recent_favorites|listening.
     // Accepts BOTH `q` and `search` for query (legacy compat).
     app.get("/api/users/search", async (req, res) => {
@@ -168,16 +168,26 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
             const queryStr = String(q ?? search ?? '').trim();
             const sortKey = String(sortBy);
             const sortByListening = sortKey === 'listening';
+            const includeListeningTime = sortByListening || req.query.listeningTime === '1';
+            const communityCards = req.query.communityCards === '1';
+            let viewerId: string | null = null;
+            if (communityCards) {
+                res.vary('Authorization').vary('Cookie');
+                const token = req.get('authorization')?.match(/^Bearer (\S+)$/i)?.[1];
+                const session = req.session as any;
+                const sessionId = session?.user?.userId || session?.userId || (req.user as any)?._id || (req.user as any)?.id || session?.passport?.user;
+                viewerId = token ? (await findActiveAuthToken(token, false))?.userId ?? null
+                    : typeof sessionId === 'string' ? sessionId : null;
+            }
             const result = await pgListUsers({
                 query: queryStr, status: 'active', publicOnly: true,
-                sortBy: sortKey, page: pageNum, limit: limitNum,
+                sortBy: sortKey, includeListeningTime, page: pageNum, limit: limitNum,
+                ...(viewerId ? { communityViewerId: viewerId } : {}),
+                ...(req.query.favoritesOnly === '1' ? { favoritesOnly: true } : {}),
             });
             let cardDetails: Awaited<ReturnType<typeof pgCommunityCardDetails>> | undefined;
-            if (req.query.communityCards === '1') {
-                const token = req.get('authorization')?.match(/^Bearer (\S+)$/i)?.[1];
-                const viewerId = token ? (await findActiveAuthToken(token, false))?.userId ?? null : null;
+            if (communityCards) {
                 cardDetails = await pgCommunityCardDetails(result.users.map(user => String(user._id)), viewerId);
-                res.vary('Authorization');
             }
             const users = result.users.filter(user => !cardDetails || cardDetails.has(String(user._id))).map((user: any) => ({
                 _id: user._id, ...publicUserIdentity(user), location: user.location, bio: user.bio,
@@ -185,7 +195,7 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
                 favoriteStationsCount: user.favoriteStationsCount || 0,
                 lastFavoritedAt: user.lastFavoritedAt,
                 createdAt: user.createdAt, slug: user.slug,
-                ...(sortByListening ? { totalListeningMinutes: user.totalListeningMinutes } : {}),
+                ...(includeListeningTime ? { totalListeningMinutes: user.totalListeningMinutes } : {}),
                 ...cardDetails?.get(String(user._id)),
             }));
             const pages = Math.ceil(result.total / limitNum);
@@ -1749,7 +1759,7 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
     // One viewer-scoped query for a visible directory page, never one request per row.
     app.get('/api/user/following-status', requireAuth, async (req, res) => {
         const input = typeof req.query.ids === 'string' ? req.query.ids : '';
-        const ids = [...new Set(input.split(',').filter(Boolean))];
+        const ids = [...new Set(input.split(','))];
         if (!ids.length || ids.length > 100 || ids.some(id => !/^[a-f0-9]{24}$/i.test(id))) {
             return void res.status(400).json({ error: 'Provide 1 to 100 valid user IDs' });
         }

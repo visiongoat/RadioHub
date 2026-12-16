@@ -9,8 +9,8 @@ async function invalidatePublicProfileSummaries(...userIds: string[]): Promise<v
     // Keys begin with the canonical ID so a mutation refreshes every slug,
     // viewer and favorites limit for both affected public profile counts.
     await Promise.all([...new Set(userIds)].flatMap(id => [
-        publicStationCache.clearByPattern(`user-engagement-profile:v2:${id}:`),
-        publicStationCache.clearByPattern(`user-engagement-full:v2:${id}:`),
+        publicStationCache.clearByPattern(`user-engagement-profile:v3:${id}:`),
+        publicStationCache.clearByPattern(`user-engagement-full:v3:${id}:`),
     ]));
 }
 

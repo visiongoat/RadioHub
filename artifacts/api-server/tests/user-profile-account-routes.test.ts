@@ -78,7 +78,9 @@ mock.module('../src/services/user-engagement-service', { namedExports: { engagem
 mock.module('../src/services/community-profiles', { namedExports: {
   invalidateCommunityProfiles: async () => { invalidations.push('community-profiles:recent:v1:'); },
 } });
-mock.module('../src/data/postgres-engagement-store', { namedExports: { pgFollowPage: async () => ({}), pgIsFollowing: async () => false, pgVisibleUserFavoriteCount: async () => 0 } });
+mock.module('../src/data/postgres-engagement-store', { namedExports: { pgCommunityCardDetails: async (ids: string[], viewer: string | null) =>
+    new Map(ids.map(id => [id, { isPremium: false, ...(viewer === ownerId ? { followsYou: true } : {}) }])),
+  pgFollowPage: async () => ({}), pgIsFollowing: async () => false, pgVisibleUserFavoriteCount: async () => 0 } });
 mock.module('../src/data/postgres-notification-store', { namedExports: { notificationStore: 'postgres', pgCreateNotification: async () => {} } });
 mock.module('bcrypt', { defaultExport: {
   hash: async (password: string) => `hashed:${password}`,
@@ -192,9 +194,9 @@ for (const [path, sortBy] of [
     assert.match(response.headers.get('content-type') || '', /^application\/json/);
     assert.equal(response.headers.get('x-robots-tag'), 'noindex, nofollow');
     for (const header of ['cache-control', 'cdn-cache-control', 'cloudflare-cdn-cache-control']) {
-      assert.equal(response.headers.get(header), 'no-store', header);
+      assert.equal(response.headers.get(header), header === 'cache-control' ? 'private, no-store' : 'no-store', header);
     }
-    assert.deepEqual(discoveryQueries, [{ query: '', status: 'active', publicOnly: true, sortBy, page: 1, limit: 20 }]);
+    assert.deepEqual(discoveryQueries, [{ query: '', status: 'active', publicOnly: true, includeListeningTime: false, sortBy, page: 1, limit: 20 }]);
     const body = await response.json();
     assert.deepEqual(body, { users: [{
       _id: ownerId, name: 'Public Listener', fullName: 'Public Listener', displayName: 'Public Listener',
@@ -216,7 +218,7 @@ test('anonymous discovery errors retain JSON noindex/nofollow without leaking dr
   assert.match(response.headers.get('content-type') || '', /^application\/json/);
   assert.equal(response.headers.get('x-robots-tag'), 'noindex, nofollow');
   assert.deepEqual(await response.json(), { error: 'Failed to search users' });
-  assert.deepEqual(discoveryQueries, [{ query: '', status: 'active', publicOnly: true, sortBy: 'recent_favorites', page: 1, limit: 20 }]);
+  assert.deepEqual(discoveryQueries, [{ query: '', status: 'active', publicOnly: true, includeListeningTime: false, sortBy: 'recent_favorites', page: 1, limit: 20 }]);
   assert.equal(writes.length, 0);
 });
 
@@ -228,7 +230,26 @@ test('listening sort marks its response and passes search and pagination to the 
   assert.equal(body.sortBy, 'listening');
   assert.equal(body.users[0].totalListeningMinutes, 45);
   assert.equal(body.users[0].email, undefined);
-  assert.deepEqual(discoveryQueries, [{ query: 'Listener', status: 'active', publicOnly: true, sortBy: 'listening', page: 2, limit: 1 }]);
+  assert.deepEqual(discoveryQueries, [{ query: 'Listener', status: 'active', publicOnly: true, includeListeningTime: true, sortBy: 'listening', page: 2, limit: 1 }]);
+});
+
+test('community discovery scopes eligibility and details to the same authenticated viewer', async () => {
+  const path = '/api/users/search?communityCards=1&favoritesOnly=1&sortBy=recent_favorites&limit=40&viewerId=' + otherId;
+  discoveryUsers = [{ ...source(otherId), favoriteStationsCount: 1 }];
+  for (const viewer of ['session', 'token', 'guest']) {
+    const response = await request(path, 'GET', undefined, viewer === 'session' ? ownerId : null,
+      viewer === 'token' ? { Authorization: 'Bearer fixture' } : {});
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('vary')!, /Authorization/);
+    assert.match(response.headers.get('vary')!, /Cookie/);
+    assert.deepEqual(discoveryQueries.at(-1), {
+      query: '', status: 'active', publicOnly: true, favoritesOnly: true, includeListeningTime: false,
+      sortBy: 'recent_favorites', page: 1, limit: 40, ...(viewer === 'guest' ? {} : { communityViewerId: ownerId }),
+    });
+    const { users } = await response.json();
+    assert.equal(users[0].followsYou, viewer === 'guest' ? undefined : true);
+    assert.equal(users[0].email, undefined);
+  }
 });
 
 test('profile save writes only submitted safe fields and invalidates personal caches', async () => {
@@ -409,7 +430,7 @@ test('directory follow state is authenticated, bounded and fetched once for the 
   assert.equal(response.headers.get('cache-control'),'private, no-store');
   assert.deepEqual(await response.json(),{statuses:{[ownerId]:false,[otherId]:true}});
   assert.equal(followingQueries.length,1); assert.deepEqual(followingQueries[0].params,[ownerId,[ownerId,otherId]]);
-  for (const ids of ['', 'not-an-id', Array.from({length:101},(_,i)=>i.toString(16).padStart(24,'0')).join(',')]) assert.equal((await request('/api/user/following-status?ids='+ids)).status,400);
+  for (const ids of ['', 'not-an-id', otherId + ',', otherId + '&ids=' + ownerId, Array.from({length:101},(_,i)=>i.toString(16).padStart(24,'0')).join(',')]) assert.equal((await request('/api/user/following-status?ids='+ids)).status,400);
   assert.equal(followingQueries.length,1);
 });
 

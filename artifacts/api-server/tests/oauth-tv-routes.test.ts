@@ -24,7 +24,7 @@ mock.module('../src/data/postgres-user-store', { namedExports: {
 } });
 mock.module('../src/services/user-engagement-service', { namedExports: { engagementStore: 'postgres', UserEngagementService: class {} } });
 mock.module('../src/services/community-profiles', { namedExports: { invalidateCommunityProfiles: noop } });
-mock.module('../src/data/postgres-engagement-store', { namedExports: { pgFollowPage: noop, pgIsFollowing: noop, pgVisibleUserFavoriteCount: noop } });
+mock.module('../src/data/postgres-engagement-store', { namedExports: { pgCommunityCardDetails: noop, pgFollowPage: noop, pgIsFollowing: noop, pgVisibleUserFavoriteCount: noop } });
 mock.module('../src/data/postgres-notification-store', { namedExports: { notificationStore: 'postgres', pgCreateNotification: noop } });
 mock.module('jose', { namedExports: { createRemoteJWKSet: () => ({}), jwtVerify: async (token: string) => ({
   payload: { sub: 'apple-fixture', email: user.email, nonce: token.split(':')[1] },

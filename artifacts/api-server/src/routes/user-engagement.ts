@@ -21,7 +21,7 @@ router.get('/profile/:slug', async (req, res) => {
         const currentUserId = await resolveCurrentUserId(req);
         const identity = await pgPublicProfileCacheIdentity(slug);
         if (!identity) return void res.status(404).json({ error: 'Profile not found' });
-        const cacheKey = `user-engagement-profile:v2:${identity}:${currentUserId || 'anon'}`;
+        const cacheKey = `user-engagement-profile:v3:${identity}:${currentUserId || 'anon'}`;
         const cached = await CacheManager.get(cacheKey);
         if (cached) {
             return void res.json(cached);
@@ -74,7 +74,7 @@ router.get('/profile/:slug/full', async (req, res) => {
         const currentUserId = await resolveCurrentUserId(req);
         const identity = await pgPublicProfileCacheIdentity(slug);
         if (!identity) return void res.status(404).json({ error: 'Profile not found' });
-        const cacheKey = `user-engagement-full:v2:${identity}:${currentUserId || 'anon'}:fl${favLimit}:rl${recentLimit}:s${sort}`;
+        const cacheKey = `user-engagement-full:v3:${identity}:${currentUserId || 'anon'}:fl${favLimit}:rl${recentLimit}:s${sort}`;
         const cached = await CacheManager.get(cacheKey);
         if (cached)
             return void res.json(cached);
