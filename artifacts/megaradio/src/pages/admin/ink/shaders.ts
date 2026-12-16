@@ -1,0 +1,119 @@
+// Draw each drop only over its footprint. Summing the fields before shading
+// gives a single surface as streams stretch, pinch off and coalesce.
+export const dropVertex = /* glsl */ `
+attribute vec4 point;
+attribute vec3 material;
+varying mediump vec2 local;
+varying mediump vec3 ink;
+
+void main(){
+    gl_Position=vec4(point.xy*2.,0.,1.);
+    local=point.zw;
+    ink=material;
+}
+`;
+
+export const dropFragment = /* glsl */ `
+precision mediump float;
+varying mediump vec2 local;
+varying mediump vec3 ink;
+
+void main(){
+    float taper=clamp(1.+local.x*ink.x,.36,1.32);
+    vec2 d=vec2(local.x,local.y/taper);
+    float dist2=dot(d,d);
+    float f=max(0.,1.-dist2);
+    float broad=max(0.,1.-dist2*.5);
+    float mass=f*f*f;
+    float shadow=ink.z*exp(-dist2*1.15);
+    gl_FragColor=vec4(mass*.5, broad*broad*broad*.108, mass*ink.y, shadow);
+}
+`;
+
+export const playerFluidShader = /* glsl */ `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+uniform vec2 size;
+uniform vec2 tilt;
+uniform sampler2D field;
+
+float bell(float value){
+  return exp(-value*value);
+}
+
+vec3 chamberLight(vec2 p,vec2 tilt,out float beam){
+    vec2 lightDrift=tilt*.018;
+    float belowRoof=clamp(.50-p.y,0.,1.0);
+    float beamX=p.x+.055+lightDrift.x+belowRoof*.075;
+    float emitter=bell(length(vec2(beamX*7.9,belowRoof*9.5)));
+    beam=bell(beamX/(.108+belowRoof*.42))*exp(-belowRoof*2.35);
+    float bounce=bell(length((p-vec2(.025,-.36)+lightDrift)*vec2(2.1,3.8)));
+    float volume=bell(length((p-vec2(-.024,.059)-lightDrift)*vec2(1.83,1.55)));
+    float falloff=smoothstep(.30,.73,length((p+vec2(.02,-.024))*vec2(1.,.98)));
+    // The white diffuser picks up the player's petrol colour at the sides.
+    vec3 chamber=mix(vec3(.80,.884,.896),vec3(.66,.80,.834),smoothstep(-.50,.60,p.x+.28*p.y));
+    chamber+=vec3(.117,.084,.067)*volume;
+    chamber+=vec3(.088,.098,.110)*beam;
+    chamber+=vec3(.187,.161,.148)*emitter;
+    chamber+=vec3(.095,.084,.062)*bounce;
+    chamber-=vec3(.108,.083,.075)*falloff;
+    float floorMask=1.-smoothstep(.10,.51,abs(p.x));
+    float meniscus=p.y+.431-.094*p.x*p.x-tilt.x*p.x*.046;
+    chamber-=vec3(.046,.037,.029)*bell((meniscus+.018)/.029)*floorMask;
+    chamber+=vec3(.070,.065,.060)*bell(meniscus/.016)*floorMask;
+    return chamber;
+}
+
+void main(){
+    vec2 uv=gl_FragCoord.xy/size;
+    vec2 p=(gl_FragCoord.xy-.5*size)/min(size.x,size.y);
+    float beam;
+    vec3 chamber=chamberLight(p,tilt,beam);
+
+    vec4 sampleField=texture2D(field,uv);
+    // Soft penumbra on the back of the chamber, closer to the ink at the floor.
+    vec2 offset=vec2(.022+p.x*.065,-.064)*(1.+p.y*.87)+tilt*.007;
+    float shadow=texture2D(field,uv-offset).a*.58+texture2D(field,uv-offset*.48).a*.49;
+    chamber*=1.-min(shadow,.26)*vec3(1.,.90,.84);
+    float density=sampleField.r*2.;
+    float veil=.065*smoothstep(.017,.095,sampleField.g);
+    chamber*=1.-veil;
+    if(density>.04){
+      vec2 texel=1./size;
+      float dx=texture2D(field,uv+vec2(texel.x,0.)).r-texture2D(field,uv-vec2(texel.x,0.)).r;
+      float dy=texture2D(field,uv+vec2(0.,texel.y)).r-texture2D(field,uv-vec2(0.,texel.y)).r;
+      float aa=clamp(length(vec2(dx,dy))*.44,.027,.175);
+      float silhouette=smoothstep(.235-aa,.274+aa,density);
+      // Sample over a wider footprint for the highlights than for the
+      // contour, preserving fine tips without sparkling along the edge.
+      vec2 span=vec2(.014);
+      vec2 slope=vec2(
+        texture2D(field,uv+vec2(span.x,0.)).g-texture2D(field,uv-vec2(span.x,0.)).g,
+        texture2D(field,uv+vec2(0.,span.y)).g-texture2D(field,uv-vec2(0.,span.y)).g);
+      vec2 gradient=slope*(1.-.74*smoothstep(.87,1.9,density));
+      float surface=sqrt(clamp((density-.235)*1.7,.0,1.));
+      vec3 normal=normalize(vec3(-gradient*5.25,.25+surface*.64));
+      // The broad ceiling and the narrow strip inside it reflect in the
+      // moving field normals. A second, dimmer reflection comes off the floor.
+      vec2 reflected=normal.xy+vec2(.22*p.x,.14*p.y)+tilt*.055;
+      float softbox=bell(length((reflected-vec2(-.18,.54))*vec2(1.86,3.8)));
+      float strip=bell(length((reflected-vec2(-.20,.62))*vec2(2.84,10.)));
+      float rim=bell(length((reflected-vec2(.38,-.74))*vec2(2.4,8.)));
+      float film=(1.-smoothstep(.26,1.1,density))*(.46+.37*normal.y);
+      float depth=sampleField.b/max(.01,sampleField.r);
+      vec3 liquid=mix(vec3(.006,.011,.021),vec3(.035,.057,.075),smoothstep(.22,.86,depth));
+      liquid+=vec3(.19,.24,.27)*softbox*(.72+.28*beam);
+      liquid+=vec3(.68,.75,.80)*strip*(.68+.32*beam);
+      liquid+=vec3(.084,.15,.18)*rim;
+      liquid+=vec3(.10,.15,.17)*film;
+      chamber=mix(chamber,liquid,silhouette);
+    }
+    float reflection=bell((p.y-.463+.22*(p.x+.05)*(p.x+.05)-tilt.y*.018)/.029);
+    float reflectionMask=bell((p.x+.053)/.18);
+    chamber+=vec3(.075,.111,.135)*reflection*reflectionMask;
+    gl_FragColor=vec4(clamp(chamber,0.,1.),1.);
+}
+`;

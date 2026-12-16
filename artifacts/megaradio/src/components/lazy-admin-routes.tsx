@@ -30,6 +30,7 @@ export const GscInspection = lazy(() => import("@/pages/admin/gsc-inspection"));
 export const Advertisements = lazy(() => import("@/pages/admin/advertisements"));
 export const FooterSocialMedia = lazy(() => import("@/pages/admin/footer-social-media"));
 export const AdminOrders = lazy(() => import("@/pages/admin/admin-orders"));
+export const AdminInkGallery = lazy(() => import("@/pages/admin/ink-gallery"));
 export const AdminPushCampaigns = lazy(() => import("@/pages/admin/push-campaigns"));
 export const AdminUsers = lazy(() => import("@/pages/admin/admin-users"));
 export const LogoManagement = lazy(() => import("@/pages/admin/logo-management"));

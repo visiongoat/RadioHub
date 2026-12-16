@@ -27,6 +27,7 @@ import {
   Eye,
   CreditCard,
   ReceiptText,
+  Droplet,
   PanelLeftClose,
   PanelLeftOpen,
   Key,
@@ -44,6 +45,7 @@ const navigation: NavigationItem[] = [
   { name: "Dashboard", href: "/admin/dashboard", icon: BarChart3 },
   { name: "Users", href: "/admin/users", icon: Users },
   { name: "Orders", href: "/admin/orders", icon: ReceiptText },
+  { name: "Gallery", href: "/admin/ink-gallery", icon: Droplet },
   { name: "Push Campaigns", href: "/admin/push-campaigns", icon: Megaphone },
 
   {

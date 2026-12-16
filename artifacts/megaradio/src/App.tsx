@@ -202,6 +202,7 @@ function AdminRouterContent() {
         {/* Users Management */}
         <Route path="/admin/users" component={LazyAdminRoutes.AdminUsers} />
         <Route path="/admin/orders" component={LazyAdminRoutes.AdminOrders} />
+        <Route path="/admin/ink-gallery" component={LazyAdminRoutes.AdminInkGallery} />
         <Route path="/admin/push-campaigns" component={LazyAdminRoutes.AdminPushCampaigns} />
         <Route path="/admin/iap-events" component={LazyAdminRoutes.AdminIapEvents} />
         <Route path="/admin/seo-maintenance" component={LazyAdminRoutes.AdminSeoMaintenance} />
