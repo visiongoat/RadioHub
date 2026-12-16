@@ -14,6 +14,16 @@ beforeEach(() => { state.location = '/admin/stations'; });
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe('admin sidebar route-aware expansion', () => {
+  it('lists Gallery immediately after Orders as a separate admin page', () => {
+    state.location = '/admin/ink-gallery';
+    render(<Sidebar isMobileMenuOpen={false} setIsMobileMenuOpen={vi.fn()} />);
+    const gallery = screen.getByRole('link', { name: 'Gallery' });
+    const orders = screen.getByRole('link', { name: 'Orders' });
+    expect(orders.nextElementSibling).toBe(gallery);
+    expect(orders).not.toHaveAttribute('aria-current');
+    expect(gallery).toHaveAttribute('aria-current', 'page');
+    expect(gallery).toHaveAttribute('href', '/admin/ink-gallery');
+  });
   it('finds nested pages without opening each group and restores navigation after clearing', () => {
     render(<Sidebar isMobileMenuOpen={false} setIsMobileMenuOpen={vi.fn()} />);
     fireEvent.change(screen.getByRole('searchbox', { name: 'Find admin page' }), { target: { value: 'paddle' } });
