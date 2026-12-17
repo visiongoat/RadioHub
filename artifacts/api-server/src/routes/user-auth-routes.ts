@@ -1,3 +1,5 @@
+import { isMusicMatchMode } from '../data/music-match-sql';
+import { isSocialPremium } from '../services/social-usage';
 import { registerListenerSuggestions } from './listener-suggestions';
 import { observeLoginDevice } from "../auth/admin-device-history";
 import { registerFacebookAuthRoutes } from './facebook-auth-routes';
@@ -171,7 +173,9 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
             const sortKey = String(sortBy);
             const sortByListening = sortKey === 'listening';
             const includeListeningTime = sortByListening || req.query.listeningTime === '1';
-            const communityCards = req.query.communityCards === '1';
+            const match = isMusicMatchMode(sortKey);
+            if (!match && sortKey.startsWith('match_')) return void res.status(400).json({ error: 'Invalid music filter' });
+            const communityCards = match || req.query.communityCards === '1';
             let viewerId: string | null = null;
             if (communityCards) {
                 res.vary('Authorization').vary('Cookie');
@@ -181,11 +185,15 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
                 viewerId = token ? (await findActiveAuthToken(token, false))?.userId ?? null
                     : typeof sessionId === 'string' ? sessionId : null;
             }
+            if (match) {
+                if (!viewerId) return void res.status(401).json({ code: 'AUTH_REQUIRED', feature: 'match' });
+                if (!await isSocialPremium(viewerId)) return void res.status(403).json({ code: 'SOCIAL_LIMIT', feature: 'match' });
+            }
             const result = await pgListUsers({
                 query: queryStr, status: 'active', publicOnly: true,
                 sortBy: sortKey, includeListeningTime, page: pageNum, limit: limitNum,
                 ...(viewerId ? { communityViewerId: viewerId } : {}),
-                ...(req.query.favoritesOnly === '1' ? { favoritesOnly: true } : {}),
+                ...(!match && req.query.favoritesOnly === '1' ? { favoritesOnly: true } : {}),
             });
             let cardDetails: Awaited<ReturnType<typeof pgCommunityCardDetails>> | undefined;
             if (communityCards) {
@@ -198,11 +206,12 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
                 lastFavoritedAt: user.lastFavoritedAt,
                 createdAt: user.createdAt, slug: user.slug,
                 ...(includeListeningTime ? { totalListeningMinutes: user.totalListeningMinutes } : {}),
+                ...(sortKey === 'match_live' ? { matchUntil: user.matchUntil, matchStationId: user.matchStationId } : {}),
                 ...cardDetails?.get(String(user._id)),
             }));
             const pages = Math.ceil(result.total / limitNum);
             return void res.json({
-                ...(sortByListening ? { sortBy: 'listening' } : {}), users,
+                ...(sortByListening || match ? { sortBy: sortKey } : {}), users,
                 pagination: { page: pageNum, limit: limitNum, total: result.total, pages, hasMore: pageNum < pages },
             });
         }
