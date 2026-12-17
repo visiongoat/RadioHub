@@ -22,7 +22,10 @@ test('station notification context applies expiry, room/deletion/block filters t
  const {roomPage}=await import('../src/services/station-live-chat');
  try{
   assert.deepEqual(await roomPage(station,actor,undefined,target),{messages:[{_id:target,content:'Room target'}],hasMore:false,targetFound:true});assert.deepEqual(args,[station,actor,target]);
-  assert.equal((sql.match(/m.station_id=\$1/g)||[]).length,3);assert.equal((sql.match(/m.created_at>now\(\)-interval '24 hours'/g)||[]).length,3);assert.equal((sql.match(/m.deleted_at IS NULL/g)||[]).length,3);assert.equal((sql.match(/b.blocked_user_id=m.user_id/g)||[]).length,3);
+  assert.equal((sql.match(/m\.station_id\s*=\s*\$1/g)||[]).length,3);
+  assert.equal((sql.match(/m\.created_at\s*>\s*now\(\)\s*-\s*interval '48 hours'/gi)||[]).length,3);
+  assert.equal((sql.match(/m\.deleted_at IS NULL/g)||[]).length,3);
+  assert.equal((sql.match(/b\.user_id\s*=\s*\$2\s+AND\s+b\.blocked_user_id\s*=\s*m\.user_id/gi)||[]).length,3);
   rows=[];assert.deepEqual(await roomPage(station,actor,undefined,target),{messages:[],hasMore:false,targetFound:false});
   const store=await import('../src/data/postgres-message-store');rows=[{id:target,content:'Direct target',_contextHasMore:true}];
   const direct=await store.pgConversationMessageContext(actor,station,target);assert.equal(direct.targetFound,true);assert.equal(direct.hasMore,true);assert.equal(direct.messages[0]._id,target);assert.equal(direct.messages[0]._contextHasMore,undefined);assert.deepEqual(args,[actor,station,target]);

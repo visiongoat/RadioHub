@@ -45,7 +45,11 @@ test('real SQL notification windows preserve scope, hidden/deleted/cutoff rules,
   const {roomPage}=await import('../src/services/station-live-chat');let room=await roomPage(station,owner,undefined,id(3040));assert.equal(room.targetFound,true);assert.equal(room.messages.length,51);assert.equal(room.messages[25]._id,id(3040));
   assert.equal((await roomPage(foreign,owner,undefined,id(3040))).targetFound,false);
   await f.pool.query('UPDATE station_chat_messages SET deleted_at=now() WHERE id=$1',[id(3040)]);assert.equal((await roomPage(station,owner,undefined,id(3040))).targetFound,false);
-  await f.pool.query('UPDATE station_chat_messages SET deleted_at=NULL,created_at=now()-interval \'25 hours\' WHERE id=$1',[id(3040)]);assert.equal((await roomPage(station,owner,undefined,id(3040))).targetFound,false);
+  // The station history window is 48 hours, with the exact cutoff excluded.
+  await f.pool.query("UPDATE station_chat_messages SET deleted_at=NULL,created_at=now()-interval '47 hours 59 minutes' WHERE id=$1",[id(3040)]);
+  assert.equal((await roomPage(station,owner,undefined,id(3040))).targetFound,true);
+  await f.pool.query("UPDATE station_chat_messages SET created_at=now()-interval '48 hours' WHERE id=$1",[id(3040)]);
+  assert.equal((await roomPage(station,owner,undefined,id(3040))).targetFound,false);
   await f.pool.query('UPDATE station_chat_messages SET created_at=$2 WHERE id=$1',[id(3040),stamp]);await f.pool.query('INSERT INTO station_chat_blocks(user_id,blocked_user_id) VALUES($1,$2)',[owner,peer]);assert.equal((await roomPage(station,owner,undefined,id(3040))).targetFound,false);
  }finally{if(server)await new Promise<void>(resolve=>{server!.close(()=>resolve());server!.closeAllConnections();});await f.close();mock.restoreAll();}
 });
