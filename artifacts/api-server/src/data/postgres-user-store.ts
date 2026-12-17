@@ -1,3 +1,4 @@
+import { isMusicMatchMode, musicMatchSql } from './music-match-sql';
 import { loginDevice } from "../auth/admin-device-history";
 import crypto from "node:crypto";
 import { getPostgresPool } from "../postgres-runtime";
@@ -477,9 +478,10 @@ export async function pgListUsers(options: {
   const conditions: string[] = [];
   const bind = (candidate: unknown) => { values.push(candidate); return `$${values.length}`; };
   if (options.publicOnly) conditions.push("u.is_public_profile=true");
+  let viewer: string | undefined;
   if (options.publicOnly && options.communityViewerId) {
     // Apply exclusions before ranking and pagination, including the total count.
-    const viewer = bind(options.communityViewerId);
+    viewer = bind(options.communityViewerId);
     conditions.push(`u.id <> ${viewer} AND u.id NOT IN (
       SELECT blocked_user_id FROM direct_chat_blocks WHERE user_id=${viewer}
       UNION ALL SELECT user_id FROM direct_chat_blocks WHERE blocked_user_id=${viewer}
@@ -507,6 +509,20 @@ export async function pgListUsers(options: {
   }
   if (sortByListening) conditions.push('listening.seconds > 0');
   const where = conditions.length ? `WHERE ${conditions.join(" AND ")}` : "";
+  if (isMusicMatchMode(options.sortBy)) {
+    if (!viewer) return { users: [], total: 0 };
+    const sql = musicMatchSql(options.sortBy, viewer, where, bind(limit), bind((page - 1) * limit));
+    const { rows } = await getPostgresPool().query(sql, values);
+    return {
+      total: rows[0]?.total ?? 0,
+      users: rows.filter(row => row.id).map(row => ({
+        ...shape(row), location: row.source?.location,
+        favoriteStationsCount: row.favorite_count, followersCount: row.followers_count,
+        followingCount: row.following_count, lastFavoritedAt: row.last_favorited_at,
+        ...(row.match_until ? { matchUntil: row.match_until, matchStationId: row.match_station } : {}),
+      })),
+    };
+  }
   const listeningJoin = sortByListening ? `CROSS JOIN LATERAL (SELECT ${publicListeningSecondsSql} AS seconds) listening` : '';
   const includeListeningTime = options.publicOnly && (sortByListening || options.includeListeningTime);
   const listeningColumn = sortByListening ? '(listening.seconds / 60)::float8 AS listening_minutes,'

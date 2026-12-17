@@ -9,6 +9,7 @@ const utf8Bytes = (value: string) => Array.from(value).reduce((bytes, character)
 
 const profilePreferencesSchema = z.object({
   profileGender: z.enum(['female', 'male', 'other', 'undisclosed']).optional(),
+  profileChatLanguage: z.string().regex(/^[a-z]{2,3}$/).nullable().optional(),
   profileCountryCode: z.string().trim().toUpperCase().regex(/^[A-Z]{2}$/).nullable().optional(),
   language: z.string().max(35).optional(), autoplay: z.boolean().optional(),
   playAtLogin: z.enum(['LAST_PLAYED', 'RANDOM', 'FAVORITE']).optional(),

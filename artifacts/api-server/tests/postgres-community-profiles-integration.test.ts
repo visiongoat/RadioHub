@@ -53,6 +53,7 @@ describe('PostgreSQL community identity, privacy and favorite activity', { skip:
   });
 
   beforeEach(async () => {
+    await pool.query('DELETE FROM listening_history');
     await pool.query('DELETE FROM users');
     await pool.query('DELETE FROM stations');
     await pool.query(`INSERT INTO stations(id,station_uuid,name,url,is_list_visible,visibility_expires_at) VALUES
@@ -217,6 +218,91 @@ describe('PostgreSQL community identity, privacy and favorite activity', { skip:
       const guest = await engagement.pgCommunityCardDetails(ids, viewer);
       assert.deepEqual(guest.get('b-recent'), { isPremium: false, recentFavoriteName: 'Visible 1' });
     }
+  });
+
+  it('only active Premium entitlements grant music match access', async () => {
+    const { isSocialPremium } = await import('../src/services/social-usage');
+    const check = () => isSocialPremium('a-recent', pool);
+    assert.equal(await check(), false);
+    await pool.query(`INSERT INTO subscriptions (user_id, plan, is_active, expires_at)
+      VALUES ('a-recent','remove_ads',true,now()+interval '1 day')`);
+    assert.equal(await check(), false);
+    await pool.query("UPDATE subscriptions SET plan='premium_monthly' WHERE user_id='a-recent'");
+    assert.equal(await check(), true);
+    await pool.query("UPDATE subscriptions SET expires_at=now()-interval '1 second' WHERE user_id='a-recent'");
+    assert.equal(await check(), false);
+    await pool.query("UPDATE subscriptions SET plan='premium_lifetime',expires_at=null WHERE user_id='a-recent'");
+    assert.equal(await check(), true);
+    await pool.query("UPDATE subscriptions SET is_active=false WHERE user_id='a-recent'");
+    assert.equal(await check(), false);
+  });
+
+  it('orders paid music matches by real overlap, isolates private/blocked users and counts after filtering', async () => {
+    await pool.query("INSERT INTO user_favorites(user_id,station_id) VALUES ('a-recent','visible-2'),('a-recent','hidden')");
+    const opts = { publicOnly:true, status:'active', page:1, limit:2, communityViewerId:'a-recent', sortBy:'match_favorites' };
+    const f = await users.pgListUsers(opts);
+    assert.equal(f.total,3);
+    assert.deepEqual(f.users.map(u => [u.id,u.favoriteStationsCount]),[['older-many',3],['b-recent',1]]);
+    assert.deepEqual((await users.pgListUsers({...opts,page:2})).users.map(u=>u.id),['legacy-avatar']);
+    assert.deepEqual(await users.pgListUsers({...opts,page:3}),{total:3,users:[]});
+    assert.deepEqual((await users.pgListUsers({...opts,query:'legacy'})).users.map(u=>u.id),['legacy-avatar']);
+    assert.equal((await users.pgListUsers({...opts,query:'@example.invalid'})).total,0);
+    assert.equal((await users.pgListUsers({...opts,communityViewerId:undefined})).total,0);
+    assert.equal((await users.pgListUsers({...opts,communityViewerId:'suspended'})).total,0);
+    await pool.query("INSERT INTO direct_chat_blocks(user_id,blocked_user_id) VALUES ('a-recent','older-many'),('b-recent','a-recent')");
+    const blocked=await users.pgListUsers(opts);
+    assert.equal(blocked.total,1);
+    assert.deepEqual(blocked.users.map(u=>u.id),['legacy-avatar']);
+  });
+
+  it('compares only the visible public genre and honors the 30 day range and favorite overlap', async () => {
+    await pool.query(`INSERT INTO listening_history(id,user_id,session_id,station_id,station_name,genre,listen_duration,interaction_type,listened_at)
+      VALUES ('p','a-recent','session','visible-1','Visible 1','Pop',110,'listen',now()),
+        ('j','a-recent','session','visible-1','Visible 1','Soul',100,'listen',now()),
+        ('s','older-many','session','visible-1','Visible 1','Soul',100,'listen',now()),
+        ('p2','older-many','session','visible-1','Visible 1','Pop',20,'listen',now()),
+        ('p3','expired','session','visible-1','Visible 1','POP, Rock',40,'listen',now()),
+        ('p4','private','session','visible-1','Visible 1','Pop',40,'listen',now()),
+        ('p5','suspended','session','visible-1','Visible 1','Pop',40,'listen',now()),
+        ('p6','b-recent','session','visible-1','Visible 1','Pop',40,'listen',now()),
+        ('r','legacy-avatar','session','visible-1','Visible 1','Pop',500,'listen',now() - interval '31 days')`);
+    const opts = { publicOnly:true, status:'active', page:1, limit:24, communityViewerId:'a-recent', sortBy:'match_genres' };
+    const g=await users.pgListUsers(opts);
+    assert.equal(g.total,2);
+    assert.deepEqual(g.users.map(u=>u.id),['b-recent','expired']);
+    const taste=await users.pgListUsers({...opts,sortBy:'match_taste'});
+    assert.deepEqual(taste.users.map(u=>u.id),['b-recent','legacy-avatar','expired','older-many']);
+    assert.equal((await users.pgListUsers({...opts,sortBy:'match_taste',communityViewerId:'empty'})).total,0);
+  });
+
+  it('includes only explicitly chosen chat languages and excludes unset locales',async()=>{
+    await pool.query(`UPDATE users SET preferences='{"language":"tr","profileCountryCode":"TR"}';
+      UPDATE users SET preferences='{"profileChatLanguage":"tr"}' WHERE id IN ('a-recent','empty','private','suspended');
+      UPDATE users SET preferences='{"profileChatLanguage":"de"}' WHERE id='expired'`);
+    const opts = { publicOnly:true, status:'active', page:1, limit:24, communityViewerId:'a-recent', sortBy:'match_language' };
+    assert.deepEqual((await users.pgListUsers(opts)).users.map(u=>u.id),['empty']);
+    assert.equal((await users.pgListUsers({...opts,communityViewerId:'b-recent'})).total,0);
+  });
+
+  it('requires two valid opted-in live presences, membership and a visible station',async()=>{
+    await pool.query(`INSERT INTO listening_activity(user_id,audience,revision,station_id,expires_at)
+      SELECT id,'everyone','r','visible-1',now()+interval '60 seconds' FROM users;
+      UPDATE listening_activity SET audience='followers' WHERE user_id='older-many';
+      UPDATE listening_activity SET expires_at=now()-interval '5 seconds' WHERE user_id='expired';
+      UPDATE listening_activity SET station_id='visible-2' WHERE user_id='empty';
+      UPDATE listening_activity SET audience='off' WHERE user_id='hidden-only';
+      INSERT INTO direct_chat_blocks(user_id,blocked_user_id) VALUES ('legacy-avatar','a-recent')`);
+    const opts = { publicOnly:true, status:'active', page:1, limit:24, communityViewerId:'a-recent', sortBy:'match_live' };
+    const first = await users.pgListUsers(opts);
+    assert.deepEqual(first.users.map(u=>u.id),['b-recent']);
+    assert.equal(first.users[0].matchStationId,'visible-1');
+    assert.ok(new Date(first.users[0].matchUntil).getTime() > Date.now());
+    await pool.query("INSERT INTO user_follows(follower_id,following_id) VALUES ('a-recent','older-many')");
+    assert.deepEqual((await users.pgListUsers(opts)).users.map(u=>u.id),['b-recent','older-many']);
+    await pool.query("UPDATE listening_activity SET audience='off' WHERE user_id='a-recent'");
+    assert.equal((await users.pgListUsers(opts)).total,0);
+    await pool.query("UPDATE listening_activity SET audience='everyone',station_id='hidden'");
+    assert.equal((await users.pgListUsers(opts)).total,0);
   });
 
   it('public search excludes private email matches and short terms, while admin lookup still works', async () => {

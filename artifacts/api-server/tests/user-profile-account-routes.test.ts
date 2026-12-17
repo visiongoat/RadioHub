@@ -74,6 +74,7 @@ mock.module('../src/data/postgres-user-store', { namedExports: {
     users.set(id, next); return next;
   },
 } });
+mock.module('../src/services/social-usage', { namedExports: { isSocialPremium: async (id: string) => id === ownerId } });
 mock.module('../src/services/user-engagement-service', { namedExports: { engagementStore: 'postgres', UserEngagementService: class {} } });
 mock.module('../src/services/community-profiles', { namedExports: {
   invalidateCommunityProfiles: async () => { invalidations.push('community-profiles:recent:v1:'); },
@@ -231,6 +232,39 @@ test('listening sort marks its response and passes search and pagination to the 
   assert.equal(body.users[0].totalListeningMinutes, 45);
   assert.equal(body.users[0].email, undefined);
   assert.deepEqual(discoveryQueries, [{ query: 'Listener', status: 'active', publicOnly: true, includeListeningTime: true, sortBy: 'listening', page: 2, limit: 1 }]);
+});
+
+test('paid music filters require real Premium even if the client omits the community flag or sends a different owner', async () => {
+  for (const mode of ['match_genres','match_taste','match_favorites','match_live','match_language']) {
+    const url = '/api/users/search?sortBy=' + mode + '&viewerId=' + ownerId;
+    discoveryQueries.length=0;
+    assert.equal((await request(url,'GET',undefined,null)).status,401);
+    const denied=await request(url,'GET',undefined,otherId);
+    assert.equal(denied.status,403);
+    assert.deepEqual(await denied.json(),{code:'SOCIAL_LIMIT',feature:'match'});
+    assert.equal(discoveryQueries.length,0);
+    discoveryUsers = [{...source(otherId),matchStationId:'s1',matchUntil:'now'}];
+    const response=await request(url,'GET',undefined,null,{ Authorization:'Bearer fixture' });
+    assert.equal(response.status,200);
+    const result=await response.json();
+    assert.equal(result.sortBy,mode);
+    assert.equal(result.users[0].preferences,undefined);
+    assert.equal(result.users[0].matchStationId,mode === 'match_live'?'s1':undefined);
+    assert.equal(discoveryQueries.at(-1)?.communityViewerId,ownerId);
+    assert.equal(discoveryQueries.at(-1)?.sortBy,mode);
+    assert.match(response.headers.get('cache-control')!,/private.*no-store/);
+  }
+  assert.equal((await request('/api/users/search?sortBy=match_unknown')).status,400);
+});
+test('chat language is optional, validated and independent of the app language',async()=>{
+  for (const profileChatLanguage of ['tr',null]) {
+    const res=await request('/api/auth/profile','PUT',{preferences:{profileChatLanguage}});
+    assert.equal(res.status,200);
+    const {user}=await res.json();
+    assert.equal(user.preferences.profileChatLanguage,profileChatLanguage);
+    assert.equal(user.preferences.language,'de');
+  }
+  assert.equal((await request('/api/auth/profile','PUT',{preferences:{profileChatLanguage:'Turkish!'}})).status,400);
 });
 
 test('community discovery scopes eligibility and details to the same authenticated viewer', async () => {
