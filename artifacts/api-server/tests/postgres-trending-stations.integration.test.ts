@@ -7,7 +7,7 @@ test('trending ranks active favorites added in the last seven days separately fr
   { skip: !process.env.PG_TEST_DATABASE_URL }, async t => {
     const fixture = await createNativePostgresFixture('trending_stations');
     t.after(() => fixture.close());
-    const { pgTrendingStations, pgSetFavorite } = await import('../src/data/postgres-engagement-store');
+    const { pgTrendingStations, pgCommunityFavorites, pgSetFavorite } = await import('../src/data/postgres-engagement-store');
     await fixture.pool.query(`
       INSERT INTO users (id, username, email, full_name)
         SELECT id, id, id || '@example.invalid', id FROM unnest(ARRAY['a','b','c','d']) id;
@@ -47,4 +47,20 @@ test('trending ranks active favorites added in the last seven days separately fr
     const [restored] = (await pgTrendingStations('Germany', 1)).trending;
     assert.equal(restored.totalFavorites, 1);
     assert.equal(restored.weeklyFavorites, 1);
+
+    // TR used to match ausTRia via substring matching, while Turkey missed Türkiye.
+    await fixture.pool.query(`
+      INSERT INTO stations (id, station_uuid, name, url, country, votes, is_list_visible)
+        VALUES ('turkish','s5','Turkish','https://example.invalid/5','Türkiye',1,true);
+      INSERT INTO user_favorites (user_id, station_id, created_at) VALUES ('a','turkish',now());
+    `);
+    for (const country of ['TR', 'tur', ' Turkey ', 'Türkiye', 'Turkiye']) {
+      const popular = (await pgTrendingStations(country, 10)).trending;
+      const community = (await pgCommunityFavorites(country, undefined, 10)).favorites;
+      assert.deepEqual(popular.map((r: TrendingStation) => r.stationId), ['turkish'], country);
+      assert.deepEqual(community.map((r: {stationId: string}) => r.stationId), ['turkish'], country);
+    }
+    assert.equal((await pgTrendingStations('AT', 10)).meta.count, 2);
+    assert.equal((await pgTrendingStations('%', 10)).meta.count, 0);
+    assert.equal((await pgTrendingStations('Global', 10)).meta.count, 4);
   });

@@ -1,3 +1,4 @@
+import { catalogCountry } from '../utils/normalize-country';
 import crypto from "node:crypto";
 import { recordStationVote } from "./station-vote-store";
 import { getPostgresPool } from "../postgres-runtime";
@@ -256,9 +257,9 @@ export async function pgTrendingStations(country: string | undefined, limit: num
          (count(*) FILTER (WHERE created_at > now() - interval '168 hours' AND created_at <= now()))::int weekly_favorites
        FROM user_favorites GROUP BY station_id
      ) f JOIN stations s ON s.id=f.station_id
-     WHERE (s.is_list_visible IS TRUE OR COALESCE(s.visibility_expires_at<=now(),false)) AND ($1='' OR s.country ILIKE '%' || $1 || '%')
+     WHERE (s.is_list_visible IS TRUE OR COALESCE(s.visibility_expires_at<=now(),false)) AND ($1='' OR lower(s.country)=lower($1))
      ORDER BY trending_score DESC, f.weekly_favorites DESC, f.total_favorites DESC, s.id LIMIT $2`,
-    [country && country !== "global" ? country : "", limit],
+    [catalogCountry(country) ?? '', limit],
   );
   return {
     trending: result.rows.map((row) => ({
@@ -280,10 +281,10 @@ export async function pgCommunityFavorites(
     `SELECT s.*, count(f.user_id)::int total_favorites,
        min(f.created_at) first_favorited, max(f.created_at) last_favorited
      FROM user_favorites f JOIN stations s ON s.id=f.station_id
-     WHERE (s.is_list_visible IS TRUE OR COALESCE(s.visibility_expires_at<=now(),false)) AND ($1='' OR s.country ILIKE '%' || $1 || '%')
+     WHERE (s.is_list_visible IS TRUE OR COALESCE(s.visibility_expires_at<=now(),false)) AND ($1='' OR lower(s.country)=lower($1))
        AND ($2='' OR s.tags_raw ILIKE '%' || $2 || '%')
      GROUP BY s.id ORDER BY total_favorites DESC, last_favorited DESC LIMIT $3`,
-    [country && country !== "global" ? country : "", genre && genre !== "all" ? genre : "", limit],
+    [catalogCountry(country) ?? '', genre && genre !== "all" ? genre : "", limit],
   );
   return {
     favorites: result.rows.map((row) => ({
