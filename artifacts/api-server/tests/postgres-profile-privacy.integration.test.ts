@@ -1,14 +1,13 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, mock, test } from 'node:test';
-import { randomBytes } from 'node:crypto';
+import { createNativePostgresFixture, type NativePostgresFixture } from './helpers/native-postgres-fixture';
 import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import express from 'express';
-import pg from 'pg';
+import type pg from 'pg';
 
 const connectionString = process.env.PG_TEST_DATABASE_URL;
-const schema = `profile_privacy_${randomBytes(8).toString('hex')}`;
-let admin: pg.Pool; let pool: pg.Pool; let server: Server; let base: string;
+let fixture: NativePostgresFixture; let pool: pg.Pool; let server: Server; let base: string;
 let users: typeof import('../src/data/postgres-user-store');
 let engagement: typeof import('../src/data/postgres-engagement-store');
 const cache = new Map<string, unknown>();
@@ -18,21 +17,11 @@ before(async () => {
   const url = new URL(connectionString);
   assert.ok(['127.0.0.1', 'localhost'].includes(url.hostname));
   assert.equal(url.pathname, '/radiohub_test');
-  admin = new pg.Pool({ connectionString, ssl: false, max: 1 });
-  await admin.query(`CREATE SCHEMA "${schema}"`);
-  pool = new pg.Pool({ connectionString, ssl: false, max: 3, options: `-c search_path=${schema}` });
-  await pool.query(`CREATE TABLE users (
-    id text PRIMARY KEY,username text,email text,password_hash text,full_name text,slug text,bio text,
-    avatar text,role text,status text,email_verified boolean,is_public_profile boolean,
-    google_id text,facebook_id text,apple_id text,preferences jsonb DEFAULT '{}',permissions jsonb DEFAULT '{}',
-    stats jsonb DEFAULT '{}',last_login_at timestamptz,source jsonb DEFAULT '{}',
-    created_at timestamptz DEFAULT now(),updated_at timestamptz DEFAULT now());
-    CREATE TABLE subscriptions(user_id text PRIMARY KEY);
-    CREATE TABLE auth_tokens(id text PRIMARY KEY,user_id text,is_revoked boolean DEFAULT false);
-    CREATE TABLE user_sessions(sid text PRIMARY KEY,sess jsonb);
-    CREATE TABLE stations(id text PRIMARY KEY,last_check_ok boolean NOT NULL,is_list_visible boolean NOT NULL DEFAULT true,visibility_expires_at timestamptz);
-    INSERT INTO stations(id,last_check_ok) VALUES('private-history',true);`);
-  mock.module('../src/postgres-runtime', { namedExports: { getPostgresPool: () => pool } });
+  // Use the migrated tables, including the subscription fields used by the public cache key.
+  fixture = await createNativePostgresFixture('profile_privacy');
+  pool = fixture.pool;
+  await pool.query(`INSERT INTO stations(id,station_uuid,name,url,is_list_visible)
+    VALUES ('private-history','station-1','Listening history','https://radio.invalid/live',true)`);
   users = await import('../src/data/postgres-user-store');
   engagement = await import('../src/data/postgres-engagement-store');
   mock.module('../src/cache', { defaultExport: { get: async (key: string) => cache.get(key), set: async (key: string, value: unknown) => cache.set(key, value) } });
@@ -53,21 +42,23 @@ before(async () => {
 beforeEach(async () => {
   if (!pool) return;
   cache.clear(); profileReads = 0;
-  await pool.query('TRUNCATE users,auth_tokens,user_sessions');
-  await pool.query("UPDATE stations SET last_check_ok=true WHERE id='private-history'");
+  await pool.query('DELETE FROM user_sessions; DELETE FROM users');
   const source = { resetPasswordToken: 'fixture-token-hash', resetPasswordExpires: new Date(Date.now() + 60000).toISOString(),
     recentlyPlayedStations: [{ stationId: 'private-history' }], notificationSettings: { favorites: true, nowPlaying: true, newStations: false, recommendations: false } };
-  await pool.query(`INSERT INTO users(id,username,email,slug,password_hash,is_public_profile,status,source)
-    VALUES ('owner','listener','owner@example.test','listener-slug','old-hash',true,'active',$1),
-    ('other','other','other@example.test','other-slug','unrelated',false,'active','{}')`, [JSON.stringify(source)]);
-  await pool.query(`INSERT INTO auth_tokens VALUES('owner-token','owner',false),('other-token','other',false);
-    INSERT INTO user_sessions VALUES ('direct','{"userId":"owner"}'),('nested','{"user":{"userId":"owner"}}'),
-    ('passport','{"passport":{"user":"owner"}}'),('other','{"userId":"other"}')`);
+  await pool.query(`INSERT INTO users(id,username,full_name,email,slug,password_hash,is_public_profile,status,source)
+    VALUES ('owner','listener','Listener','owner@example.test','listener-slug','old-hash',true,'active',$1),
+    ('other','other','Other','other@example.test','other-slug','unrelated',false,'active','{}')`, [JSON.stringify(source)]);
+  await pool.query(`INSERT INTO auth_tokens(id,token,user_id,last_used_at,expires_at)
+      SELECT id || '-token',id || '-fixture',id,now(),now()+interval '1 hour' FROM users;
+    INSERT INTO user_sessions(sid,sess,expire) VALUES
+      ('direct','{"userId":"owner"}',now()+interval '1 hour'),
+      ('nested','{"user":{"userId":"owner"}}',now()+interval '1 hour'),
+      ('passport','{"passport":{"user":"owner"}}',now()+interval '1 hour'),
+      ('other','{"userId":"other"}',now()+interval '1 hour')`);
 });
 after(async () => {
   if (server) await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
-  await pool?.end();
-  if (admin) { assert.match(schema, /^profile_privacy_[a-f0-9]{16}$/); await admin.query(`DROP SCHEMA "${schema}" CASCADE`); await admin.end(); }
+  await fixture?.close();
   mock.restoreAll();
 });
 
@@ -91,9 +82,9 @@ test('expired tokens cannot update a password or revoke existing sessions', { sk
   assert.equal((await pool.query('SELECT count(*)::int n FROM user_sessions')).rows[0].n, 4);
 });
 test('session revocation failure rolls back password and reset-token consumption', { skip: !connectionString }, async () => {
-  await pool.query('ALTER TABLE auth_tokens RENAME TO unavailable_tokens');
-  try { await assert.rejects(users.pgResetUserPassword('fixture-token-hash', 'new'), /auth_tokens/); }
-  finally { await pool.query('ALTER TABLE unavailable_tokens RENAME TO auth_tokens'); }
+  await pool.query('ALTER TABLE auth_tokens ADD CONSTRAINT reject_revoke CHECK (NOT is_revoked)');
+  try { await assert.rejects(users.pgResetUserPassword('fixture-token-hash', 'new'), { code: '23514', constraint: 'reject_revoke' }); }
+  finally { await pool.query('ALTER TABLE auth_tokens DROP CONSTRAINT reject_revoke'); }
   const row = (await pool.query("SELECT password_hash,source FROM users WHERE id='owner'")).rows[0];
   assert.equal(row.password_hash, 'old-hash'); assert.equal(row.source.resetPasswordToken, 'fixture-token-hash');
 });
@@ -125,8 +116,23 @@ test('inactive public accounts cannot expose profiles through warm HTTP caches',
   const paths = ['', '/favorites', '/full', '/recently-played'];
   for (const path of paths) assert.equal((await fetch(`${base}/profile/listener-slug${path}`)).status, 200);
   await pool.query("UPDATE users SET status='suspended' WHERE id='owner'");
-  for (const value of ['owner', 'listener-slug', 'listener']) assert.equal(await engagement.pgPublicProfileCacheIdentity(value), null);
+  for (const value of ['owner', 'listener-slug', 'listener']) {
+    assert.equal(await engagement.pgPublicProfileCacheIdentity(value), null);
+    assert.deepEqual(await engagement.pgRecentlyPlayed(value, 20), []);
+  }
   for (const path of paths) assert.equal((await fetch(`${base}/profile/listener-slug${path}`)).status, 404);
+});
+test('public cache identity and Premium visibility change even when only the subscription expires', { skip: !connectionString }, async () => {
+  const identity = () => engagement.pgPublicProfileCacheIdentity('listener-slug');
+  const standard = await identity();
+  assert.ok(standard);
+  await pool.query(`INSERT INTO subscriptions(user_id, plan, is_active, expires_at)
+    VALUES ('owner', 'premium_monthly', true, now() + interval '1 hour')`);
+  assert.notEqual(await identity(), standard);
+  assert.equal((await engagement.pgPublicProfile('listener-slug')).isPremium, true);
+  await pool.query("UPDATE subscriptions SET expires_at = now() - interval '1 minute' WHERE user_id = 'owner'");
+  assert.equal(await identity(), standard);
+  assert.equal((await engagement.pgPublicProfile('listener-slug')).isPremium, false);
 });
 test('profile revisions bypass obsolete cached public content without evicting unrelated entries', { skip: !connectionString }, async () => {
   const first = await (await fetch(`${base}/profile/listener-slug`)).json();

@@ -419,7 +419,10 @@ export function registerPublicStationRoutes(app: Express, deps: any) {
 
       const { getStreamMetadataService } = await import('../services/stream-metadata');
       const metadataService = getStreamMetadataService();
-      const metadata = await metadataService.getStationMetadata(station);
+      const metadata = await metadataService.getStationMetadata(
+        { url: streamUrl, name: station.name, countryCode: station.countryCode },
+        { includeRecentTracks: true },
+      );
 
       res.json({
         title: metadata.title || '',
@@ -429,6 +432,9 @@ export function registerPublicStationRoutes(app: Express, deps: any) {
         observedAt: metadata.observedAt ?? null,
         titleChangedAt: metadata.titleChangedAt ?? null,
         metadataSource: metadata.observedAt ? 'stream-icy' : null,
+        ...(metadata.isAd ? { isAd: true } : {}),
+        ...(metadata.spotifyTrackId ? { spotifyTrackId: metadata.spotifyTrackId } : {}),
+        ...(metadata.recentTracks?.length ? { recentTracks: metadata.recentTracks } : {}),
       });
     } catch (error: any) {
       if (error?.message !== 'metadata-unavailable') {
