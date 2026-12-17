@@ -125,7 +125,7 @@ router.get('/profile/:slug/recently-played', async (req, res) => {
 router.get('/trending', async (req, res) => {
     try {
         const { country, limit = '100' } = req.query;
-        const cacheKey = `user-engagement-trending:${country || 'all'}:${limit}`;
+        const cacheKey = `user-engagement-trending:v3:${country || 'all'}:${limit}`;
         const cached = await CacheManager.get(cacheKey);
         if (cached)
             return void res.json(cached);
@@ -142,7 +142,7 @@ router.get('/trending', async (req, res) => {
 router.get('/community/favorites', async (req, res) => {
     try {
         const { country, genre, limit = '100' } = req.query;
-        const cacheKey = `user-engagement-community:${country || 'all'}:${genre || 'all'}:${limit}`;
+        const cacheKey = `user-engagement-community:v2:${country || 'all'}:${genre || 'all'}:${limit}`;
         const cached = await CacheManager.get(cacheKey);
         if (cached)
             return void res.json(cached);

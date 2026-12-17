@@ -32,6 +32,13 @@ function fixture(overrides: Record<string, any> = {}) {
       if (sql.startsWith('SELECT i.indisvalid')) {
         const name = String(_values?.[0]);
         if (!state.indexes.has(name)) return { rows: [] };
+        const base = { valid: true, ready: true, correct_table: true, unique: false, keys: 1 };
+        if (name.endsWith('_home_window_brin')) {
+          const listen = name === 'listening_home_window_brin';
+          return { rows: [{ ...base, method: 'brin', operator_class: 'timestamptz_minmax_ops', expression: null,
+            column_name: listen ? 'listened_at' : 'created_at', reloptions: ['pages_per_range=32'],
+            predicate: listen ? "((interaction_type = 'listen'::text) AND (user_id IS NOT NULL))" : null }] };
+        }
         return { rows: [name === 'stations_recommendation_order_idx'
           ? { valid:true, ready:true, correct_table:true, method:'btree', unique:false, keys:3, attributes:3,
               no_predicate:true, expression:null, default_operator_classes:true, column_collations:true,
@@ -72,21 +79,23 @@ test("migration connection validates URLs, verifies TLS and bounds every timeout
   assert.equal(postgresMigrationConnectionOptions({ ...environment, POSTGRES_SSL: "disable" }).ssl, false);
 });
 
-test("schema installer executes normal SQL transactionally and the reviewed index concurrently on its locked connection", async () => {
+test("schema installer executes normal SQL transactionally and reviewed indexes concurrently on its locked connection", async () => {
   const db = fixture();
   assert.deepEqual(await applyPostgresMigrations({ environment, migrationsDirectory, createPool: db.createPool, log() {} }), { applied: files.length, skipped: 0 });
-  const concurrentNames = ['stations_source_genre_trgm_idx','stations_name_fold_trgm_idx','stations_recommendation_order_idx'];
-  assert.deepEqual(db.calls.filter(sql => sql.startsWith('CREATE INDEX CONCURRENTLY')).map(sql => sql.split(/\s+/)[3]),concurrentNames);
-  assert.equal(db.calls.filter((sql) => sql === "BEGIN").length, files.length - concurrentNames.length);
-  assert.equal(db.calls.filter((sql) => sql === "COMMIT").length, files.length - concurrentNames.length);
-  const indexPosition = db.calls.findIndex(sql => sql.startsWith('CREATE INDEX CONCURRENTLY'));
-  // Later transactional migrations may follow the concurrent index. Verify
-  // its own transaction boundary, not that it happens to be the last file.
-  assert.ok(indexPosition > 0);
-  assert.equal(db.calls.slice(0, indexPosition).filter(sql => sql === 'BEGIN').length,
-    db.calls.slice(0, indexPosition).filter(sql => sql === 'COMMIT').length);
-  assert.ok(db.calls.slice(indexPosition + 1).includes('BEGIN'));
-  assert.ok(db.calls.slice(indexPosition + 1).find(sql => sql.startsWith('SELECT i.indisvalid')));
+  const builds = db.calls.filter(sql => sql.startsWith('CREATE INDEX CONCURRENTLY'));
+  assert.deepEqual(builds.map(sql => sql.split(/\s+/)[3]), [
+    'stations_source_genre_trgm_idx', 'stations_name_fold_trgm_idx', 'stations_recommendation_order_idx',
+    'listening_home_window_brin', 'favorites_home_window_brin',
+  ]);
+  assert.equal(db.calls.filter(sql => sql === 'BEGIN').length, files.length - builds.length);
+  assert.equal(db.calls.filter(sql => sql === 'COMMIT').length, files.length - builds.length);
+  assert.ok(db.calls.slice(db.calls.indexOf(builds[0]) + 1).includes('BEGIN'));
+  for (const build of builds) {
+    const position = db.calls.indexOf(build);
+    const before = db.calls.slice(0, position);
+    assert.equal(before.filter(sql => sql === 'BEGIN').length, before.filter(sql => sql === 'COMMIT').length);
+    assert.ok(db.calls[position + 1].startsWith('SELECT i.indisvalid'));
+  }
   assert.ok(db.calls.some((sql) => sql.includes("pg_try_advisory_lock")));
   assert.ok(db.calls.some((sql) => sql.includes("pg_advisory_unlock")));
   assert.equal(db.releases, 1);

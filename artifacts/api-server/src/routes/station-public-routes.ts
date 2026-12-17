@@ -1,3 +1,4 @@
+import { homeActivity } from '../services/home-popularity';
 import type { Express } from "express";
 import { stripPlaceholders, tvValidateParams, tvSlimStation } from './shared-utils';
 import { normalizeCountryFilter, resolveToDbName } from '../utils/normalize-country';
@@ -120,17 +121,20 @@ export function registerPublicStationRoutes(app: Express, deps: any) {
   // POPULAR STATIONS API - With duplicate detection and icon-only filtering
   app.get("/api/stations/popular", async (req, res) => {
     const { country, state, limit = 12, excludeBroken = 'false' } = req.query;
-    const isTV = req.query.tv === '1';
+    // The mobile GET interceptor also sets tv=1. Only a Home opt-in may override it.
+    const home = req.query.home === '1' && req.query.slim === '1' && limit === '100' && !state;
+    const isTV = !home && req.query.tv === '1';
     const resolvedCountry = catalogCountry(country);
     const compact = req.query.slim === '1';
     const normalizedState = (state as string) || 'all';
-    const cacheKey = `popular_stations:${resolvedCountry || 'all'}:${normalizedState}:${limit}:${excludeBroken}:${isTV ? 'tv' : 'web'}:${compact ? 'compact' : 'full'}:v4`;
+    const cacheKey = `popular_stations:${resolvedCountry || 'all'}:${normalizedState}:${limit}:${excludeBroken}:${isTV ? 'tv' : home ? 'home-v1' : 'web'}:${compact ? 'compact' : 'full'}:v4`;
     const popularRequestStart = Date.now();
     try {
       {
-        const stations = await CacheManager.getOrSetSWR<any[]>(cacheKey, () =>
+        const stations = await CacheManager.getOrSetSWR<any[]>(cacheKey, async () =>
           getPopularStationsFromPostgres({
             country: resolvedCountry,
+            activity: home ? await homeActivity(resolvedCountry) : undefined,
             compact,
             state: state && !['all', 'null', 'undefined'].includes(String(state)) ? String(state) : undefined,
             limit: Number(limit),

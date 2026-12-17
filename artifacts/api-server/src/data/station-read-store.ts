@@ -1,3 +1,4 @@
+import { rankHomeCandidates, type HomeActivity } from '../utils/home-popularity';
 import { stationSearchSql } from '../utils/station-search';
 import { canonicalGenreKey, equivalentGenreKeys, genreKey } from '../seo/genre-canonical';
 import { getPostgresPool } from "../postgres-runtime";
@@ -126,27 +127,38 @@ export async function getPopularStationsFromPostgres(options: {
   limit: number;
   requireLogo?: boolean;
   compact?: boolean;
+  activity?: HomeActivity;
 }): Promise<any[]> {
   const limit = boundedInteger(options.limit, 12, 500);
   const filters = [options.country || "", containsPattern(options.state || ""), options.requireLogo || false];
   const eligible = `(is_list_visible IS TRUE OR COALESCE(visibility_expires_at<=now(),false))
        AND ($1='' OR lower(country)=lower($1))
        AND ($2='%%' OR state ILIKE $2)
-       AND (NOT $3 OR (logo_assets->>'status'='completed' OR NULLIF(favicon,'') IS NOT NULL))`;
+       AND (NOT $3 OR (logo_assets->>'status'='completed' OR NULLIF(favicon,'') IS NOT NULL))
+       ${options.activity ? "AND last_check_ok IS TRUE AND NULLIF(trim(country),'') IS NOT NULL" : ''}`;
   const order = 'is_featured DESC,show_in_global_popular DESC,votes DESC,click_count DESC,id ASC';
   // Only rank and deduplicate lightweight identities in the oversampled pool.
   // Load playback fields and genre memberships in one batch for the winners.
   const pool = getPostgresPool();
-  const result = await pool.query(
-    `SELECT id,country,name,url,url_resolved,favicon FROM stations
-     WHERE ${eligible} ORDER BY ${order} LIMIT $4`,
-    [...filters, limit * 4],
-  );
+  // Include emerging stations even if their lifetime votes miss the top 400.
+  const extra = options.activity?.size ? [...options.activity.keys()] : [];
+  const columns = 'id,country,name,url,url_resolved,favicon,votes,is_featured,show_in_global_popular,click_count';
+  const base = `SELECT ${columns} FROM stations WHERE ${eligible} ORDER BY ${order} LIMIT $4`;
+  const result = extra.length
+    ? await pool.query(`(${base}) UNION ALL SELECT ${columns} FROM stations WHERE id=ANY($5::text[]) AND ${eligible} ORDER BY ${order}`,
+        [...filters, limit * 4, extra])
+    : await pool.query(base, [...filters, limit * 4]);
+  const scores = options.activity && rankHomeCandidates(result.rows, options.activity);
   const seenNames = new Set<string>();
   const seenFavicons = new Set<string>();
   const seenStreams = new Set<string>();
   const ids: string[] = [];
+  const seenIds = new Set<string>();
+  const countries = new Set<string>();
+  const reserved = new Set<string>();
   for (const station of result.rows) {
+    if (seenIds.has(station.id)) continue;
+    seenIds.add(station.id);
     // Keep "am" in names like Amsterdam/Amor, and retain non-Latin station
     // names. The same channel number alone cannot identify a global simulcast.
     const name = String(station?.name || "").normalize('NFKC').toLowerCase()
@@ -161,7 +173,25 @@ export async function getPopularStationsFromPostgres(options: {
     if (faviconKey) seenFavicons.add(faviconKey);
     if (streamKey) seenStreams.add(streamKey);
     ids.push(station.id);
-    if (ids.length >= limit) break;
+    if (!scores && ids.length >= limit) break;
+    if (scores && !options.country && countries.size < Math.min(4, limit)) {
+      const country = station.country.trim().toLowerCase();
+      if (!countries.has(country)) reserved.add(station.id);
+      countries.add(country);
+    }
+  }
+  if (scores && ids.length > limit) {
+    // Do not lose rising stations or global diversity at the final page cut.
+    // Keep the relative ranking of the selected IDs and the same payload cap.
+    const rising = ids.filter(id => scores.get(id)!.rise > 0)
+      .sort((a,b) => scores.get(b)!.rise - scores.get(a)!.rise).slice(0, 8);
+    for (const id of rising) if (reserved.size < limit) reserved.add(id);
+    for (const id of ids) {
+      if (reserved.size === limit) break;
+      reserved.add(id);
+    }
+    const winners = ids.filter(id => reserved.has(id));
+    ids.splice(0, ids.length, ...winners);
   }
   if (!ids.length) return [];
   const page = await pool.query(
@@ -169,7 +199,11 @@ export async function getPopularStationsFromPostgres(options: {
      WHERE id=ANY($4::text[]) AND ${eligible} ORDER BY ${order}`,
     [...filters, ids],
   );
-  return page.rows.map(fromPostgres);
+  if (!scores) return page.rows.map(fromPostgres);
+  const cards = new Map(page.rows.map(row => [row.id, row]));
+  return ids.filter(id => cards.has(id)).map(id => ({
+    ...fromPostgres(cards.get(id)), homePopularity: scores.get(id),
+  }));
 }
 
 export async function getGeoStationsFromPostgres(limit: number): Promise<any[]> {

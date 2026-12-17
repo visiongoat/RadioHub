@@ -1,3 +1,4 @@
+import {stationRoomActivity} from '../services/station-room-activity';
 import { stationChatRetentionHours } from '../data/station-chat-retention';
 import {setChatReaction,validChatReaction} from '../data/chat-reactions';
 import {activeStationRooms} from '../services/station-chat-home';
@@ -66,6 +67,9 @@ export function registerStationChatRoutes(
     return activeStationRooms(/^(all|global)$/i.test(raw)?'':raw,actor(req));
   });
   route('get','/api/station-chat/rooms/summary',[limited,optional],async req=>stationRoomSummaries(summaryStationIds(req.query.stations),actor(req)));
+  // Browsing a long genre grid must never consume the chat send/join quota.
+  const activityLimit = rateLimit({ windowMs: 60_000, max: 60, standardHeaders: true, legacyHeaders: false });
+  route('get','/api/station-chat/rooms/activity',[activityLimit,optional],async req=>stationRoomActivity(req.query.stations,actor(req)));
   const validate = async (req: any) => {
     if (!roomId(req.params.station))
       throw Object.assign(Error("ROOM_UNAVAILABLE"), { status: 404 });

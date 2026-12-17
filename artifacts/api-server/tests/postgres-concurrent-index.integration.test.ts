@@ -75,7 +75,7 @@ test('disposable index database requires a local URL without connection query ov
   assert.equal(fixtureBaseUrl('postgresql://radiohub@[::1]/test').hostname, '[::1]');
 });
 
-test('two real startup replicas serialize a concurrent index and safely resume a missing checksum',
+test('two real startup replicas serialize concurrent GIN and BRIN builds and safely resume missing checksums',
   { skip: !process.env.PG_TEST_DATABASE_URL }, async () => {
     const schema = 'concurrent_index_' + randomBytes(6).toString('hex');
     const base = new URL(testDatabaseUrl);
@@ -86,18 +86,27 @@ test('two real startup replicas serialize a concurrent index and safely resume a
     try {
       await admin.query('CREATE SCHEMA ' + schema);
       await pool.query("CREATE TABLE stations(id text PRIMARY KEY,source jsonb); INSERT INTO stations VALUES('one','{\"genre\":\"rock\"}')");
-      const migration = await readFile(new URL('../../../lib/db/migrations/0027_station_source_genre_search.sql', import.meta.url), 'utf8');
-      await writeFile(path.join(directory, '0027_station_source_genre_search.sql'), migration);
+      await pool.query(`CREATE TABLE listening_history(listened_at timestamptz, interaction_type text, user_id text);
+        CREATE TABLE user_favorites(created_at timestamptz)`);
+      const migrations = ['0027_station_source_genre_search.sql', '0091_home_activity_windows.sql', '0092_home_favorites_window.sql'];
+      for (const file of migrations) {
+        const sql = await readFile(new URL('../../../lib/db/migrations/' + file, import.meta.url), 'utf8');
+        await writeFile(path.join(directory, file), sql);
+      }
       const settings = { environment: { DATABASE_URL: scoped.href, POSTGRES_SSL: 'disable' }, migrationsDirectory: directory, log() {} };
       const settled = await Promise.allSettled([applyPostgresMigrations(settings), applyPostgresMigrations(settings)]);
       const results = settled.map(result => { if (result.status === 'rejected') throw result.reason; return result.value; });
-      assert.equal(results.reduce((sum, result) => sum + result.applied, 0), 1);
-      assert.equal(results.reduce((sum, result) => sum + result.skipped, 0), 1);
-      assert.deepEqual((await pool.query("SELECT indisvalid,indisready FROM pg_index WHERE indexrelid='stations_source_genre_trgm_idx'::regclass")).rows,
-        [{ indisvalid: true, indisready: true }]);
+      assert.equal(results.reduce((sum, result) => sum + result.applied, 0), migrations.length);
+      assert.equal(results.reduce((sum, result) => sum + result.skipped, 0), migrations.length);
+      const indexOids = async () => (await pool.query(`SELECT indexrelid FROM pg_index WHERE indisvalid AND indisready
+        AND indexrelid IN ('stations_source_genre_trgm_idx'::regclass, 'listening_home_window_brin'::regclass,
+          'favorites_home_window_brin'::regclass) ORDER BY indexrelid`)).rows;
+      const original = await indexOids();
+      assert.equal(original.length, migrations.length);
       // Simulate interruption after CREATE completed but before checksum INSERT.
       await pool.query('DELETE FROM radiohub_schema_migrations');
-      assert.deepEqual(await applyPostgresMigrations(settings), { applied: 1, skipped: 0 });
+      assert.deepEqual(await applyPostgresMigrations(settings), { applied: migrations.length, skipped: 0 });
+      assert.deepEqual(await indexOids(), original);
       assert.equal(Number((await pool.query('SELECT count(*) FROM stations')).rows[0].count), 1);
     } finally {
       await cleanupSteps([
