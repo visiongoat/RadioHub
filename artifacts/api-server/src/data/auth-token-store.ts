@@ -26,9 +26,12 @@ export async function findActiveAuthToken(token: string, touch = true): Promise<
             is_revoked: boolean;
             device_type: string;
             device_name: string | null;
-        }>(`UPDATE auth_tokens SET last_used_at=CASE WHEN $2 THEN now() ELSE last_used_at END
-       WHERE token=$1 AND is_revoked=false AND expires_at>now()
-       RETURNING token,user_id,expires_at,is_revoked,device_type,device_name`, [token, touch]);
+        }>(touch
+            ? `UPDATE auth_tokens SET last_used_at=now()
+               WHERE token=$1 AND is_revoked=false AND expires_at>now()
+               RETURNING token,user_id,expires_at,is_revoked,device_type,device_name`
+            : `SELECT token,user_id,expires_at,is_revoked,device_type,device_name FROM auth_tokens
+               WHERE token=$1 AND is_revoked=false AND expires_at>now()`, [token]);
         const row = result.rows[0];
         return row ? {
             token: row.token, userId: row.user_id, expiresAt: row.expires_at,

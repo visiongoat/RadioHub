@@ -1,3 +1,4 @@
+import { registerListenerSuggestions } from './listener-suggestions';
 import { observeLoginDevice } from "../auth/admin-device-history";
 import { registerFacebookAuthRoutes } from './facebook-auth-routes';
 import { desktopOAuthFailure, finishDesktopOAuth, isDesktopOAuthReturn, readDesktopOAuth, registerDesktopAuthRoutes } from './desktop-auth-routes';
@@ -149,6 +150,7 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
         user = await pgCreateUser({ ...input, id } as any);
         return user;
     }
+    registerListenerSuggestions(app);
     // PUBLIC USER DISCOVERY — no auth required
     // Lists/searches only users that have isPublicProfile:true (privacy-safe).
     // Default sort: createdAt desc (newest community members first).

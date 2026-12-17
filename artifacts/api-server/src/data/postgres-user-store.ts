@@ -323,8 +323,18 @@ export async function pgCreateUser(input: UserWriteInput): Promise<any> {
       JSON.stringify(source), now, now, input.bio || null,
       JSON.stringify(input.permissions || {}), input.lastLoginAt || null],
   );
+    // Only at signup. A missing preference on an existing account means off,
+    // including after a subsequent switch from a private to a public profile.
+    const created = result.rows[0];
+    if (created.is_public_profile === true && created.status === 'active') {
+      await client.query(
+        `INSERT INTO listening_activity (user_id, audience, revision)
+         VALUES ($1, 'everyone', $2) ON CONFLICT (user_id) DO NOTHING`,
+        [created.id, crypto.randomUUID()],
+      );
+    }
     await client.query('COMMIT');
-    return shape(result.rows[0]);
+    return shape(created);
   } catch (error) {
     await client.query('ROLLBACK');
     throw error;
