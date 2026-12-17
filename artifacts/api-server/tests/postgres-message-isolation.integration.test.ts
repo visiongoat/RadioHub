@@ -90,16 +90,26 @@ test('read receipts affect only displayed incoming IDs; unseen concurrent and ot
 });
 
 test('category filtering precedes pagination; known types appear while expired and unknown records remain excluded', { skip: !connectionString }, async () => {
-  const types=['follow','unfollow','new_message','new_station','favorite_station','favorite_update','system','promotional','comment_reply'];
+  const types=['follow','unfollow','new_message','group_invitation','station_mention','new_station','favorite_station','favorite_update','system','promotional','comment_reply'];
   const now=new Date();
   for (const [i,type] of types.entries()) await notifications.pgCreateNotification({id:id(60+i),userId:'categories',type,title:type,message:type,createdAt:now});
-  for (const [i,type,days] of [[70,'new_message',8],[71,'follow',11],[72,'system',31],[73,'unknown',0]] as const)
+  for (const [i,type,days] of [[71,'new_message',8],[72,'follow',11],[73,'system',31],[74,'unknown',0],[75,'station_mention',11],[76,'group_invitation',11]] as const)
     await notifications.pgCreateNotification({id:id(i),userId:'categories',type,title:'Excluded',message:'Excluded',createdAt:new Date(Date.now()-days*86400000)});
-  await notifications.pgCreateNotification({id:id(74),userId:'categories',type:'system',title:'Expired',message:'Expired',expiresAt:new Date(Date.now()-1000)});
+  await notifications.pgCreateNotification({id:id(77),userId:'categories',type:'system',title:'Expired',message:'Expired',expiresAt:new Date(Date.now()-1000)});
   const all=await notifications.pgListNotifications('categories',1,1);
-  assert.equal(all.notifications[0].type,'comment_reply'); assert.equal(all.pagination.total,9);
-  assert.deepEqual(all.categoryCounts,{all:9,social:3,stations:3,system:3});
-  assert.equal(all.unreadCount,9);
+  assert.equal(all.notifications[0].type,'comment_reply'); assert.equal(all.pagination.total,11);
+  assert.deepEqual(all.categoryCounts,{all:11,desktop:9,social:5,messages:2,mentions:1,stations:3,system:3});
+  assert.equal(all.unreadCount,11);
+  const messages=await notifications.pgListNotifications('categories',1,1,'messages');
+  assert.equal(messages.pagination.total,2);
+  assert.equal(messages.notifications[0].type,'group_invitation');
+  assert.equal((await notifications.pgListNotifications('categories',2,1,'messages')).notifications[0].type,'new_message');
+  const mentions=await notifications.pgListNotifications('categories',1,10,'mentions');
+  assert.deepEqual(mentions.notifications.map((row: {type:string})=>row.type),['station_mention']);
+  const desktop=await notifications.pgListNotifications('categories',1,20,'desktop');
+  assert.equal(desktop.unreadCount,9);
+  assert.deepEqual(desktop.notifications.map((row: {type:string})=>row.type),
+    types.filter(type=>type!=='favorite_station' && type!=='favorite_update').reverse());
   const stations=await notifications.pgListNotifications('categories',1,1,'stations');
   assert.equal(stations.notifications[0].type,'favorite_update'); assert.equal(stations.pagination.total,3); assert.equal(stations.pagination.totalPages,3);
   assert.equal((await notifications.pgListNotifications('categories',2,1,'stations')).notifications[0].type,'favorite_station');

@@ -605,7 +605,7 @@ export async function pgRefreshPublicProfiles(profiles: any[], requireFavorites 
 
 export async function pgRecentlyPlayed(value: string, limit: number): Promise<any[]> {
   const result = await pool().query<{ source: any }>(
-    "SELECT source FROM users WHERE (id=$1 OR slug=$1 OR username=$1) AND is_public_profile=true LIMIT 1",
+    "SELECT source FROM users WHERE (id=$1 OR slug=$1 OR username=$1) AND is_public_profile=true AND status='active' LIMIT 1",
     [value],
   );
   const recent = result.rows[0]?.source?.recentlyPlayedStations;

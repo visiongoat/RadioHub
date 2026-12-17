@@ -5,7 +5,11 @@ import express from 'express';
 let subscription: any;
 let writes: any[] = [];
 let exists = true;
+const unexpectedPurchaseCall = mock.fn(async () => assert.fail('unexpected purchase provider access'));
+after(() => assert.equal(unexpectedPurchaseCall.mock.callCount(), 0, 'subscription checks must not record a purchase'));
 mock.module('../src/data/postgres-billing-store', { namedExports: {
+  pgRecordBillingEvent: unexpectedPurchaseCall,
+  pgGetAmazonReceiptProof: unexpectedPurchaseCall, pgApplyAmazonSubscription: unexpectedPurchaseCall,
   pgGetSubscription: async () => subscription,
   pgUpsertSubscription: async (_id: string, patch: any) => { writes.push(patch); subscription = {...subscription,...patch}; },
   pgFindSubscriptionUser: async () => null,

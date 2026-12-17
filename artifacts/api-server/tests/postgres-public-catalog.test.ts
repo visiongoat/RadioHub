@@ -65,6 +65,66 @@ describe('Native PostgreSQL public catalog', { skip: !process.env.PG_TEST_DATABA
     try { if (schemaCreated) { assert.match(schema, /^public_catalog_\d+_[a-f0-9]{12}$/); await admin.query(`DROP SCHEMA "${schema}" CASCADE`); } }
     finally { await admin.end(); }
   });
+  it('keeps global mobile discovery unscoped, preserves explicit countries and returns catalog genres without raw tags', async () => {
+    await catalog.insertMany([
+      station('tr', { name: 'Radio 1', country: 'Türkiye', countryCode: 'TR', votes: 50, language: 'Turkish' }),
+      station('de', { name: 'Radio 1', votes: 30, language: 'German' }),
+      station('hidden', { votes: 100, isListVisible: false }),
+    ]);
+    await pool.query("INSERT INTO station_genres(station_id,genre_slug,position) VALUES ('tr','rock',1),('tr','pop',0),('de','rock',0),('hidden','rock',0)");
+    for (const country of ['Global', 'global', 'ALL', 'TR', 'Türkiye', 'DE']) {
+      const expected = country === 'DE' ? ['de'] : ['TR', 'Türkiye'].includes(country) ? ['tr'] : ['tr', 'de'];
+      for (const path of ['stations/popular?country=', 'stations?genre=rock&country=', 'stations/precomputed?countryName=']) {
+        const response = await fetch(base + '/api/' + path + encodeURIComponent(country) + '&slim=1');
+        assert.equal(response.status, 200);
+        const result = await response.json();
+        const rows = Array.isArray(result) ? result : result.stations;
+        assert.deepEqual(rows.map((s: any) => s._id), expected, country + path);
+        for (const row of rows) {
+          assert.deepEqual(row.genres, row._id === 'tr' ? ['pop', 'rock'] : ['rock']);
+          assert.equal(row.language, row._id === 'tr' ? 'Turkish' : 'German');
+          assert.equal(row._catalog_genres, undefined);
+        }
+      }
+    }
+  });
+  it('retains distinct global names and collapses exact simulcasts before returning popular cards', async () => {
+    await catalog.insertMany([
+      station('amor', { name: 'Amor FM', votes: 6 }), station('or', { name: 'Or FM', votes: 5 }),
+      station('news', { name: '新闻 1', votes: 4 }), station('music', { name: '音乐 1', votes: 3 }),
+      station('duplicate', { name: 'Radio Amor', votes: 2 }),
+      station('simulcast', { name: 'Simulcast', votes: 1, urlResolved: 'https://stream.invalid/amor' }),
+    ]);
+    const result = await read.getPopularStationsFromPostgres({ limit: 10, compact: true });
+    assert.deepEqual(result.map(s => s._id), ['amor', 'or', 'news', 'music']);
+  });
+  it('matches spelling aliases without merging distinct catalog genres from one SEO category', async () => {
+    await catalog.insertMany([station('a'), station('b'), station('c'), station('d')]);
+    await pool.query("INSERT INTO station_genres(station_id,genre_slug,position) VALUES ('a','quran',0),('b','christian',0),('c','rnb',0),('d','r-b',0)");
+    const byGenre = async (genre: string) => (await read.listStationsFromPostgres({ genre, compact: true })).stations.map(s => s._id).sort();
+    assert.deepEqual(await byGenre('quran'), ['a']);
+    assert.deepEqual(await byGenre('r-b'), ['c', 'd']);
+    assert.deepEqual(await read.getRelatedStationsFromPostgres('a', 5), []);
+    assert.deepEqual((await read.getRelatedStationsFromPostgres('d', 5))!.map(s => s._id), ['c']);
+  });
+  it('does not turn a partial tag into a similar station or ignore catalog-only genre matches', async () => {
+    await catalog.insertMany([
+      station('anchor', { tags: 'pop' }),
+      station('same', { tags: 'news, Pop', votes: 20 }),
+      station('taxonomy', { votes: 30 }),
+      station('legacy', { genre: 'Pop', votes: 10 }),
+      station('other', { tags: 'k-pop', votes: 40 }),
+      station('wrong-country', { tags: 'pop', votes: 50, country: 'France' }),
+      station('offline', { tags: 'pop', votes: 60, isListVisible: false }),
+    ]);
+    await pool.query("INSERT INTO station_genres(station_id,genre_slug,position) VALUES ('taxonomy','pop',0)");
+    for (const slim of [true, false]) {
+      const response = await fetch(base + '/api/stations/similar/anchor?slim=' + Number(slim));
+      assert.equal(response.status, 200);
+      assert.deepEqual((await response.json()).map((s: any) => s._id), ['taxonomy', 'same', 'legacy']);
+    }
+    assert.deepEqual((await read.getRelatedStationsFromPostgres('taxonomy', 5))!.map(s => s._id), ['same', 'legacy', 'anchor']);
+  });
   it('always uses PostgreSQL, resolves aliases and keeps canonical columns authoritative', async () => {
     assert.equal(read.stationReadMode, 'postgres'); assert.equal(write.stationWriteMode, 'postgres');
     await catalog.insertMany([station('one', { slug: 'canonical', slugAliases: ['old-name'], descriptions: { de: 'Beschreibung' } })]);

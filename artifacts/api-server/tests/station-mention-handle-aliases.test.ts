@@ -43,7 +43,8 @@ test('new messages using the old handle retain recipient membership, block and v
   assert.equal(deliveries.length, 1); assert.equal(deliveries[0].userId, 'recipient');
   const aliases = queries.find(query => query.sql.startsWith('SELECT u.id') && query.sql.includes("source->'profileAliases'"))!;
   assert.match(aliases.sql, /station_chat_blocks/); assert.match(aliases.sql, /direct_chat_blocks/);
-  assert.match(aliases.sql, /m\.station_id=\$3/); assert.match(aliases.sql, /interval '24 hours'/);
+  assert.match(aliases.sql, /m\.station_id\s*=\s*\$3\s+AND\s+m\.user_id\s*=\s*u\.id/i);
+  assert.match(aliases.sql, /m\.created_at\s*>\s*now\(\)\s*-\s*interval '48 hours'/i);
   assert.deepEqual(aliases.params, [[old], 'sender', 'room']);
 });
 
@@ -57,5 +58,7 @@ test('native email-derived aliases preserve canonical mention identity and the s
   assert.equal(deliveries.length, 1); assert.equal(deliveries[0].userId, 'recipient');
   const aliases = queries.find(query => query.sql.startsWith('SELECT u.id') && query.sql.includes("source->'profileAliases'"))!;
   assert.match(aliases.sql, /station_chat_blocks/); assert.match(aliases.sql, /direct_chat_blocks/);
-  assert.match(aliases.sql, /interval '24 hours'/);
+  assert.match(aliases.sql, /m\.station_id\s*=\s*\$3\s+AND\s+m\.user_id\s*=\s*u\.id/i);
+  assert.match(aliases.sql, /m\.created_at\s*>\s*now\(\)\s*-\s*interval '48 hours'/i);
+  assert.deepEqual(aliases.params, [[old], 'sender', 'room']);
 });

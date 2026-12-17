@@ -12,10 +12,17 @@ const playback={
  urlAlternatives:['https://stream.invalid/alt-1','https://stream.invalid/alt-2'],
  url_alternatives:['https://legacy.invalid/alt'],
 };
-const source={...playback,localImagePath:'/logo.webp',genre:'pop',
+const source={...playback,localImagePath:'/logo.webp',genre:'pop',genres:['Pop','rock'],
  seoArticle:'ARCHIVED_ARTICLE_NOT_FOR_PLAYBACK'.repeat(1000),descriptions:{en:'Large article'}};
 
-test('production public compact cards retain their original source whitelist without archived SEO',async()=>{
+// Both catalog shapes project ordered memberships on the bounded station page.
+function assertDiscoveryProjection(sql:string) {
+ const query=sql.replace(/\s+/g,' ');
+ assert.match(query,/ARRAY\( SELECT sg\.genre_slug FROM station_genres sg WHERE sg\.station_id=stations\.id ORDER BY sg\.position,sg\.genre_slug LIMIT 20 \) AS _catalog_genres,row_number\(\) OVER \(ORDER BY /);
+ assert.match(query,/ AS _position FROM stations WHERE id IN \(SELECT id FROM page_ids\)/);
+}
+
+test('compact station cards preserve native quality and failover aliases while excluding SEO archive',async()=>{
  let reads=0;
  const result=await listStationsFromPostgres({page:1,limit:64,compact:true},async(sql,values)=>{
   reads++;
@@ -23,27 +30,33 @@ test('production public compact cards retain their original source whitelist wit
   const projection=sql.match(/FROM unnest\(ARRAY\[([^\]]+)\]::text\[\]\) AS k/);
   assert.ok(projection,'compact SQL must explicitly whitelist source fields');
   const keys=[...projection[1].matchAll(/'([^']+)'/g)].map(match=>match[1]);
-  assert.deepEqual(keys,['localImagePath','logo','genre','genres','sslError','mood','countrycode'],'default catalog projection is unchanged');
-  for(const key of Object.keys(playback))assert.ok(!keys.includes(key),`${key} is added only by native favorites opt-in`);
-  assert.ok(keys.includes('localImagePath'));assert.ok(keys.includes('genre'));
+  for(const key of Object.keys(playback))assert.ok(keys.includes(key),`${key} required by native free/HD/fallback selection`);
+  assert.deepEqual(keys,['localImagePath','logo','genre','genres','sslError','mood','countrycode',...Object.keys(playback)],
+    'compact cards include exactly the catalog and native playback fields');
+  assertDiscoveryProjection(sql);
   assert.ok(!keys.includes('seoArticle'));assert.ok(!keys.includes('descriptions'));
   assert.doesNotMatch(sql,/selected AS \(SELECT \*/);
   assert.deepEqual(values.slice(-2),[64,0]);
   const projected=Object.fromEntries(keys.filter(key=>key in source).map(key=>[key,source[key as keyof typeof source]]));
-  return {rows:[{id:'radio-1',url:'https://stream.invalid/main',url_resolved:'https://stream.invalid/resolved',source:projected,_total:1}]} as any;
+  return {rows:[{id:'radio-1',url:'https://stream.invalid/main',url_resolved:'https://stream.invalid/resolved',source:projected,_catalog_genres:['dance','pop'],_total:1}]} as any;
  });
  assert.equal(reads,1);assert.equal(result.stations[0].url,'https://stream.invalid/main');
  assert.equal(result.stations[0].urlResolved,'https://stream.invalid/resolved');
- for(const key of Object.keys(playback))assert.equal(result.stations[0][key],undefined,'legacy public compact whitelist remains unchanged');
+ for(const [key,value] of Object.entries(playback))assert.deepEqual(result.stations[0][key],value);
+ assert.deepEqual(result.stations[0].genres,['dance','pop','rock']);
+ assert.equal(result.stations[0]._catalog_genres,undefined);
  assert.equal(result.stations[0].seoArticle,undefined);assert.deepEqual(result.stations[0].descriptions,{});
 });
 
 test('full catalog readers retain existing source/detail behavior',async()=>{
  const result=await listStationsFromPostgres({page:1,limit:1},async(sql)=>{
-  assert.match(sql,/selected AS \(SELECT \*,row_number\(\)/);
+  assert.match(sql,/selected AS \(SELECT \*,ARRAY\(/);
+  assertDiscoveryProjection(sql);
   assert.doesNotMatch(sql,/jsonb_object_agg\(k,source->k\)/);
-  return {rows:[{id:'radio-1',source,descriptions:source.descriptions,_total:1}]} as any;
+  return {rows:[{id:'radio-1',source,descriptions:source.descriptions,_catalog_genres:['dance','pop'],_total:1}]} as any;
  });
+ assert.deepEqual(result.stations[0].genres,['dance','pop','rock']);
+ assert.equal(result.stations[0]._catalog_genres,undefined);
  assert.equal(result.stations[0].seoArticle,source.seoArticle);
  assert.deepEqual(result.stations[0].descriptions,source.descriptions);
 });
