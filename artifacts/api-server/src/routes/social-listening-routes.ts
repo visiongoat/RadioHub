@@ -63,7 +63,7 @@ export function registerSocialListeningRoutes(app: Express) {
          WHERE user_id = $1 AND revision = $2 AND publisher_id = $3`, [owner, revision, publisherId],
       );
     } else {
-      await getPostgresPool().query(
+      const { rowCount } = await getPostgresPool().query(
         `UPDATE listening_activity a
          SET station_id = s.id, publisher_id = $3, expires_at = now() + interval '75 seconds'
          FROM users u, stations s
@@ -72,6 +72,10 @@ export function registerSocialListeningRoutes(app: Express) {
            AND s.id = $4 AND (s.is_list_visible IS TRUE OR s.visibility_expires_at <= now())`,
         [owner, revision, publisherId, stationId],
       );
+      if (rowCount !== 1) {
+        res.status(409).json({ code: 'LISTENING_ACTIVITY_REJECTED', error: 'Listening activity was not updated' });
+        return;
+      }
     }
     res.sendStatus(204);
   }));
