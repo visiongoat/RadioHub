@@ -624,6 +624,20 @@
       "when": 1797340027844,
       "tag": "0088_listening_activity",
       "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "7",
+      "when": 1797514536407,
+      "tag": "0091_home_activity_windows",
+      "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1797514536408,
+      "tag": "0092_home_favorites_window",
+      "breakpoints": true
     }
   ]
 }

@@ -88,6 +88,60 @@ describe('Native PostgreSQL public catalog', { skip: !process.env.PG_TEST_DATABA
       }
     }
   });
+  it('isolates the Home opt-in, discovers a low-vote rising station beyond rank 400 and preserves playback', async () => {
+    await pool.query(`
+      INSERT INTO stations (id, station_uuid, name, url, country, votes, is_list_visible)
+        SELECT 'old'||i, 'uuid'||i, 'Old '||i, 'https://radio.invalid/'||i, 'Austria', 5000-i, true
+        FROM generate_series(1,405) i;
+      INSERT INTO users (id, username, email, full_name)
+        SELECT 'member'||i, 'member'||i, i||'@example.invalid', 'Listener' FROM generate_series(1,10) i;
+    `);
+    await catalog.insertMany([
+      station('rising',{country:'Austria',votes:1,urlHigh:'https://example.invalid/hq'}),
+      station('bad',{country:'Austria',votes:12000,lastCheckOk:false}),
+      station('de',{country:'Germany',votes:30000}),
+      station('hidden',{country:'Austria',votes:31000,isListVisible:false}),
+    ]);
+    await pool.query(`INSERT INTO listening_history
+      (id,user_id,session_id,station_id,station_name,listen_duration,interaction_type,listened_at)
+      SELECT 'listen'||i, 'member'||i, 's'||i, 'rising', 'Rising', 900, 'listen', now()
+      FROM generate_series(1,10) i`);
+    const url = base + '/api/stations/popular?country=Austria&limit=100&slim=1&excludeBroken=true';
+    const legacy = await (await fetch(url)).json();
+    const rows = await (await fetch(url+'&home=1')).json();
+    assert.equal(rows.length, 100);
+    assert.equal(new Set(rows.map((s:any)=>s._id)).size, 100);
+    assert.equal(rows[0]._id, 'rising');
+    assert.deepEqual(await (await fetch(url+'&home=1&tv=1')).json(), rows);
+    const tv = await (await fetch(url+'&tv=1')).json();
+    assert.ok(tv.every((s:any) => !s.homePopularity));
+    assert.ok(rows[0].homePopularity.rise > 0);
+    assert.deepEqual(Object.keys(rows[0].homePopularity).sort(), ['rise','score']);
+    assert.equal(rows[0].urlHigh, 'https://example.invalid/hq');
+    assert.ok(rows.every((s:any) => s.country==='Austria' && !['bad','hidden'].includes(s._id)));
+    assert.ok(legacy.every((s:any) => s._id!=='rising' && !s.homePopularity));
+    assert.deepEqual(await (await fetch(url)).json(), legacy);
+  });
+
+  it('keeps global coverage and a positive rise even when the top 100 are dominated by one country', async () => {
+    await pool.query(`
+      INSERT INTO stations (id, station_uuid, name, url, country, votes, is_list_visible)
+        SELECT 'main'||i, 'uuid'||i, 'Old '||i, 'https://radio.invalid/'||i, 'Austria', 5000-i, true
+        FROM generate_series(1,150) i`);
+    await catalog.insertMany(['Germany','France','Spain','Portugal'].map((country,i) =>
+      station('local'+i, {country,votes:4-i})));
+    const activity = new Map([
+      ['local3',{listeners:2, today:2, yesterday:0, seconds:60, favorites:0}],
+      ...Array.from({length:150}, (_,i) => ['main'+(i+1), {
+        listeners:50, today:5, yesterday:5, seconds:5000, favorites:30,
+      }] as const),
+    ]);
+    const result = await read.getPopularStationsFromPostgres({limit:100,compact:true,activity});
+    assert.equal(result.length, 100);
+    assert.ok(new Set(result.map(s => s.country)).size >= 4);
+    assert.ok(result.some(s => s._id==='local3' && s.homePopularity.rise > 0));
+    assert.equal(result[0]._id, 'main1');
+  });
   it('retains distinct global names and collapses exact simulcasts before returning popular cards', async () => {
     await catalog.insertMany([
       station('amor', { name: 'Amor FM', votes: 6 }), station('or', { name: 'Or FM', votes: 5 }),

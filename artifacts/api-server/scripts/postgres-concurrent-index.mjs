@@ -1,5 +1,15 @@
-// This is deliberately not a general non-transactional SQL runner. Only the
-// reviewed catalogue-index grammars below can opt out of BEGIN/COMMIT.
+// Only exact, reviewed single statements can opt out of BEGIN/COMMIT.
+const activityIndexes = new Map([
+  ['listening_home_window_brin', {
+    table: 'listening_history', column: 'listened_at',
+    where: " WHERE interaction_type='listen' AND user_id IS NOT NULL",
+    predicate: "((interaction_type = 'listen'::text) AND (user_id IS NOT NULL))",
+  }],
+  ['favorites_home_window_brin', {
+    table: 'user_favorites', column: 'created_at', where: '', predicate: null,
+  }],
+]);
+
 export function parseConcurrentIndexMigration(sql) {
   if (!sql.startsWith('-- radiohub:concurrent-index\n') && !sql.startsWith('-- radiohub:concurrent-index\r\n')) return null;
   const statement = sql.replace(/^--[^\r\n]*(?:\r?\n|$)/gm, '').trim();
@@ -9,7 +19,12 @@ export function parseConcurrentIndexMigration(sql) {
       return {name:'stations_name_fold_trgm_idx',table:'stations',statement};
     if (statement === 'CREATE INDEX CONCURRENTLY stations_recommendation_order_idx ON stations USING btree (votes DESC NULLS LAST, click_count DESC NULLS LAST, id);')
       return {name:'stations_recommendation_order_idx',table:'stations',statement};
-    throw new Error('Unsupported concurrent-index migration: expected a reviewed catalog expression index');
+    for (const [name, { table, column, where }] of activityIndexes) {
+      if (statement === `CREATE INDEX CONCURRENTLY ${name} ON ${table} USING brin (${column}) WITH (pages_per_range = 32)${where};`) {
+        return { name, table, statement };
+      }
+    }
+    throw new Error('Unsupported concurrent-index migration: expected a reviewed index');
   }
   return { name: match[1], table: match[2], statement };
 }
@@ -19,6 +34,7 @@ async function inspectIndex(client, spec) {
     i.indrelid=$2::regclass AS correct_table,am.amname AS method,i.indisunique AS unique,
     i.indnkeyatts AS keys,pg_get_expr(i.indexprs,i.indrelid) AS expression,
     i.indpred IS NULL AS no_predicate,opc.opcname AS operator_class,
+    pg_get_expr(i.indpred,i.indrelid) AS predicate,pg_get_indexdef(c.oid,1,true) AS column_name,c.reloptions,
     i.indnatts AS attributes,i.indoption::smallint[] AS key_options,
     ARRAY(SELECT a.attname::text FROM unnest(i.indkey::smallint[]) WITH ORDINALITY k(attnum,position)
       JOIN pg_attribute a ON a.attrelid=i.indrelid AND a.attnum=k.attnum ORDER BY k.position) AS key_columns,
@@ -37,6 +53,16 @@ async function inspectIndex(client, spec) {
       || !row.no_predicate || row.expression !== null || !row.default_operator_classes || !row.column_collations
       || JSON.stringify(row.key_columns) !== JSON.stringify(['votes','click_count','id'])
       || JSON.stringify(row.key_options) !== JSON.stringify([1,1,0])) {
+      throw new Error(`Existing concurrent index ${spec.name} has an unexpected definition; refusing to replace it`);
+    }
+    return row;
+  }
+  const activity = activityIndexes.get(spec.name);
+  if (activity) {
+    if (!row.correct_table || row.method !== 'brin' || row.unique || row.keys !== 1
+      || row.operator_class !== 'timestamptz_minmax_ops' || row.expression !== null
+      || row.column_name !== activity.column || row.predicate !== activity.predicate
+      || row.reloptions?.length !== 1 || row.reloptions[0] !== 'pages_per_range=32') {
       throw new Error(`Existing concurrent index ${spec.name} has an unexpected definition; refusing to replace it`);
     }
     return row;

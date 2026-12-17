@@ -246,18 +246,24 @@ export async function pgUserFavorites(value: string, page: number, limit: number
 }
 
 export async function pgTrendingStations(country: string | undefined, limit: number): Promise<any> {
+  // Keep the rolling window exactly seven days across daylight saving changes.
+  // Older saves still contribute to totalFavorites and break ties in quiet markets.
   const result = await pool().query(
-    `SELECT s.*, count(f.user_id)::int total_favorites,
-       (count(f.user_id) * (1 + COALESCE(s.votes,0)::numeric / 100))::float8 trending_score
-     FROM user_favorites f JOIN stations s ON s.id=f.station_id
+    `SELECT s.*, f.total_favorites, f.weekly_favorites,
+       (f.weekly_favorites * (1 + COALESCE(s.votes,0)::numeric / 100))::float8 trending_score
+     FROM (
+       SELECT station_id, count(*)::int total_favorites,
+         (count(*) FILTER (WHERE created_at > now() - interval '168 hours' AND created_at <= now()))::int weekly_favorites
+       FROM user_favorites GROUP BY station_id
+     ) f JOIN stations s ON s.id=f.station_id
      WHERE (s.is_list_visible IS TRUE OR COALESCE(s.visibility_expires_at<=now(),false)) AND ($1='' OR s.country ILIKE '%' || $1 || '%')
-     GROUP BY s.id ORDER BY trending_score DESC LIMIT $2`,
+     ORDER BY trending_score DESC, f.weekly_favorites DESC, f.total_favorites DESC, s.id LIMIT $2`,
     [country && country !== "global" ? country : "", limit],
   );
   return {
     trending: result.rows.map((row) => ({
       stationId: row.id, totalFavorites: row.total_favorites,
-      weeklyFavorites: row.total_favorites, trendingScore: Math.round(row.trending_score * 10) / 10,
+      weeklyFavorites: row.weekly_favorites, trendingScore: Math.round(row.trending_score * 10) / 10,
       averageRating: row.average_rating || 0,
       station: { ...stationShape(row), genre: row.tags_raw, noIndex: row.no_index },
     })),

@@ -36,6 +36,46 @@ test('only the exact reviewed single concurrent-index statement is accepted', ()
     assert.throws(() => parseConcurrentIndexMigration(candidate), /Unsupported concurrent-index/);
   }
 });
+for (const [file, name, table, column, predicate] of [
+  ['0091_home_activity_windows.sql', 'listening_home_window_brin', 'listening_history', 'listened_at',
+    "((interaction_type = 'listen'::text) AND (user_id IS NOT NULL))"],
+  ['0092_home_favorites_window.sql', 'favorites_home_window_brin', 'user_favorites', 'created_at', null],
+] as const) {
+  const migration = readFileSync(new URL('../../../lib/db/migrations/' + file, import.meta.url), 'utf8');
+  const index = parseConcurrentIndexMigration(migration)!;
+  const expected = { valid: true, ready: true, correct_table: true, unique: false, keys: 1,
+    method: 'brin', operator_class: 'timestamptz_minmax_ops', expression: null,
+    column_name: column, predicate, reloptions: ['pages_per_range=32'] };
+  test(`${name} only accepts its exact activity window statement`, () => {
+    assert.equal(index.name, name);
+    assert.equal(index.table, table);
+    for (const candidate of [migration + 'SELECT 1;', migration.replace(name, 'other_index'),
+      migration.replace(table, 'users'), migration.replace(column, 'updated_at'),
+      migration.replace('= 32', '= 64'), migration.replace('USING brin', 'USING btree'),
+      predicate ? migration.replace("='listen'", "='play'") : migration.replace(';', ' WHERE user_id IS NOT NULL;')]) {
+      assert.throws(() => parseConcurrentIndexMigration(candidate), /Unsupported concurrent-index/);
+    }
+  });
+  test(`${name} safely resumes completed and interrupted builds`, async () => {
+    const complete = fixture(expected);
+    await applyConcurrentIndexMigration(complete.client, index);
+    assert.ok(!complete.calls.some(call => /^(CREATE|DROP)/.test(call.sql)));
+    const interrupted = fixture({ ...expected, valid: false }, expected);
+    await applyConcurrentIndexMigration(interrupted.client, index);
+    assert.deepEqual(interrupted.calls.filter(call => /^(CREATE|DROP)/.test(call.sql)).map(call => call.sql),
+      ['DROP INDEX CONCURRENTLY ' + name, index.statement]);
+  });
+  test(`${name} refuses to drop an invalid index with any unexpected definition`, async () => {
+    for (const change of [{ correct_table: false }, { method: 'btree' }, { unique: true }, { keys: 2 },
+      { operator_class: 'timestamptz_minmax_multi_ops' }, { expression: 'now()' }, { column_name: 'updated_at' },
+      { predicate: predicate ? null : '(user_id IS NOT NULL)' }, { reloptions: null },
+      { reloptions: ['pages_per_range=64'] }, { reloptions: ['pages_per_range=32', 'autosummarize=on'] }]) {
+      const f = fixture({ ...expected, valid: false, ...change });
+      await assert.rejects(applyConcurrentIndexMigration(f.client, index), /unexpected definition/);
+      assert.ok(!f.calls.some(call => /^(CREATE|DROP)/.test(call.sql)));
+    }
+  });
+}
 test('a successful prior build is reused when recording its checksum was interrupted', async () => {
   const f = fixture(definition); await applyConcurrentIndexMigration(f.client, spec);
   assert.ok(!f.calls.some(call => /^(CREATE|DROP)/.test(call.sql)));
