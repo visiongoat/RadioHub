@@ -7,7 +7,8 @@ import { CacheKeys } from '../cache';
 import { publicStationCache as CacheManager } from '../public-station-cache';
 import { publicStationResponseCache } from '../middleware/public-station-cache';
 import { getCachedPublicGenreSnapshot, invalidatePublicGenreCaches, publicGenreWhitelistVersion } from '../services/public-genre-navigation';
-import { resolveToDbName, getAllCountryInfoFromDb } from '../utils/normalize-country';
+import { getAllCountryInfoFromDb } from '../utils/normalize-country';
+import { catalogCountry } from './catalog-country';
 import { tvValidateParams, tvSlimGenre } from './shared-utils';
 import { logger } from '../utils/logger';
 import { listStationsFromPostgres } from '../data/station-read-store';
@@ -215,6 +216,7 @@ export function registerGenresCountriesRoutes(app: Express, deps: any) {
         searchQuery = (req.query.search as string) || (req.query.searchQuery as string) || null;
       }
       
+      countrycode = catalogCountry(countrycode);
       const cacheKey = CacheKeys.genres(page, limit, { searchQuery, countrycode, sortColumn, sortBy, publicWhitelist: publicGenreWhitelistVersion() });
       const disableCache = countrycode === 'Austria';
       const cachedResult = !disableCache ? await CacheManager.get(cacheKey) : null;
@@ -234,9 +236,7 @@ export function registerGenresCountriesRoutes(app: Express, deps: any) {
       }
 
       {
-        const scopedCountry = countrycode && !['global', 'null', 'all'].includes(String(countrycode))
-          ? (resolveToDbName(String(countrycode)) || String(countrycode)) : undefined;
-        let allGenres = await pgPublicGenres(scopedCountry);
+        let allGenres = await pgPublicGenres(countrycode);
         if (searchQuery) {
           const needle = String(searchQuery).toLowerCase();
           allGenres = allGenres.filter((genre: any) =>
@@ -276,9 +276,9 @@ export function registerGenresCountriesRoutes(app: Express, deps: any) {
       const limit = Math.min(Math.max(1, parseInt(req.query.limit as string) || 27), 200);
       const search = (req.query.search as string || '').toLowerCase().trim();
 
-      const identifier = (!countryName || countryName === 'all') ? 'global' : countryName;
+      const resolvedCountry = catalogCountry(countryName);
+      const identifier = resolvedCountry ? countryName : 'global';
       {
-        const resolvedCountry = identifier === 'global' ? undefined : (resolveToDbName(identifier) || identifier);
         // Share the native country aggregate across pages/searches and concurrent
         // visitors. Whitelist edits immediately select a different cache entry.
         const snapshot = await getCachedPublicGenreSnapshot(resolvedCountry);
@@ -304,7 +304,7 @@ export function registerGenresCountriesRoutes(app: Express, deps: any) {
   // DISCOVERABLE GENRES API - for homepage genre tiles
   app.get("/api/genres/discoverable", async (req, res) => {
     try {
-      const country = req.query.country as string | undefined;
+      const country = catalogCountry(req.query.country);
       const limit = Math.min(parseInt(req.query.limit as string) || 13, 50);
       const cacheKey = `genres:discoverable:whitelist-${publicGenreWhitelistVersion()}:${country || 'all'}:${limit}`;
       const cached = await CacheManager.get(cacheKey);
@@ -312,7 +312,7 @@ export function registerGenresCountriesRoutes(app: Express, deps: any) {
 
       {
         const genres = await pgDiscoverableGenres(
-          country ? (resolveToDbName(country) || country) : undefined,
+          country,
           limit,
         );
         await CacheManager.set(cacheKey, genres, { ttl: 600 });
@@ -558,10 +558,7 @@ export function registerGenresCountriesRoutes(app: Express, deps: any) {
       res.set('Cache-Control', 'no-store');
       return void res.status(400).json({ error: 'page and limit must be positive integers' });
     }
-    const rawCountry = (req.query.country as string) || null;
-    const country = (rawCountry && rawCountry !== 'undefined' && rawCountry !== 'null')
-      ? (resolveToDbName(rawCountry) || rawCountry)
-      : null;
+    const country = catalogCountry(req.query.country);
 
     // Do not reuse the old display-name-keyed empty result, including on a
     // transient database failure during the first request after this repair.

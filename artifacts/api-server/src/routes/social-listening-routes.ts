@@ -84,18 +84,16 @@ export function registerSocialListeningRoutes(app: Express) {
     }
     const { rows } = await getPostgresPool().query(
       `SELECT a.user_id AS "userId", s.id AS "stationId", s.name AS "stationName",
-              s.slug AS "stationSlug", a.expires_at AS "expiresAt"
+              s.slug AS "stationSlug", a.expires_at AS "expiresAt",
+              f.following_id IS NOT NULL AS "isFollowing"
        FROM listening_activity a JOIN users u ON u.id = a.user_id
        JOIN stations s ON s.id = a.station_id
+       LEFT JOIN user_follows f ON f.follower_id = $1 AND f.following_id = a.user_id
        WHERE a.user_id = ANY($2::text[]) AND a.user_id <> $1 AND a.expires_at > now()
          AND u.is_public_profile IS TRUE AND u.status = 'active'
          AND (s.is_list_visible IS TRUE OR s.visibility_expires_at <= now())
-         AND (a.audience = 'everyone' OR (a.audience = 'followers' AND EXISTS (
-           SELECT 1 FROM user_follows f WHERE f.follower_id = $1 AND f.following_id = a.user_id
-         )))
-         AND (NOT $3::boolean OR EXISTS (
-           SELECT 1 FROM user_follows f WHERE f.follower_id = $1 AND f.following_id = a.user_id
-         ))
+         AND (a.audience = 'everyone' OR (a.audience = 'followers' AND f.following_id IS NOT NULL))
+         AND (NOT $3::boolean OR f.following_id IS NOT NULL)
          AND NOT EXISTS (
            SELECT 1 FROM direct_chat_blocks b
            WHERE (b.user_id = $1 AND b.blocked_user_id = a.user_id)

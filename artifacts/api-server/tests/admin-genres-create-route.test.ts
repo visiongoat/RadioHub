@@ -89,14 +89,6 @@ mock.module(
   },
 );
 
-mock.module(new URL('../src/utils/normalize-country.ts', import.meta.url).href, {
-  namedExports: {
-    normalizeCountryFilter: () => ({}),
-    resolveToDbName: (s: string) => s,
-    getAllCountryInfoFromDb: () => [],
-  },
-});
-
 mock.module(new URL('../src/routes/shared-utils.ts', import.meta.url).href, {
   namedExports: {
     tvValidateParams: () => ({ page: 1, limit: 9 }),

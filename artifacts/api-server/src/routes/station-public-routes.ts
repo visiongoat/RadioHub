@@ -1,6 +1,7 @@
 import type { Express } from "express";
 import { stripPlaceholders, tvValidateParams, tvSlimStation } from './shared-utils';
 import { normalizeCountryFilter, resolveToDbName } from '../utils/normalize-country';
+import { catalogCountry } from './catalog-country';
 import { publicStationCache as CacheManager } from '../public-station-cache';
 import { publicStationResponseCache } from '../middleware/public-station-cache';
 import { logger } from '../utils/logger';
@@ -120,20 +121,20 @@ export function registerPublicStationRoutes(app: Express, deps: any) {
   app.get("/api/stations/popular", async (req, res) => {
     const { country, state, limit = 12, excludeBroken = 'false' } = req.query;
     const isTV = req.query.tv === '1';
+    const resolvedCountry = catalogCountry(country);
     const compact = req.query.slim === '1';
-    const resolvedCountry = resolveToDbName(country as string) || (country as string) || 'all';
     const normalizedState = (state as string) || 'all';
-    const cacheKey = `popular_stations:${resolvedCountry}:${normalizedState}:${limit}:${excludeBroken}:${isTV ? 'tv' : 'web'}:${compact ? 'compact' : 'full'}:v3`;
+    const cacheKey = `popular_stations:${resolvedCountry || 'all'}:${normalizedState}:${limit}:${excludeBroken}:${isTV ? 'tv' : 'web'}:${compact ? 'compact' : 'full'}:v4`;
     const popularRequestStart = Date.now();
     try {
       {
         const stations = await CacheManager.getOrSetSWR<any[]>(cacheKey, () =>
           getPopularStationsFromPostgres({
-            country: country && !['all', 'null', 'undefined'].includes(String(country)) ? resolvedCountry : undefined,
+            country: resolvedCountry,
+            compact,
             state: state && !['all', 'null', 'undefined'].includes(String(state)) ? String(state) : undefined,
             limit: Number(limit),
             requireLogo: isTV,
-            compact,
           }),
           { freshTtl: 3600, staleTtl: 21600 },
         );
@@ -237,8 +238,7 @@ export function registerPublicStationRoutes(app: Express, deps: any) {
           longitude: lng ? parseFloat(lng as string) : undefined,
           radiusKm: parseFloat(radius as string),
           limit: Number(limit),
-          country: country && !['all', 'null', 'undefined'].includes(String(country))
-            ? (resolveToDbName(country as string) || String(country)) : undefined,
+          country: catalogCountry(country),
           excludeBroken: excludeBroken === 'true',
           userCountry: userCountry ? String(userCountry) : undefined,
           compact: req.query.slim === '1',
@@ -290,16 +290,16 @@ export function registerPublicStationRoutes(app: Express, deps: any) {
 
   // SIMILAR STATIONS API
   app.get("/api/stations/similar/:id", async (req, res) => {
+    const { id } = req.params;
+    const limitNum = Math.min(Math.max(Math.trunc(Number(req.query.limit ?? 6)) || 6, 1), 20);
+    const compact = req.query.slim === '1';
+    const cacheKey = `similar_stations:${id}:${limitNum}:${compact ? 'cards' : 'full'}:v2`;
     try {
-      const { id } = req.params;
-      const limitNum = Math.min(Math.max(Number(req.query.limit ?? 6), 1), 20);
-      const cacheKey = `similar_stations:${id}:${limitNum}`;
-
       // Single-flight: concurrent cold-misses for the same station coalesce
       // into one DB call instead of spawning N parallel RecommendationEngine runs.
       const result = await CacheManager.getOrSetSingleFlight<any[] | null>(cacheKey, async () => {
         {
-          return getRelatedStationsFromPostgres(id, limitNum);
+          return getRelatedStationsFromPostgres(id, limitNum, compact);
         }
 
       }, { ttl: 3600 });
@@ -313,7 +313,7 @@ export function registerPublicStationRoutes(app: Express, deps: any) {
       logger.error(`❌ /api/stations/similar/:id failed: code=${error?.code || 'unknown'} msg=${error?.message || error}`);
       let stale: any = null;
       try {
-        stale = await CacheManager.get(`similar_stations:${req.params.id}:${Math.min(Math.max(Number(req.query.limit ?? 6), 1), 20)}`);
+        stale = await CacheManager.get(cacheKey);
       } catch {}
       res.set('Cache-Control', 'no-store');
       if (stale != null) { res.set('X-Data-Stale', 'true'); return void res.json(stale); }
@@ -351,16 +351,12 @@ export function registerPublicStationRoutes(app: Express, deps: any) {
       const pageNum = Math.max(1, parseInt(page as string) || 1);
       const limitNum = Math.min(parseInt(limit as string) || 33, 500);
 
-      const identifier = (countryName as string) || (countryCode as string);
-      const isGlobal = !identifier || identifier === 'global' || identifier === 'all';
+      const country = catalogCountry(countryName || countryCode);
       const compact = req.query.slim === '1';
 
       {
         const listOptions = {
-          country: isGlobal ? undefined : (
-            resolveToDbName(((countryName as string) || (countryCode as string))) ||
-            (countryName as string) || (countryCode as string)
-          ),
+          country,
           genre: genre as string | undefined,
           language: language as string | undefined,
           search: search as string | undefined,
@@ -451,7 +447,7 @@ export function registerPublicStationRoutes(app: Express, deps: any) {
   app.get("/api/stations/:stationId/linked", async (req, res) => {
     const { stationId } = req.params;
     const compact = req.query.slim === '1';
-    const cacheKey = `stations:linked:${compact ? 'cards-v1:' : ''}${stationId}`;
+    const cacheKey = `stations:linked:${compact ? 'cards-v2:' : 'full-v2:'}${stationId}`;
     try {
       const cached = await CacheManager.get(cacheKey);
       if (cached) return void res.json(cached);
@@ -500,10 +496,11 @@ export function registerPublicStationRoutes(app: Express, deps: any) {
       limit: parseInt(req.query.limit as string) || 25
     };
     const { page, limit } = safeParams;
-    const exactState = req.query.stateMatch === 'exact';
 
+    const exactState = req.query.stateMatch === 'exact';
+    const resolvedCountry = catalogCountry(country);
     const webCacheKey = !search && !excludeStationIds
-      ? `stations:list:sort-v2:${country || 'all'}:${state || 'all'}:${genre || 'all'}:${tags || 'all'}:${language || 'all'}:${sort}:${page}:${limit}:${excludeBroken}:${minVotes}:${timePeriod}:${isTV ? 'tv' : 'web'}${compact ? ':cards:v1' : ''}${exactState ? ':state-exact' : ''}`
+      ? `stations:list:sort-v2:${resolvedCountry || 'all'}:${state || 'all'}:${genre || 'all'}:${tags || 'all'}:${language || 'all'}:${sort}:${page}:${limit}:${excludeBroken}:${minVotes}:${timePeriod}:${isTV ? 'tv' : 'web'}${compact ? ':cards:v2' : ''}${exactState ? ':state-exact' : ''}`
       : null;
 
     // Country-only LKG cache key — last successful payload for this
@@ -518,7 +515,7 @@ export function registerPublicStationRoutes(app: Express, deps: any) {
           if (milliseconds) createdAfter = new Date(Date.now() - milliseconds);
         }
         return listStationsFromPostgres({
-          country: country && country !== 'all' ? (resolveToDbName(country as string) || String(country)) : undefined,
+          country: resolvedCountry,
           state: state && state !== 'all' ? String(state) : undefined,
           exactState,
           genre: genre && genre !== 'all' ? String(genre) : undefined,

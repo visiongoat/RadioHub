@@ -78,6 +78,16 @@ beforeEach(() => {
 });
 after(() => mock.restoreAll());
 
+test('legacy mobile Global requests share the unfiltered snapshot but respect explicit country choices', async () => {
+  for (const country of ['Global', 'global', ' ALL ']) {
+    const response = await invoke('get', undefined, { query: { country } });
+    assert.equal(response.body.countryName, 'global');
+    assert.equal(response.body.count, 2);
+  }
+  await invoke('get', undefined, { query: { countryName: 'DE' } });
+  assert.deepEqual(reads, ['global', 'Germany']);
+});
+
 test('computedAt belongs to the cached generation, not the HTTP response time', async () => {
   let now = 1_000_000;
   const clock = mock.method(Date, 'now', () => now);

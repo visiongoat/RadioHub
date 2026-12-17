@@ -48,6 +48,28 @@ describe('linked station compact responses', { skip: !process.env.PG_TEST_DATABA
   });
   const endpoint = (compact: boolean, id = sourceId) => `${base}/api/stations/${id}/linked${compact ? '?slim=1' : ''}`;
 
+  it('serves small playback cards for popular and similar without reusing the wrong cached response', async () => {
+    for (const [path, cacheKey] of [['popular', 'popular_stations:'], [`similar/${sourceId}`, 'similar_stations:']]) {
+      for (const firstCompact of [true, false]) {
+        await cache.clearByPattern(cacheKey);
+        const request = async (compact: boolean) => {
+          const response = await fetch(`${base}/api/stations/${path}?country=DE&limit=12&slim=${Number(compact)}`);
+          assert.equal(response.status, 200);
+          return await response.json();
+        };
+        const first = await request(firstCompact), second = await request(!firstCompact);
+        const [cards, full] = firstCompact ? [first, second] : [second, first];
+        assert.equal(cards.length, 12);
+        assert.deepEqual(cards.map((s: any) => s._id), full.map((s: any) => s._id));
+        assert.equal(cards[0].urlResolved, full[0].urlResolved);
+        assert.deepEqual(cards[0].descriptions, {});
+        assert.equal(cards[0].archiveMarker, undefined);
+        assert.equal(full[0].descriptions.en.full, descriptions.en.full.trim());
+        assert.ok(Buffer.byteLength(JSON.stringify(cards)) < Buffer.byteLength(JSON.stringify(full)) / 10);
+      }
+    }
+  });
+
   it('uses a real compact SQL projection without changing identities, votes order, visibility or player fields', async () => {
     const full = await read.getRelatedStationsFromPostgres(sourceId, 12);
     const compact = await read.getRelatedStationsFromPostgres(sourceId, 12, true);

@@ -1,4 +1,5 @@
 import { stationSearchSql } from '../utils/station-search';
+import { canonicalGenreKey, equivalentGenreKeys, genreKey } from '../seo/genre-canonical';
 import { getPostgresPool } from "../postgres-runtime";
 import { stationVisibilityFields } from '../utils/station-visibility';
 import { matchesVerifiedLegacyStationTarget, verifiedLegacyStationAlias } from '../seo/verified-legacy-station-alias';
@@ -15,28 +16,40 @@ const CARD_COLUMNS = `id,station_uuid,name,slug,redirect_to_slug,url,url_resolve
   last_check_time,is_list_visible,visibility_expires_at,availability_outcome,availability_checked_at,
   latitude,longitude,has_logo,logo_assets,is_featured,
   show_in_global_popular,no_index,created_at,updated_at`;
-const CARD_SOURCE_KEYS = ['localImagePath','logo','genre','genres','sslError','mood','countrycode'];
-const CARD_SELECTION = `${CARD_COLUMNS},COALESCE((SELECT jsonb_object_agg(k,source->k)
-  FROM unnest(ARRAY[${CARD_SOURCE_KEYS.map(key => `'${key}'`).join(',')}]::text[]) AS k
-  WHERE source ? k),'{}'::jsonb) AS source`;
-
-/** Join-safe native favorites projection; the public catalog contract stays unchanged. */
-export function stationCardSelection(alias = '', playbackFallbacks = false): string {
+// Native playback resolves quality-specific and fallback URLs directly from
+// these legacy source fields. Compact cards must preserve both naming styles
+// before native discovery can opt in without changing free/HD/failover behavior.
+const CARD_SOURCE_KEYS = [
+  'localImagePath','logo','genre','genres','sslError','mood','countrycode',
+  'urlHigh','urlLow','url_high','url_low',
+  'urlBackup','url_backup','urlAlternatives','url_alternatives',
+];
+/** Reuse the public playback-card contract in joined readers without transferring archival source. */
+export function stationCardSelection(alias = ''): string {
   if (alias && !/^[a-z_][a-z0-9_]*$/i.test(alias)) throw new Error('Invalid station SQL alias');
   const prefix = alias ? `${alias}.` : '';
   const columns = alias ? CARD_COLUMNS.split(',').map(column => prefix + column.trim()).join(',') : CARD_COLUMNS;
-  const keys = playbackFallbacks ? [...CARD_SOURCE_KEYS,
-    'urlHigh','urlLow','url_high','url_low','urlBackup','url_backup','urlAlternatives','url_alternatives',
-  ] : CARD_SOURCE_KEYS;
   return `${columns},COALESCE((SELECT jsonb_object_agg(k,${prefix}source->k)
-  FROM unnest(ARRAY[${keys.map(key => `'${key}'`).join(',')}]::text[]) AS k
+  FROM unnest(ARRAY[${CARD_SOURCE_KEYS.map(key => `'${key}'`).join(',')}]::text[]) AS k
   WHERE ${prefix}source ? k),'{}'::jsonb) AS source`;
 }
+const CARD_SELECTION = stationCardSelection();
+// The player ranks compact candidates before requesting station details.
+// Read authoritative memberships for just this page in the same SQL statement.
+const DISCOVERY_GENRES = `ARRAY(
+  SELECT sg.genre_slug FROM station_genres sg WHERE sg.station_id=stations.id
+  ORDER BY sg.position,sg.genre_slug LIMIT 20
+) AS _catalog_genres`;
+const discoverySelection = (compact = false) => `${compact ? CARD_SELECTION : '*'},${DISCOVERY_GENRES}`;
 
 const boundedInteger = (value: number, fallback: number, max: number): number =>
   Number.isFinite(value) ? Math.max(1, Math.min(Math.trunc(value), max)) : fallback;
+// SEO groups several distinct faiths under one directory. Keep their stations
+// separate in the player while still resolving spelling aliases like rnb / r-b.
+function discoveryGenreKeys(value: string): string[] {
+  return canonicalGenreKey(value) === 'religious' ? [genreKey(value)] : equivalentGenreKeys(value);
+}
 const containsPattern = (value: string): string => `%${value.replace(/[\\%_]/g, '\\$&')}%`;
-const genreSlug = (value: string): string => value.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 160);
 
 function fromPostgres(row: Record<string, any> | undefined): any | null {
   if (!row) return null;
@@ -115,32 +128,48 @@ export async function getPopularStationsFromPostgres(options: {
   compact?: boolean;
 }): Promise<any[]> {
   const limit = boundedInteger(options.limit, 12, 500);
-  const result = await getPostgresPool().query(
-    `SELECT ${options.compact ? CARD_SELECTION : '*'} FROM stations
-     WHERE (is_list_visible IS TRUE OR COALESCE(visibility_expires_at<=now(),false))
+  const filters = [options.country || "", containsPattern(options.state || ""), options.requireLogo || false];
+  const eligible = `(is_list_visible IS TRUE OR COALESCE(visibility_expires_at<=now(),false))
        AND ($1='' OR lower(country)=lower($1))
        AND ($2='%%' OR state ILIKE $2)
-       AND (NOT $3 OR (logo_assets->>'status'='completed' OR NULLIF(favicon,'') IS NOT NULL))
-     ORDER BY is_featured DESC,show_in_global_popular DESC,votes DESC,click_count DESC
-     LIMIT $4`,
-    [options.country || "", containsPattern(options.state || ""), options.requireLogo || false, limit * 4],
+       AND (NOT $3 OR (logo_assets->>'status'='completed' OR NULLIF(favicon,'') IS NOT NULL))`;
+  const order = 'is_featured DESC,show_in_global_popular DESC,votes DESC,click_count DESC,id ASC';
+  // Only rank and deduplicate lightweight identities in the oversampled pool.
+  // Load playback fields and genre memberships in one batch for the winners.
+  const pool = getPostgresPool();
+  const result = await pool.query(
+    `SELECT id,country,name,url,url_resolved,favicon FROM stations
+     WHERE ${eligible} ORDER BY ${order} LIMIT $4`,
+    [...filters, limit * 4],
   );
   const seenNames = new Set<string>();
   const seenFavicons = new Set<string>();
-  const output: any[] = [];
-  for (const row of result.rows) {
-    const station = fromPostgres(row);
-    const nameKey = String(station?.name || "").toLowerCase()
-      .replace(/\s*(radio|fm|am|digital|online|live|stream|web|internet|music|hits?)\s*/gi, "")
-      .replace(/[^a-z0-9\u00C0-\u024F]/gi, "");
+  const seenStreams = new Set<string>();
+  const ids: string[] = [];
+  for (const station of result.rows) {
+    // Keep "am" in names like Amsterdam/Amor, and retain non-Latin station
+    // names. The same channel number alone cannot identify a global simulcast.
+    const name = String(station?.name || "").normalize('NFKC').toLowerCase()
+      .split(/[^\p{L}\p{M}\p{N}]+/u)
+      .filter(word => !/^(radio|fm|am|digital|online|live|stream|web|internet|music|hits?)$/.test(word)).join('');
+    const nameKey = name && `${station.country || ''}:${name}`;
+    const streamKey = String(station.url_resolved || station.url || '').trim();
     const faviconKey = String(station?.favicon || "").toLowerCase().replace(/\?.*$/, "");
-    if ((nameKey && seenNames.has(nameKey)) || (faviconKey && seenFavicons.has(faviconKey))) continue;
+    if ((nameKey && seenNames.has(nameKey)) || (faviconKey && seenFavicons.has(faviconKey)) ||
+        (streamKey && seenStreams.has(streamKey))) continue;
     if (nameKey) seenNames.add(nameKey);
     if (faviconKey) seenFavicons.add(faviconKey);
-    output.push(station);
-    if (output.length >= limit) break;
+    if (streamKey) seenStreams.add(streamKey);
+    ids.push(station.id);
+    if (ids.length >= limit) break;
   }
-  return output;
+  if (!ids.length) return [];
+  const page = await pool.query(
+    `SELECT ${discoverySelection(options.compact)} FROM stations
+     WHERE id=ANY($4::text[]) AND ${eligible} ORDER BY ${order}`,
+    [...filters, ids],
+  );
+  return page.rows.map(fromPostgres);
 }
 
 export async function getGeoStationsFromPostgres(limit: number): Promise<any[]> {
@@ -215,12 +244,26 @@ export async function getStationStatsFromPostgres(): Promise<{
 export async function getRelatedStationsFromPostgres(stationId: string, limit: number, compact = false): Promise<any[] | null> {
   const source = await postgresStation(stationId);
   if (!source) return null;
+  // Use catalogue membership even when the stream's raw tags are absent.
+  // Compare whole tokens for legacy stations. "pop" must not match "k-pop",
+  // and a percent or underscore in a station tag is never a wildcard.
+  const labels = new Set([source.country, source.state, source.language, source.name]
+    .filter(Boolean).map(value => String(value).trim().toLowerCase()));
+  const genres = [...new Set([...(source.genres || []), source.genre, ...String(source.tags || '').split(',')]
+    .filter(value => typeof value === 'string').map(value => value.trim().toLowerCase())
+    .filter(value => value && !labels.has(value) && !/^(radio|fm|am|online|stream|music)$/.test(value)))].slice(0, 5);
+  const slugs = [...new Set(genres.flatMap(discoveryGenreKeys).filter(Boolean))];
+  const tags = [...new Set([...genres, ...slugs, ...slugs.map(slug => slug.replace(/-/g, ' '))])];
   const result = await getPostgresPool().query(
-    `SELECT ${compact ? CARD_SELECTION : '*'} FROM stations WHERE id<>$1 AND (is_list_visible IS TRUE OR COALESCE(visibility_expires_at<=now(),false))
-       AND ($2='' OR country=$2)
-       AND ($3='' OR tags_raw ILIKE '%' || $3 || '%')
-     ORDER BY votes DESC LIMIT $4`,
-    [String(source._id), source.country || "", String(source.tags || "").split(",")[0]?.trim() || "", boundedInteger(limit, 12, 500)],
+    `SELECT ${discoverySelection(compact)} FROM stations WHERE id<>$1 AND (is_list_visible IS TRUE OR COALESCE(visibility_expires_at<=now(),false))
+       AND ($2='' OR lower(country)=lower($2))
+       AND (cardinality($3::text[])=0
+         OR id IN (SELECT station_id FROM station_genres WHERE genre_slug=ANY($4::text[]))
+         OR id IN (SELECT id FROM stations WHERE lower(source->>'genre')=ANY($3::text[]))
+         OR (tags_raw ILIKE ANY($5::text[]) AND EXISTS (
+           SELECT 1 FROM unnest(string_to_array(tags_raw,',')) AS tag WHERE lower(btrim(tag))=ANY($3::text[]))))
+     ORDER BY votes DESC,click_count DESC,id ASC LIMIT $6`,
+    [String(source._id), source.country || "", tags, slugs, tags.map(containsPattern), boundedInteger(limit, 12, 500)],
   );
   return result.rows.map(fromPostgres);
 }
@@ -265,14 +308,14 @@ export async function listStationsFromPostgres(options: PostgresStationListOptio
   }
   if (options.tags) conditions.push(`tags_raw ILIKE ${bind(containsPattern(options.tags))}`);
   if (options.genre) {
-    const normalized = bind(genreSlug(options.genre));
+    const normalized = bind(discoveryGenreKeys(options.genre));
     const name = bind(options.genre);
     // Keep all three historical match paths, but collect indexed IDs once.
     // OR-ing the source fallback into every station row forced decompression
     // of the complete archived JSON (including every translated article).
     const pattern = bind(containsPattern(options.genre));
     genreCandidates = `genre_matches AS MATERIALIZED (
-      SELECT station_id AS id FROM station_genres WHERE genre_slug=${normalized}
+      SELECT station_id AS id FROM station_genres WHERE genre_slug=ANY(${normalized}::text[])
       UNION SELECT id FROM stations WHERE lower(source->>'genre')=lower(${name})
       UNION SELECT id FROM stations WHERE tags_raw ILIKE ${pattern}
         AND EXISTS (SELECT 1 FROM unnest(string_to_array(tags_raw,',')) AS tag WHERE lower(btrim(tag))=lower(${name}))
@@ -312,7 +355,7 @@ export async function listStationsFromPostgres(options: PostgresStationListOptio
   const result = await query(
     `WITH ${genreCandidates} page_ids AS MATERIALIZED (SELECT id FROM stations ${where}
        ORDER BY ${order} LIMIT ${bind(limit)} OFFSET ${bind((page-1)*limit)}),
-     selected AS (SELECT ${options.compact ? CARD_SELECTION : '*'},row_number() OVER (ORDER BY ${order}) AS _position
+     selected AS (SELECT ${discoverySelection(options.compact)},row_number() OVER (ORDER BY ${order}) AS _position
        FROM stations WHERE id IN (SELECT id FROM page_ids))
      SELECT selected.*,(SELECT count(*)::integer FROM stations ${where}) AS _total
      FROM (SELECT 1) anchor LEFT JOIN selected ON true ORDER BY selected._position`, values,
