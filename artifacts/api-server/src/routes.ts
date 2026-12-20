@@ -79,6 +79,7 @@ import { registerStreamProxyRoutes } from './routes/stream-proxy-routes';
 import { registerRegionsRecommendationsRoutes } from './routes/regions-recommendations-routes';
 import { registerMiscRoutes } from './routes/misc-routes';
 import { registerPublicFeedbackRoutes } from './routes/public-feedback-routes';
+import { registerStationRequestRoutes } from './routes/station-request-routes';
 import { registerStationSubmissionRoutes } from './routes/station-submission-routes';
 import { registerWebPushRoutes } from './routes/web-push-routes';
 import { registerIapValidationRoutes } from './routes/iap-validation-routes';
@@ -791,6 +792,7 @@ export async function registerRoutes(app: Express, options?: RegisterRoutesOptio
   registerMiscRoutes(app, deps, { apiOnly: isApiOnly });
   registerPublicFeedbackRoutes(app);
   registerStationSubmissionRoutes(app);
+  registerStationRequestRoutes(app, requireAdmin);
   registerIapValidationRoutes(app);
   registerAmazonIapRoutes(app);
   registerAmazonIapNotifications(app);

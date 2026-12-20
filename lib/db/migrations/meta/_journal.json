@@ -638,6 +638,20 @@
       "when": 1797514536408,
       "tag": "0092_home_favorites_window",
       "breakpoints": true
+    },
+    {
+      "idx": 91,
+      "version": "7",
+      "when": 1797514536409,
+      "tag": "0093_station_requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 92,
+      "version": "7",
+      "when": 1797772800000,
+      "tag": "0094_station_request_followup",
+      "breakpoints": true
     }
   ]
 }

@@ -14,4 +14,5 @@ export const stationBlacklist = pgTable("station_blacklist", {
   id: text("id").primaryKey(), stationUuid: text("station_uuid"), url: text("url").notNull(), name: text("name").notNull(),
   reason: text("reason"), deletedBy: text("deleted_by"), deletedAt: timestamp("deleted_at", { withTimezone: true }).notNull().defaultNow(),
   source: jsonb("source").notNull().default({}), createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-}, (table) => [index("station_blacklist_uuid_idx").on(table.stationUuid), index("station_blacklist_url_idx").on(table.url)]);
+}, (table) => [index("station_blacklist_uuid_idx").on(table.stationUuid), index("station_blacklist_url_idx").on(table.url),
+  index("station_request_removal_source").on(sql`(${table.source}->>'_id')`).where(sql`NULLIF(${table.source}#>>'{mergeAudit,survivorId}','') IS NULL`)]);
