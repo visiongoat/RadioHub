@@ -3,7 +3,7 @@
 import { logger } from '@/lib/logger';
 
 interface MetadataCallback {
-  (data: { title?: string; artist?: string; station?: string; genre?: string; error?: string }): void;
+  (data: { title?: string; artist?: string; station?: string; genre?: string; spotifyTrackId?: string; error?: string }): void;
 }
 
 interface MetadataSubscription {
@@ -53,7 +53,7 @@ export function createMetadataClient(options: MetadataClientOptions): MetadataCl
     return `${protocol}//${host}/ws/metadata`;
   }
 
-  function emit(data: { title?: string; artist?: string; station?: string; genre?: string; error?: string }) {
+  function emit(data: { title?: string; artist?: string; station?: string; genre?: string; spotifyTrackId?: string; error?: string }) {
     subscribers.forEach(callback => {
       try {
         callback(data);
@@ -154,7 +154,8 @@ export function createMetadataClient(options: MetadataClientOptions): MetadataCl
       case 'setTitle':
         const { title, artist, station, genre } = message.data;
         logger.log('🎵 METADATA: Real-time update:', message.data);
-        emit({ title, artist, station, genre });
+        const spotifyTrackId = message.data.raw?.spotifyTrackId;
+        emit({ title, artist, station, genre, ...(typeof spotifyTrackId === 'string' ? { spotifyTrackId } : {}) });
         break;
         
       case 'reportError':

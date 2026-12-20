@@ -4,6 +4,7 @@ import { lazy } from "react";
 export const AdminDashboard = lazy(() => import("@/pages/admin/dashboard"));
 export const Stations = lazy(() => import("@/pages/stations"));
 export const AdminStationSlugs = lazy(() => import("@/pages/admin-station-slugs"));
+export const AdminStationRequests = lazy(() => import("@/pages/admin/station-requests"));
 export const AdminDuplicates = lazy(() => import("@/pages/admin/duplicates"));
 export const AdminCities = lazy(() => import("@/pages/admin/cities"));
 export const AdminPerformance = lazy(() => import("@/pages/admin/performance"));

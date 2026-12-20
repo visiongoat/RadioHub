@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, memo, lazy, Suspense } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
-import { authQueryOptions } from '@/lib/auth-query';
+import { publishVote, useStationVote } from '@/hooks/useStationVote';
 import { useToast } from '@/hooks/use-toast';
 import { useTranslation } from '@/hooks/useTranslation';
 
@@ -42,17 +42,12 @@ const VoteButton = memo(function VoteButton({ stationId, className = "", size = 
   const { t, language } = useTranslation();
   const { toast } = useToast();
   const client = useQueryClient();
-  const {data:auth, isLoading: authLoading} = useQuery(authQueryOptions);
-  const owner = auth?.user?._id || null;
+  const { owner, authLoading, vote: state } = useStationVote(stationId);
   const active = useRef({stationId,owner}); active.current={stationId,owner};
   const flight = useRef(false);
   const mounted=useRef(true);
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const voteKey = ['/api/stations',stationId,'vote',owner];
-  const {data:state} = useQuery({queryKey:voteKey,queryFn:async()=>{
-    const res=await apiRequest('GET',`/api/stations/${stationId}/vote`); return res.json() as Promise<{votes:number;hasVoted:boolean}>;
-  },enabled:!!owner,retry:false,staleTime:30000});
   const hasVoted=!!state?.hasVoted;
   useEffect(()=>{setIsAnimating(false);if(timer.current)clearTimeout(timer.current);return()=>{if(timer.current)clearTimeout(timer.current);};},[stationId,owner]);
   const voteMessages: Record<string,Record<string,string>> = {
@@ -68,9 +63,9 @@ const VoteButton = memo(function VoteButton({ stationId, className = "", size = 
       if(result.success!==true||!Number.isFinite(result.votes))throw new Error('Invalid vote response');
       return result as {votes:number;alreadyVoted?:boolean};
     },
-    onSuccess: (result,{id,actor}) => {
+    onSuccess: async (result,{id,actor}) => {
+      await publishVote(client, id, actor, result.votes);
       if(!mounted.current||active.current.stationId!==id||active.current.owner!==actor)return;
-      client.setQueryData(voteKey,{hasVoted:true,votes:result.votes});
       void client.invalidateQueries({predicate:query=>query.queryKey.some(part=>typeof part==='string'&&(/\/api\/(stations|radio-browser|admin\/radio-browser)/).test(part))&&query.queryKey[2]!=='vote'});
       if(result.alreadyVoted){notice('vote_already_cast','You have already voted for this station.');return;}
       if(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches)return;
@@ -102,6 +97,7 @@ const VoteButton = memo(function VoteButton({ stationId, className = "", size = 
       title={label}
       aria-label={label}
       aria-pressed={hasVoted}
+      data-confirmed={isAnimating || undefined}
       data-testid="button-vote-station"
       style={{
         transform: isAnimating ? 'scale(1.15)' : 'scale(1)',

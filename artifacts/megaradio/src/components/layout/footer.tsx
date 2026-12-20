@@ -10,6 +10,7 @@ import { isBlogLocale, blogPath } from '@workspace/seo-shared/blog-manifest';
 // 🚀 LAZY: modals only load on first open — keeps Radix Select/Input
 // out of the footer chunk until the user clicks the action.
 const AddYourStationModal = lazy(() => import("@/components/modals/AddYourStationModal"));
+const FooterRightsDialog = lazy(() => import('@/components/stations/StationRequestDialog').then(m => ({ default: m.FooterRightsDialog })));
 import "./footer-controls.css";
 import AdSenseUnit from "@/components/ads/DeferredAdSenseUnit";
 import { getAdSensePageType } from '@/lib/adsense-runtime';
@@ -183,6 +184,7 @@ export default function Footer() {
   
   // Modal states
   const [addStationTrigger, setAddStationTrigger] = useState<HTMLButtonElement | null>(null);
+  const [rightsTrigger, setRightsTrigger] = useState<HTMLButtonElement | null>(null);
   
   // Lazy load footer background image for LCP optimization
   const footerRef = useRef<HTMLElement>(null);
@@ -242,6 +244,9 @@ export default function Footer() {
               <Link href={getLocalizedUrl('/privacy-policy')} className={footerLinkClass}>{ft('footer_privacy', 'Privacy Policy')}</Link>
               <Link href={getLocalizedUrl('/terms-and-conditions')} className={footerLinkClass}>{ft('footer_terms', 'Terms and Conditions')}</Link>
               <Link href={getLocalizedUrl('/feedback')} className={footerLinkClass}>{ft('footer_feedback', 'Feedback')}</Link>
+              <button type="button" className={footerLinkClass} aria-haspopup="dialog" onClick={event => setRightsTrigger(event.currentTarget)}>
+                {ft('station_request_rights', currentLanguage === 'tr' ? 'Hak ihlali bildir' : currentLanguage === 'de' ? 'Rechtsverletzung melden' : 'Report a rights violation')}
+              </button>
             </div>
             <div>
               <Link href={getLocalizedUrl('/contact')} className={footerLinkClass}>{ft('footer_contact', 'Contact')}</Link>
@@ -342,6 +347,12 @@ export default function Footer() {
       </div>
       
       {/* Modals — gated on isOpen so the lazy chunk only requests on first open */}
+      {rightsTrigger && (
+        <Suspense fallback={null}>
+          <FooterRightsDialog stationKey={isStationDetailPage ? englishPath.split('/')[2] : undefined}
+            trigger={rightsTrigger} onClose={() => setRightsTrigger(null)} />
+        </Suspense>
+      )}
       {addStationTrigger && (
         <Suspense fallback={null}>
           <AddYourStationModal 

@@ -64,6 +64,7 @@ const navigation: NavigationItem[] = [
     icon: Podcast,
     children: [
       { name: "All Stations", href: "/admin/stations" },
+      { name: "Station Requests", href: "/admin/station-requests" },
       { name: "Station Slugs", href: "/admin/station-slugs" },
       { name: "Cities", href: "/admin/cities" },
       { name: "Duplicate Management", href: "/admin/duplicates" },

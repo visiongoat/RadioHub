@@ -3,6 +3,8 @@ import { useRoute, Link, useLocation, useSearch } from "wouter";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { useState, useEffect, lazy, Suspense, memo, useCallback, useMemo, useRef } from "react";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogTrigger } from '@/components/ui/dialog';
+import ownerIcon from '@/components/stations/assets/owner.svg';
 import { useToast } from "@/hooks/use-toast";
 import { useStationRelatedStations, useStationDetailExpansion } from '@/hooks/useStationRelatedStations';
 import { usePremiumStatus } from "@/hooks/usePremiumStatus";
@@ -12,6 +14,7 @@ import { useTranslation } from "@/hooks/useTranslation";
 import { stationQueryFreshness } from '@/lib/station-query-policy';
 import { useGlobalPlayer } from "@/hooks/useGlobalPlayer";
 import FavoriteButton from "@/components/ui/favorite-button";
+import { useStationVote } from "@/hooks/useStationVote";
 import VoteButton from "@/components/ui/vote-button";
 import { countryFlagUrl } from "@/utils/country-flag";
 import { useSeoRouting } from "@/hooks/useSeoRouting";
@@ -33,6 +36,7 @@ import { genreDisplayName } from '@workspace/seo-shared/genre-localization';
 import shareIcon from "@assets/sharebutton.png";
 import bgGradient from "@assets/bg-gradient.lossless.png";
 import nosignalIcon from "@assets/nosignal.png";
+import StationArtwork from "@/components/stations/visuals/StationArtwork";
 import StationLogo from "@/components/ui/station-logo";
 import { readStationBootstrap } from '@/lib/station-bootstrap';
 import { consumeStationSelection } from '@/lib/station-navigation';
@@ -49,6 +53,20 @@ import "@/components/stations/station-playing-section.css";
 
 // Lazy load below-the-fold components for performance
 const StationLiveChat = lazy(() => import('@/components/stations/station-live-chat'));
+const StationRequestDialog = lazy(() => import('@/components/stations/StationRequestDialog'));
+
+function StationRequestButton({ station }: { station: { _id: string; name: string } }) {
+  const [open, setOpen] = useState(false);
+  const { t, language } = useTranslation();
+  return <Dialog open={open} onOpenChange={setOpen}>
+    <DialogTrigger className="station-about__owner">
+      <img src={ownerIcon} width={16} height={16} alt="" />
+      {t('station_request_owner', language === 'tr' ? 'Bu radyonun sahibi misiniz?' :
+        language === 'de' ? 'Gehört Ihnen dieser Sender?' : 'Are you the station owner?')}
+    </DialogTrigger>
+    {open && <Suspense fallback={null}><StationRequestDialog station={station} /></Suspense>}
+  </Dialog>;
+}
 const AdCarousel = lazy(() => import("@/components/ad-carousel").then(m => ({ default: m.AdCarousel })));
 const AdSenseUnit = lazy(() => import("@/components/ads/AdSenseUnit"));
 
@@ -183,13 +201,13 @@ export default function StationDetails() {
     gcTime: 10 * 60 * 1000, // Keep in cache for 10 minutes
   });
   
-  const { isActive: isAdFree, isLoading: premiumLoading, error: premiumError } = usePremiumStatus();
+  const { isPremium, isActive: isAdFree, isLoading: premiumLoading, error: premiumError } = usePremiumStatus();
   const showAdvertisements = !isAdFree && !premiumLoading && !premiumError
     && getAdSensePageType(window.location.pathname + window.location.search) === 'station';
   const { t, language, localeTranslations } = useTranslation();
   const controlLabels = useMemo(() => getStationControlLabels(language, localeTranslations), [language, localeTranslations]);
   const { toast } = useToast();
-  const { currentStation, isPlaying, playStation, pauseStation, stopStation, stationMeta, hasError, isLoading: playbackLoading, isHydrated } = useGlobalPlayer();
+  const { audioElement, nextStation, previousStation, canGoToPreviousStation, currentStation, isPlaying, playStation, pauseStation, stopStation, stationMeta, hasError, isLoading: playbackLoading, isHydrated } = useGlobalPlayer();
 
   // Apply radio theme
   useEffect(() => {
@@ -271,6 +289,16 @@ export default function StationDetails() {
   const [chatStationId, setChatStationId] = useState<string | null>(null);
   const chatTrigger = useRef<HTMLButtonElement>(null);
   const chatOpen = Boolean(station && chatStationId === station._id);
+  const [widePlayer, setWidePlayer] = useState(false);
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return;
+    const wide = window.matchMedia('(min-width: 1280px)');
+    const update = () => setWidePlayer(wide.matches);
+    update();
+    wide.addEventListener('change', update);
+    return () => wide.removeEventListener('change', update);
+  }, []);
+  const showSideDetails = widePlayer && isAdFree && !chatOpen;
   const chatAvailable = /^[a-f0-9]{24}$/i.test(station?._id ?? '');
   const requestedChat = chatAvailable && new URLSearchParams(search).get('chat') === '1' ? station?._id : undefined;
   const chatLabel = t('station_live_chat', language === 'tr' ? 'Canlı sohbet' : 'Live chat');
@@ -409,6 +437,8 @@ export default function StationDetails() {
 
 
 
+  const { vote, owner } = useStationVote(station?._id ?? '', true);
+  const totalVotes = vote?.votes ?? station?.votes ?? 0;
   const isCurrentStationPlaying = currentStation?._id === station?._id && isPlaying;
   const pageStationMeta = currentStation?._id === station?._id ? stationMeta : null;
   const pageTrack = station ? playbackTrack(pageStationMeta,station.name) : undefined;
@@ -486,6 +516,27 @@ export default function StationDetails() {
       </div>
     );
   }
+
+  const stationDetails = (
+    <ul className="station-about__details">
+      {stationFlag && <li>
+        <img className="station-about__flag" src={stationFlag} alt={stationCountryName}
+          width={20} height={20} loading="lazy" decoding="async" />
+      </li>}
+      {Number(station.bitrate) > 0 && <li className="station-about__tag">{station.bitrate} kbps</li>}
+      {station.codec?.trim() && <li className="station-about__tag">{station.codec.trim().toUpperCase()}</li>}
+      {stationFlag && <li className="station-about__tag">{station.countryCode?.trim().toUpperCase()}</li>}
+      {stationTags.map(tag => {
+        const genre = genreByTag.get(genreTagKey(tag));
+        const href = genre?.slug
+          ? getLocalizedUrl(`/genres/${encodeURIComponent(genre.slug)}`)
+          : `${getLocalizedUrl('/search')}?${new URLSearchParams({ q: tag })}`;
+        return <li key={tag}><Link className="station-about__tag" href={href}>
+          {genreDisplayName(genre ?? { name: tag, slug: tag }, language)}
+        </Link></li>;
+      })}
+    </ul>
+  );
 
   return (
     <div>
@@ -604,7 +655,7 @@ export default function StationDetails() {
             <div className="container station-playing-container m-auto relative z-10">
               <div className={chatOpen
                 ? 'grid items-start gap-5 rounded bg-[#151515] p-2 md:bg-transparent md:px-0 md:py-[27px] lg:grid-cols-[minmax(0,1fr)_minmax(0,43%)]'
-                : 'items-start justify-between gap-4 md:pb-[14px] md:pt-[63px] md:min-h-[351px] md:flex bg-[#151515] md:bg-transparent rounded'}>
+                : 'station-playing-row items-center justify-between gap-4 md:flex bg-[#151515] md:bg-transparent rounded' + (isAdFree ? ' station-playing-row--ad-free' : '')}>
                 <div className={`min-w-0 flex-1 ${chatOpen ? 'lg:pt-9' : ''}`}>
                 {/* Mobile: Full width, Desktop: flex to use available width */}
                 <div className={`station-playing-main ${chatOpen ? 'station-playing-main--with-chat' : ''}`}>
@@ -621,7 +672,17 @@ export default function StationDetails() {
                       priority={true}
                       className="w-full h-full"
                     />
-                    {station.bitrate >= 128 && <img className="absolute start-1.5 top-1.5 md:start-3 md:top-3"
+                    {!isStationInformationPage(station) && <StationArtwork key={station._id}
+                      track={pageTrack} country={station.countryCode} spotifyTrackId={pageStationMeta?.spotifyTrackId}
+                      language={language} labels={controlLabels} premiumUrl={getLocalizedUrl('/premium')}
+                      userId={owner ?? undefined} premium={isPremium} playing={isCurrentStationPlaying}
+                      buffering={currentStation?._id === station._id && playbackLoading}
+                      audio={audioElement} onPlay={handlePlay} onStep={async forward => {
+                        if (!forward && canGoToPreviousStation && !canGoToPreviousStation(station)) return;
+                        const next = await (forward ? nextStation : previousStation)(station);
+                        if (next) setLocation(getLocalizedUrl('/station/' + (next.slug || next._id)));
+                      }} />}
+                    {station.bitrate >= 128 && <img className="station-hq pointer-events-none absolute start-1.5 top-1.5 md:start-3 md:top-3"
                       src="/icons/playing-section/hq.svg" width="28" height="16" alt="HQ" />}
                   </div>
 
@@ -640,8 +701,8 @@ export default function StationDetails() {
                         </span>
                       </button>
 
-                      {/* Station Name + Vote Count Row - bottom aligned */}
-                      <div className="mt-2 flex items-end gap-2 md:mt-[9px] md:gap-3">
+                      {/* Station Name + Vote Count Row */}
+                      <div className="mt-2 flex items-baseline gap-2 md:mt-[9px] md:gap-3">
                         {/* Station Name - Figma: Mobile 16px/700 | Desktop 32px/500 - NO truncate */}
                         <h1 
                           className="text-white text-left text-base md:text-[32px] font-bold md:font-medium min-w-0 break-words leading-none md:leading-[38px]"
@@ -652,13 +713,11 @@ export default function StationDetails() {
                           {station.name}
                         </h1>
                         
-                        {/* Vote Count with ThumbsUp - Right of station name, bottom aligned */}
-                        {station.votes !== undefined && (
-                          <div className="flex items-center gap-1 text-xs text-white/70 flex-shrink-0" style={{ fontFamily: "'Ubuntu', system-ui, sans-serif" }}>
-                            <ThumbsUpIcon className="w-3 h-3" />
-                            <span>{formatVoteCount(station.votes || 0)}</span>
-                          </div>
-                        )}
+                        <span className="station-vote-count" role="status" aria-atomic="true" title={String(totalVotes)}>
+                          <ThumbsUpIcon className="size-3" />
+                          <span aria-hidden="true">{formatVoteCount(totalVotes)}</span>
+                          <span className="sr-only">{totalVotes}</span>
+                        </span>
                       </div>
 
                       {/* Now Playing Meta or Country - Figma: Mobile 14px/500 | Desktop 16px/500 */}
@@ -698,7 +757,7 @@ export default function StationDetails() {
                       <StationTrackLinks track={pageTrack} />
                     </div>
                     <div className="station-playing-actions" data-testid="station-playing-actions">
-                      <VoteButton stationId={station._id} label={controlLabels.vote} appearance="plain"
+                      <VoteButton key={station._id} stationId={station._id} label={controlLabels.vote} appearance="plain"
                         className="size-9 station-playing-vote" size={isMobile ? 'mobile' : 'default'} />
                       {chatAvailable && <button type="button" ref={chatTrigger}
                         className="station-chat-trigger"
@@ -720,6 +779,12 @@ export default function StationDetails() {
                       requestAnimationFrame(() => chatTrigger.current?.focus({ preventScroll: true }));
                     }} />
                   </Suspense>
+                ) : showSideDetails ? (
+                  <div className="station-ad-free-details">
+                    <StationAppDownloads />
+                    <h3>{t('station_about_station', 'About the station')}</h3>
+                    {stationDetails}
+                  </div>
                 ) : (
                 /* Desktop Ad Space */
                 <div className={isAdFree ? 'mt-4 text-center sm:mt-0 hidden lg:block' : 'mt-4 text-center sm:mt-0 hidden lg:grid'}
@@ -764,26 +829,10 @@ export default function StationDetails() {
                     lessLabel={t('faq_show_less', 'less')}
                   />
                 </div>
-                <ul className="station-about__details">
-                  {stationFlag && <li>
-                    <img className="station-about__flag" src={stationFlag} alt={stationCountryName}
-                      width={20} height={20} loading="lazy" decoding="async" />
-                  </li>}
-                  {Number(station.bitrate) > 0 && <li className="station-about__tag">{station.bitrate} kbps</li>}
-                  {station.codec?.trim() && <li className="station-about__tag">{station.codec.trim().toUpperCase()}</li>}
-                  {stationFlag && <li className="station-about__tag">{station.countryCode?.trim().toUpperCase()}</li>}
-                  {stationTags.map(tag => {
-                    const genre = genreByTag.get(genreTagKey(tag));
-                    const href = genre?.slug
-                      ? getLocalizedUrl(`/genres/${encodeURIComponent(genre.slug)}`)
-                      : `${getLocalizedUrl('/search')}?${new URLSearchParams({ q: tag })}`;
-                    return <li key={tag}><Link className="station-about__tag" href={href}>
-                      {genreDisplayName(genre ?? { name: tag, slug: tag }, language)}
-                    </Link></li>;
-                  })}
-                </ul>
+                <StationRequestButton key={station._id} station={station} />
+                {!showSideDetails && stationDetails}
               </div>
-              <StationAppDownloads />
+              {!showSideDetails && <StationAppDownloads />}
             </div>
           </section>
 

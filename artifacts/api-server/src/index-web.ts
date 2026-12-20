@@ -230,7 +230,7 @@ app.use((req, res, next) => {
   if (frameOptions) res.header('X-Frame-Options', frameOptions);
   res.header('X-XSS-Protection', '1; mode=block');
   res.header('Referrer-Policy', /^\/pay\/?$/.test(req.path) ? 'no-referrer' : 'strict-origin-when-cross-origin');
-  res.header('Permissions-Policy', 'geolocation=(), microphone=(), camera=()');
+  res.header('Permissions-Policy', 'geolocation=(), microphone=(self), camera=()');
 
   if (process.env.NODE_ENV === 'production' || req.secure || req.get('x-forwarded-proto') === 'https') {
     res.header('Strict-Transport-Security', getHstsHeader());
