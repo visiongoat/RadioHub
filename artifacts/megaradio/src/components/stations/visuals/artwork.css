@@ -1,0 +1,134 @@
+.station-art,
+.station-art-trigger,
+.station-album {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+}
+.station-art-trigger { cursor: pointer; touch-action: pan-y; background: transparent; }
+.station-art-trigger:focus-visible,
+.visual-tools button:focus-visible,
+.station-album-link:focus-visible {
+  outline: 2px solid #ff4199;
+  outline-offset: -3px;
+}
+.station-album img { width: 100%; height: 100%; object-fit: contain; }
+.station-album { opacity: 0; pointer-events: none; background: #101010; }
+.station-album[data-show] { opacity: 1; }
+.station-album-link {
+  position: absolute;
+  inset: auto 0 3px;
+  margin: auto;
+  width: fit-content;
+  max-width: 82%;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  z-index: 1;
+}
+.station-album-link img { max-width: 100%; }
+.station-art:has(.station-visual, .station-album[data-show]) + .station-hq { visibility: hidden; }
+.station-visual-loader {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 26px;
+  height: 26px;
+  border: 3px solid #ffffff80;
+  border-top-color: #ff4199;
+  border-radius: 50%;
+  box-shadow: 0 0 8px #0005;
+}
+.station-visual {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: inherit;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  background: transparent;
+  overflow: hidden;
+  color: #23313a;
+  container-type: inline-size;
+}
+.station-visual::backdrop { background: transparent; }
+.station-visual[data-full] {
+  position: fixed;
+  width: 100vw;
+  height: 100vh;
+  height: 100dvh;
+  border-radius: 0;
+  touch-action: none;
+  overscroll-behavior: contain;
+}
+.station-visual iframe {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  touch-action: none;
+  pointer-events: none;
+}
+.station-visual[data-full] iframe { pointer-events: auto; }
+.visual-tools {
+  display: flex;
+  flex-direction: column;
+  position: absolute;
+  top: 5px;
+  inset-inline-end: 5px;
+  gap: 6px;
+}
+.visual-tools button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: rgb(255 255 255 / 68%);
+  box-shadow: 0 1px 5px #081c2514;
+  backdrop-filter: blur(8px);
+}
+.visual-tools svg { width: 17px; height: 17px; }
+.station-visual[data-color] .visual-tools button { background: rgb(21 23 32 / 65%); color: white; }
+.visual-tools button[aria-pressed=true],
+.station-visual[data-color] .visual-tools button[aria-pressed=true] { background: #c41667; color: white; }
+.visual-tools button:hover { filter: brightness(1.15); }
+.station-visual[data-full] .visual-tools {
+  top: max(18px, env(safe-area-inset-top));
+  inset-inline-end: max(18px, env(safe-area-inset-right));
+  gap: 10px;
+}
+.station-visual[data-full] .visual-tools button { width: 44px; height: 44px; border-radius: 14px; }
+.station-visual[data-full] .visual-tools svg { width: 21px; height: 21px; }
+.visual-message {
+  position: absolute;
+  inset: auto 8px max(8px, env(safe-area-inset-bottom));
+  margin: auto;
+  border-radius: 6px;
+  padding: 8px;
+  max-width: 320px;
+  background: #111e;
+  color: white;
+  font-size: 13px;
+}
+@container (width < 110px) {
+  .visual-tools { top: 1px; inset-inline-end: 1px; gap: 1px; }
+  .visual-tools button { width: 25px; height: 25px; border-radius: 7px; }
+  .visual-tools svg { width: 15px; height: 15px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .station-album { transition: opacity .42s cubic-bezier(.65, 0, .35, 1); }
+  .station-visual-loader { animation: station-visual-load .8s linear infinite; }
+  .visual-tools:not(:hover):not(:has(:focus-visible)) { animation: station-visual-dim .65s 4s ease both; }
+  .station-visual[data-full] .visual-tools:not(:hover):not(:has(:focus-visible)) { animation-name: station-visual-dim-full; }
+}
+@keyframes station-visual-load { to { transform: rotate(360deg); } }
+@keyframes station-visual-dim { to { opacity: .64; } }
+@keyframes station-visual-dim-full { to { opacity: .64; } }

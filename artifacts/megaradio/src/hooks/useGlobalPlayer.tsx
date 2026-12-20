@@ -989,10 +989,12 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
       
       // Subscribe to metadata updates
       metadataClientRef.current.subscribe((metadata: any) => {
+        if (request !== playbackRequest.current) return;
         if (metadata.title || metadata.artist) {
           logger.log('🎵 METADATA: Received update:', metadata);
           setStationMeta({
             title: metadata.title || 'Live Stream',
+            spotifyTrackId: metadata.spotifyTrackId,
             artist: metadata.artist || currentStationRef.name,
             station: metadata.station || currentStationRef.name,
             genre: metadata.genre || currentStationRef.genre || 'Live Radio'

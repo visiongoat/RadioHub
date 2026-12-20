@@ -152,6 +152,7 @@ function AdminRouterContent() {
         
         {/* Station Management - Working Pages Only */}
         <Route path="/admin/stations" component={LazyAdminRoutes.Stations} />
+        <Route path="/admin/station-requests" component={LazyAdminRoutes.AdminStationRequests} />
         <Route path="/admin/station-slugs" component={LazyAdminRoutes.AdminStationSlugs} />
 
         <Route path="/admin/duplicates" component={LazyAdminRoutes.AdminDuplicates} />
