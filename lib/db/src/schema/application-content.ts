@@ -10,6 +10,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
 const ts = (name: string) => timestamp(name, { withTimezone: true });
 export const advertisements = pgTable(
@@ -162,3 +163,63 @@ export const feedbackEmailReplies = pgTable(
   },
   (t) => [index("feedback_email_replies_feedback_idx").on(t.feedbackId, t.sentAt.desc()).where(sql`${t.sentAt} IS NOT NULL`)],
 );
+
+export const stationRequests = pgTable('station_requests', {
+  id: text('id').primaryKey(),
+  stationId: text('station_id'),
+  contentUrl: text('content_url'),
+  language: text('language').notNull().default('en'),
+  removalRecord: jsonb('removal_record'),
+  stationName: text('station_name').notNull(),
+  homepage: text('homepage'),
+  kind: text('kind').notNull(),
+  name: text('name').notNull(),
+  email: text('email').notNull(),
+  details: text('details').notNull(),
+  emailVerifiedAt: ts('email_verified_at'),
+  lastNoticeAt: ts('last_notice_at'),
+  domainMatch: boolean('domain_match').notNull().default(false),
+  status: text('status').notNull().default('pending'),
+  history: jsonb('history').notNull().default([]),
+  createdAt: ts('created_at').notNull().defaultNow(),
+  updatedAt: ts('updated_at').notNull().defaultNow(),
+}, t => [
+  check('station_requests_kind_check', sql`${t.kind} IN ('claim','update','remove','rights')`),
+  check('station_requests_language_check', sql`${t.language} IN ('tr','de','en')`),
+  check('station_requests_target', sql`(${t.stationId} IS NOT NULL AND ${t.contentUrl} IS NULL) OR (${t.kind}='rights' AND ${t.stationId} IS NULL AND ${t.contentUrl} IS NOT NULL)`),
+  check('station_requests_status_check', sql`${t.status} IN ('pending','review','approved','rejected','revoked')`),
+  check('station_requests_check', sql`${t.kind}='rights' OR ${t.emailVerifiedAt} IS NOT NULL`),
+  index('station_requests_queue').on(t.status, t.createdAt.desc()),
+  index('station_requests_station').on(t.stationId, t.createdAt.desc()),
+  uniqueIndex('station_requests_one_owner').on(t.stationId).where(sql`${t.kind}='claim' AND ${t.status}='approved'`),
+  uniqueIndex('station_requests_open').on(t.stationId,t.email,t.kind).where(sql`${t.status} IN ('pending','review') AND ${t.kind}<>'rights'`),
+]);
+
+export const stationRequestChecks = pgTable('station_request_checks', {
+  language: text('language').notNull().default('en'),
+  id: text('id').primaryKey(),
+  recipientHash: text('recipient_hash').notNull(),
+  inputHash: text('input_hash').notNull(),
+  otpHash: text('otp_hash'),
+  attempts: integer('attempts').notNull().default(0),
+  createdAt: ts('created_at').notNull().defaultNow(),
+}, t => [
+  index('station_request_checks_created').on(t.createdAt),
+  index('station_request_checks_address').on(t.recipientHash,t.createdAt.desc()),
+]);
+
+export const stationRequestMail = pgTable('station_request_mail', {
+  id: text('id').primaryKey(),
+  requestId: text('request_id').notNull().references(() => stationRequests.id, { onDelete: 'cascade' }),
+  event: text('event').notNull(),
+  publicReason: text('public_reason'),
+  createdAt: ts('created_at').notNull().defaultNow(),
+  attempts: integer('attempts').notNull().default(0),
+  nextAttemptAt: ts('next_attempt_at').notNull().defaultNow(),
+  acceptedAt: ts('accepted_at'),
+  providerId: text('provider_id'),
+}, t => [
+  check('station_request_mail_event_check', sql`${t.event} IN ('receipt','approved','rejected','revoked','removed')`),
+  unique('station_request_mail_request_id_event_key').on(t.requestId, t.event),
+  index('station_request_mail_due').on(t.nextAttemptAt).where(sql`${t.acceptedAt} IS NULL AND ${t.attempts}<5`),
+]);

@@ -488,6 +488,8 @@ app.use(session(sessionConfig));
   await seedPostgresDefaultLanguages();
 
   const server = await registerRoutes(app, { mode: 'api-only' });
+  const stationMailTimer = (await import('./services/station-request-mail')).startStationMailWorker();
+  server.once('close', () => clearInterval(stationMailTimer));
   startupReady = true;
 
   server.on('upgrade', async (request, socket, head) => {
