@@ -41,7 +41,7 @@ test(
       await once(server, 'listening')
       const address = server.address()
       if (!address || typeof address === 'string') throw Error()
-      const open = async (token?: string, discovery = false, resume?: string) => {
+      const open = async (token?: string, discovery = false, resume?: string, webGames = false) => {
         const ws = new WebSocket('ws://127.0.0.1:' + address.port + '/ws/games')
         all.push(ws)
         const messages: any[] = []
@@ -56,7 +56,7 @@ test(
         }
         const emit = (type: string, data = {}) => ws.send(JSON.stringify({ type, ...data }))
         await once(ws, 'open')
-        emit('auth', { token, discovery, resume })
+        emit('auth', { token, discovery, resume, webGames })
         return { ws, emit, wait }
       }
       const rejected = await open('invalid')
@@ -74,7 +74,13 @@ test(
         const name = 'member' + i
         await pool.query("INSERT INTO users VALUES($1,$1,true,'active',null)", [name])
         await pool.query('INSERT INTO auth_tokens(token,user_id) VALUES($1,$2)', ['test-' + name, name])
-        const person = await open('test-' + name)
+        // Alternate mobile and web clients on the same tables.
+        const mobile = i % 2 === 0
+        const person = await open('test-' + name, mobile, undefined, !mobile)
+        if (mobile) {
+          await person.wait('welcome')
+          person.emit('standings')
+        }
         const { league } = await person.wait('league')
         assert.equal(league.me, name)
         assert.equal(league.people.find((p: any) => p.id === name).country, 'AT')
@@ -128,6 +134,7 @@ test(
       await pool.query(`UPDATE users SET preferences=preferences || '{"gameAudience":"followers","favoriteGame":"frekans"}'::jsonb WHERE id='member0'`)
       assert.deepEqual(await hints('member1'), [])
       assert.equal(free.ranked, false)
+      assert.ok(free.until > free.serverNow && free.until - free.serverNow <= 20000)
       assert.equal(free.seated, 1)
       assert.equal(free.state.hands[0].length, 15)
       assert.equal(free.people.filter((v: any) => v.bot).length, 3)
@@ -150,6 +157,14 @@ test(
       assert.ok(joinedFree.every((v) => v.id === free.id && !v.ranked && v.people.every((q: any) => !q.bot)))
       assert.equal(new Set(joinedFree.map((v) => v.people[0].id)).size, 4)
       assert.deepEqual(joinedFree[0].state.hands[0], free.state.hands[0])
+      const visibleStones = [free.state.indicator, ...joinedFree.flatMap((v) => v.state.hands[0])]
+      assert.equal(visibleStones.length, 58)
+      assert.equal(new Set(visibleStones).size, visibleStones.length)
+      assert.ok(joinedFree.every((v) => v.state.indicator === free.state.indicator && v.state.wild === free.state.wild))
+      people[1].emit('reaction', { table: free.id, round: free.state.round, index: 7 })
+      const reaction = await host.wait('reaction')
+      assert.equal(reaction.from, joinedFree[1].people[0].id)
+      assert.equal(reaction.index, 7)
       assert.ok(
         joinedFree.every((v) =>
           v.state.hands
@@ -159,6 +174,19 @@ test(
         ),
       )
       assert.ok(joinedFree[0].until > Date.now())
+      assert.equal(joinedFree[0].until, free.until)
+      const spectatorClient = await open(undefined, false, undefined, true)
+      spectatorClient.emit('watch', { id: free.id })
+      const { watch } = await spectatorClient.wait('watching')
+      assert.equal(watch.viewers, 1)
+      for (const q of people) {
+        const { table } = await q.wait('table', (m) => m.table.viewers === 1)
+        assert.equal(table.until, free.until)
+        assert.equal(table.rev, joinedFree[0].rev)
+      }
+      spectatorClient.emit('leave', { table: free.id })
+      await spectatorClient.wait('left')
+      for (const q of people) await q.wait('table', (m) => m.table.viewers === 0)
       guest.emit('match', { mode: 'classic' })
       const overflow = (await guest.wait('table')).table
       assert.notEqual(overflow.id, free.id)
@@ -202,6 +230,10 @@ test(
         host.emit('invite', { table, id: ada.id })
         const first = (await host.wait('table', (m: any) => m.table.pending?.length === 1)).table
         const invitationId = first.pending[0].id
+        assert.equal(first.pending[0].avatar, 'ada.png')
+        assert.equal(first.pending[0].ref, ada.id)
+        assert.equal(first.pending[0].slot, 1)
+        assert.equal(first.botsAfter, first.pending[0].expiresAt - 300_000 + 15_000)
         assert.equal(pushes.length, 1)
         assert.equal(pushes[0].to, 'asleep')
         assert.equal(pushes[0].body, 'member0 seni Klasik Okey oynamaya davet ediyor.')
@@ -301,6 +333,49 @@ test(
         await people[3].wait('error')
         host.emit('leave', { table: cardId })
         await host.wait('left')
+        // An outstanding invitation can outlive the lobby, but it never grants
+        // another user a seat or a fresh deal when the recipient arrives.
+        const owner = people[1]
+        owner.emit('create', { mode: 'canak', play: 'invite' })
+        const room = (await owner.wait('table', m => m.table.waiting && m.table.id !== table)).table.id
+        owner.emit('inviteFriends', { table: room, query: 'member0' })
+        const target = (await owner.wait('inviteFriends')).friends[0]
+        // Date only the new invitation in the past. Moving every socket's
+        // clock forward would also shift its rate-limit and turn windows.
+        const sentAt = Date.now() - 16_000
+        const elapsed = mock.method(Date, 'now', () => sentAt)
+        const lobby = await (async () => {
+          try {
+            owner.emit('invite', { table: room, id: target.id })
+            return (await owner.wait('table', m => m.table.id === room && m.table.pending?.length === 1)).table
+          } finally {
+            elapsed.mock.restore()
+          }
+        })()
+        const ticket = { id: room, invitationId: lobby.pending[0].id }
+        const start = { table: room, rev: lobby.rev, bots: 3 }
+        assert.ok(lobby.botsAfter <= Date.now())
+        owner.emit('startHand', start)
+        const solo = (await owner.wait('table', m => m.table.id === room && !m.table.waiting)).table
+        assert.equal(solo.seated, 1)
+        assert.equal(solo.people[1].bot, true)
+        assert.equal(solo.ranked, false)
+        people[2].emit('join', ticket)
+        await people[2].wait('error')
+        host.emit('join', ticket)
+        const guest = (await host.wait('table', m => m.table.id === room)).table
+        const joined = (await owner.wait('table', m => m.table.id === room && m.table.seated === 2)).table
+        assert.equal(joined.people[lobby.pending[0].slot].id, guest.people[0].id)
+        assert.deepEqual(joined.state.hands[0], solo.state.hands[0])
+        assert.equal(guest.state.hands[0].length, 14)
+        assert.equal(joined.until, solo.until)
+        assert.equal(guest.state.indicator, solo.state.indicator)
+        assert.equal(guest.state.stock.length, solo.state.stock.length)
+        assert.equal(guest.state.round, solo.state.round)
+        for (const player of [host, owner]) {
+          player.emit('leave', { table: room })
+          await player.wait('left')
+        }
         await pool.query("delete from user_follows where follower_id='member0' or following_id='member0'")
       }
       // Keep the following burst of engine moves in a new 24-message window.
@@ -499,6 +574,22 @@ test(
       for (const q of [host, people[1], people[3]]) {
         q.emit('leave', { table: fallback.id })
         await q.wait('left')
+      }
+      assert.equal((await pool.query('SELECT count(*)::int AS n FROM game_league_hands')).rows[0].n, 0)
+      // A voluntary exit voids the active league hand, never an already-earned result.
+      for (const person of people) person.emit('ranked', { mode: 'classic' })
+      const beforeExit = await Promise.all(
+        people.map(async (p) => (await p.wait('table', (m) => m.table.ranked)).table),
+      )
+      const cancelled = beforeExit[0].id
+      people[3].emit('leave', { table: cancelled })
+      await people[3].wait('left')
+      for (const p of people.slice(0, 3)) {
+        await p.wait('error', (m) => m.error.includes('lig puanı getirmiyor'))
+        const afterExit = (await p.wait('table', (m) => m.table.id === cancelled && !m.table.ranked)).table
+        assert.equal(afterExit.award, undefined)
+        p.emit('leave', { table: cancelled })
+        await p.wait('left')
       }
       assert.equal((await pool.query('SELECT count(*)::int AS n FROM game_league_hands')).rows[0].n, 0)
       for (const person of people.slice(0, 3)) person.emit('ranked', { mode: '101', casual: true })

@@ -12,7 +12,7 @@ type Options<P, M> = {
 
 export function leagueQueue<P, M>(options: Options<P, M>) {
   const tickets = new Map<P, Ticket<M>>()
-  const waitMs = options.waitMs ?? 15_000
+  const waitMs = options.waitMs ?? 180_000
   let alarm: ReturnType<typeof setTimeout> | undefined
   function groups() {
     const groups: { mode: M; players: P[]; until: number | null }[] = []

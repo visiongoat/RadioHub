@@ -680,6 +680,13 @@
       "when": 1797859200003,
       "tag": "0098_game_table_chat",
       "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "7",
+      "when": 1797859200004,
+      "tag": "0099_game_chat_premium",
+      "breakpoints": true
     }
   ]
 }

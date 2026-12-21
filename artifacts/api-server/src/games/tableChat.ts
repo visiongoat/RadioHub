@@ -2,10 +2,10 @@ import type { ChatEvent, TableMessage } from './chatTypes'
 import { randomUUID } from 'node:crypto'
 import { getPostgresPool } from '../postgres-runtime'
 
-type Author = { id: string; name: string; spectator: boolean; guest?: boolean }
+type Author = { id: string; name: string; spectator: boolean; guest?: boolean; premium?: boolean }
 const key = (v: unknown): v is string =>
   typeof v === 'string' && /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v)
-const columns = 'id,author,name,spectator,body,reply,sent,pinned'
+const columns = 'id,author,name,spectator,premium,body,reply,sent,pinned'
 const visible = 'room=$1 AND $2=ANY(audience)'
 const unavailable: ChatEvent = { action: 'error', error: 'Bu mesaj artık kullanılamıyor.' }
 
@@ -40,11 +40,11 @@ export async function tableChat(
       return deliver({ action: 'error', error: '1 ile 300 karakter arasında bir mesaj yaz.' })
     if (cmd.reply != null && !key(cmd.reply)) return deliver(unavailable)
     const { rows } = await db.query<TableMessage>(
-      `INSERT INTO game_table_chat(room,author,id,name,spectator,audience,body,reply)
-       SELECT $1,$2,$3,$4,$5,$6,$7,$8
+      `INSERT INTO game_table_chat(room,author,id,name,spectator,audience,body,reply,premium)
+       SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9
        WHERE $8::uuid IS NULL OR EXISTS (SELECT 1 FROM game_table_chat WHERE ${visible} AND id=$8)
        RETURNING ${columns}`,
-      [...actor, randomUUID(), who.name, who.spectator, audience, body, cmd.reply ?? null],
+      [...actor, randomUUID(), who.name, who.spectator, audience, body, cmd.reply ?? null, !!who.premium],
     )
     if (!rows.length) return deliver(unavailable)
     deliver({ action: 'post', message: rows[0] }, audience)

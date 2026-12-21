@@ -4,7 +4,7 @@ import { newPublicUserId } from '../data/postgres-user-store'
 import type { NotificationPayload } from '../services/pushNotificationService'
 import type { Mode } from './okey'
 
-export type Offer = { id: string; member: string; name: string; avatar?: string; expiresAt: number }
+export type Offer = { seat?: number; id: string; member: string; name: string; avatar?: string; expiresAt: number }
 export const inviteDuration = 300_000
 type Contact = { id: string; name: string; avatar?: string }
 

@@ -14,6 +14,8 @@ export type Snapshot = {
   until: number | null
   clock?: string
   offers?: import('./friendInvites').Offer[]
+  lateOffers?: import('./friendInvites').Offer[]
+  botsAfter?: number
   active: boolean
   changedSeats?: boolean
   acted: string[]

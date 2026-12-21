@@ -116,6 +116,7 @@ export async function rankings(month: string) {
   return map
 }
 export type Profile = {
+  premium?: boolean
   id: string
   name: string
   avatar?: string

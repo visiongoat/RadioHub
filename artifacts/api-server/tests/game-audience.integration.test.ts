@@ -33,6 +33,10 @@ test(
     try {
       assert.equal((await pool.query('select current_schema() as n')).rows[0].n, schema)
       await initializeGameFixture(pool)
+      await pool.query(`insert into subscriptions values
+        ('Ada','premium_monthly',true,now()+interval '1 day'),
+        ('Ege','premium_yearly',true,now()-interval '1 day'),
+        ('Elif','remove_ads',true,now()+interval '1 day')`)
       server.listen(0, '127.0.0.1')
       await once(server, 'listening')
       const address = server.address()
@@ -75,6 +79,7 @@ test(
       await host.wait('left')
       host.send('match', { mode: 'classic' })
       const original = (await host.wait('table')).table
+      assert.equal(original.people[0].premium, true)
       const table = original.id
       await host.chat(table, 'post', { body: 'Oyuncuya özel' })
       other.send('join', { id: table })
@@ -90,9 +95,15 @@ test(
         p.send('watch', { id: table })
         const { watch } = await p.wait('watching')
         assert.equal(watch.people.length, 4)
+        assert.equal(watch.premium, false)
+        assert.deepEqual(
+          watch.people.filter((s: any) => s.premium).map((s: any) => s.name),
+          ['Ada'],
+        )
         assert.equal(watch.allowListeners, false)
         assert.equal(watch.ice, undefined)
-        assert.deepEqual(Object.keys(watch.board).sort(), ['discards', 'pile', 'stock', 'wild'])
+        assert.equal(watch.board.indicator, original.state.indicator)
+        assert.deepEqual(Object.keys(watch.board).sort(), ['discards', 'indicator', 'pile', 'stock', 'wild'])
         assert.doesNotMatch(JSON.stringify(watch), /"(hands|last|resume|deck|raw|state|profileId|hand)"/)
         assert.deepEqual((await p.chat(table, 'history')).messages, [])
       }
@@ -106,15 +117,22 @@ test(
         author: 'sahte',
         name: 'ali',
         sent: 0,
+        premium: false,
       })
       assert.equal(first.message.author, original.people[0].id)
       assert.equal(first.message.body, 'Merhaba')
+      assert.equal(first.message.premium, true)
       const id = first.message.id
       assert.equal((await guest.wait('tableChat')).event.message.id, id)
       await watcher.wait('tableChat')
       await watcher.chat(table, 'pin', { id }, 'error')
-      const second = await watcher.chat(table, 'post', { body: 'Selam', reply: id })
+      const second = await watcher.chat(table, 'post', { body: 'Selam', reply: id, premium: true })
       assert.equal(second.message.spectator, true)
+      assert.equal(second.message.premium, false)
+      assert.deepEqual(
+        (await guest.chat(table, 'history')).messages.map((m: any) => m.premium),
+        [true, false],
+      )
       await host.chat(table, 'pin', { id })
       await other.chat(table, 'remove', { ids: [id], everyone: true }, 'error')
       await host.chat(table, 'remove', { ids: [id, second.message.id], everyone: true }, 'error')
