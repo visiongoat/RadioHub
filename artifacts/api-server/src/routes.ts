@@ -16,6 +16,9 @@ import { pgPruneVisitors } from './data/postgres-runtime-operations';
 import { pgTrackQualifiedVisitor, pgPruneQualifiedVisitors } from './data/postgres-visitor-metrics';
 import { createUniqueVisitorTrackingMiddleware } from './middleware/unique-visitor-tracking';
 import { registerVisitorMetricsRoutes } from './routes/visitor-metrics-routes';
+import { registerGamePeople } from './routes/game-people';
+import { gameSockets } from './games/tables';
+import { registerGameRoutes } from './routes/game-activity-routes';
 import { registerAdminListeningRoutes } from './routes/admin-listening-routes';
 import { registerAdminPushCampaignRoutes } from './routes/admin-push-campaign-routes';
 import { createVisitorActivityMiddleware } from './middleware/visitor-activity';
@@ -134,7 +137,7 @@ export interface RegisterRoutesOptions {
   mode?: 'full' | 'api-only';
 }
 
-export async function registerRoutes(app: Express, options?: RegisterRoutesOptions): Promise<Server & { metadataWss: InstanceType<typeof WebSocketServer>, castWss: InstanceType<typeof WebSocketServer>, chatWss: InstanceType<typeof WebSocketServer> }> {
+export async function registerRoutes(app: Express, options?: RegisterRoutesOptions): Promise<Server & { metadataWss: InstanceType<typeof WebSocketServer>, castWss: InstanceType<typeof WebSocketServer>, chatWss: InstanceType<typeof WebSocketServer>, gameWss?: ReturnType<typeof gameSockets> }> {
   const isApiOnly = options?.mode === 'api-only';
   const server = createServer(app);
 
@@ -761,6 +764,7 @@ export async function registerRoutes(app: Express, options?: RegisterRoutesOptio
   registerCacheDashboardRoutes(app, deps);
   registerVisitorMetricsRoutes(app, requireAdmin);
   registerAdminListeningRoutes(app, requireAdmin);
+  registerGameRoutes(app, requireAdmin);
   registerAdminPushCampaignRoutes(app, requireAdmin);
   registerVisitorActivityRoutes(app, requireAdmin);
   registerAdminAuthRoutes(app, deps);
@@ -821,9 +825,13 @@ export async function registerRoutes(app: Express, options?: RegisterRoutesOptio
   registerSalesAnalyticsRoutes(app, deps);
 
   // === RETURN SERVER WITH WEBSOCKET REFERENCES ===
-  const result = server as Server & { metadataWss: InstanceType<typeof WebSocketServer>, castWss: InstanceType<typeof WebSocketServer>, chatWss: InstanceType<typeof WebSocketServer> };
+  const result = server as Server & { metadataWss: InstanceType<typeof WebSocketServer>, castWss: InstanceType<typeof WebSocketServer>, chatWss: InstanceType<typeof WebSocketServer>, gameWss?: ReturnType<typeof gameSockets> };
   result.metadataWss = wss;
   result.castWss = castWss;
   result.chatWss = chatWss;
+  if (process.env.MEGA_GAME_TABLES === '1') {
+    result.gameWss = gameSockets();
+    registerGamePeople(app, result.gameWss.playing);
+  }
   return result;
 }

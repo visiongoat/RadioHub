@@ -1,0 +1,51 @@
+import { createHmac } from 'node:crypto'
+
+// TURN REST leases, scoped to a random seat id. Never ship the shared secret.
+export function relayLease(seat: string, now = Date.now()) {
+  const secret = process.env.MEGA_TURN_SECRET
+  const urls = process.env.MEGA_TURN_URLS?.split(',')
+    .map((s) => s.trim())
+    .filter((url) => /^turns?:[a-z0-9.-]+(:\d+)?(\?transport=(tcp|udp))?$/i.test(url))
+  if (!secret || !urls?.length) return
+  const username = Math.floor(now / 600000) * 600 + 1800 + ':' + seat
+  return [{ urls, username, credential: createHmac('sha1', secret).update(username).digest('base64') }]
+}
+
+export function relaySignal(data: unknown, guest: boolean, toGuest: boolean) {
+  if (!data || typeof data !== 'object' || (guest && toGuest)) return
+  const { type, candidate, sdp } = data as {
+    type?: string
+    candidate?: { candidate?: string; sdpMid?: string; sdpMLineIndex?: number }
+    sdp?: string
+  }
+  if (
+    typeof candidate?.candidate === 'string' &&
+    candidate.candidate.length < 1800 &&
+    / typ relay /.test(candidate.candidate + ' ')
+  ) {
+    return {
+      candidate: {
+        candidate: candidate.candidate,
+        sdpMid: typeof candidate.sdpMid === 'string' ? candidate.sdpMid.slice(0, 40) : null,
+        sdpMLineIndex: 0,
+      },
+    }
+  }
+  if ((type !== 'offer' && type !== 'answer') || typeof sdp !== 'string') return
+  const media = sdp.split(/^m=/m)
+  if (
+    media.length !== 2 ||
+    !media[1].startsWith('audio ') ||
+    sdp.split(/\r?\n/).some((line) => line.startsWith('a=candidate:') && !line.includes(' typ relay'))
+  )
+    return
+  if (guest || toGuest) {
+    const direction = guest ? 'recvonly' : 'sendonly'
+    if (
+      type !== (guest ? 'answer' : 'offer') ||
+      media[1].match(/^a=(sendrecv|sendonly|recvonly|inactive)$/gm)?.join() !== 'a=' + direction
+    )
+      return
+  }
+  return { type, sdp }
+}
