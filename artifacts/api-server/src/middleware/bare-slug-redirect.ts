@@ -141,6 +141,9 @@ export function bareSlugRedirectMiddleware(
 
   const rawPath = req.path;
   if (!rawPath || rawPath === '/') return next();
+  // The static /games directory would redirect to /games/, which the
+  // canonical URL middleware strips back to /games. Use the localized lobby.
+  if (/^\/games\/?$/i.test(rawPath)) return send301(req, res, '/en/games');
   if (ASSET_RE.test(rawPath)) return next();
   for (const p of SKIP_PREFIXES) {
     if (rawPath === p || rawPath.startsWith(p + '/')) return next();
