@@ -13,6 +13,7 @@ EventEmitter.defaultMaxListeners = 30;
 
 import express, { type Request, Response, NextFunction } from "express";
 import session from "express-session";
+import { registerGameSession } from "./games/webSession";
 import compression from "compression";
 import crypto from "crypto";
 import { apiConnectionSnapshot, createAuthApiLimiter, createGlobalApiLimiter, readApiCapacityConfig } from './lib/api-capacity';
@@ -478,7 +479,8 @@ logger.log(`🔐 API Session config: secure=${useSecureCookies}, NODE_ENV=${proc
 sessionConfig.store = new PostgresSessionStore(getPostgresPool());
 logger.log('🔐 Using PostgreSQL session store');
 
-app.use(session(sessionConfig));
+const sessionMiddleware = session(sessionConfig);
+app.use(sessionMiddleware);
 
 (async () => {
   initLogCollector();
@@ -510,6 +512,7 @@ app.use(session(sessionConfig));
       });
     } else if (pathname === '/ws/games' && server.gameWss) {
       const games = server.gameWss;
+      registerGameSession(request, sessionMiddleware);
       games.handleUpgrade(request, socket, head, ws => games.emit('connection', ws, request));
     } else if (pathname === '/ws/chat') {
       server.chatWss.handleUpgrade(request, socket, head, (ws) => {

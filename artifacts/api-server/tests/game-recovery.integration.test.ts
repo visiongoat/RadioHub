@@ -76,6 +76,12 @@ test(
           'utf8',
         ),
       )
+      await pool.query(
+        await readFile(
+          new URL('../../../lib/db/migrations/0098_game_table_chat.sql', import.meta.url),
+          'utf8',
+        ),
+      )
       server.listen(0, '127.0.0.1')
       await once(server, 'listening')
       const address = server.address()

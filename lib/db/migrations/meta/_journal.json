@@ -673,6 +673,13 @@
       "when": 1797859200002,
       "tag": "0097_game_checkpoints",
       "breakpoints": true
+    },
+    {
+      "idx": 96,
+      "version": "7",
+      "when": 1797859200003,
+      "tag": "0098_game_table_chat",
+      "breakpoints": true
     }
   ]
 }
