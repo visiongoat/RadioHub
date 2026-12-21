@@ -1,0 +1,1293 @@
+import { contacts, expireOffer, newOffer, pushOffer, storeOffer, type Offer } from './friendInvites'
+import { leagueQueue } from './leagueQueue'
+import { dealCards, cardView, playCards, type CardHand } from './frekans'
+import { relayLease, relaySignal } from './voice'
+import { checkpoints, seatKey } from './checkpoints'
+import { randomUUID, randomInt } from 'node:crypto'
+import { WebSocketServer, type WebSocket } from 'ws'
+import { findActiveAuthToken } from '../data/auth-token-store'
+import { pgFindUserById } from '../data/postgres-user-store'
+import { directBlockedPeers, setDirectBlock } from '../data/direct-chat-safety'
+import { getPostgresPool } from '../postgres-runtime'
+import {
+  type Game,
+  type Mode,
+  deal,
+  discard,
+  attach,
+  declare,
+  returnSide,
+  takeTile,
+  autoTurn,
+  expireTurn,
+} from './okey'
+import {
+  type Profile,
+  completeLeagueCountry,
+  rankings,
+  relations,
+  seasonKey,
+  settleHand,
+  trackTable,
+} from './standings'
+
+type Station = { id: string; name: string }
+type Peer = {
+  ws: Pick<WebSocket, 'readyState' | 'bufferedAmount' | 'send' | 'terminate' | 'ping' | 'close'>
+  savedKey?: string
+  ready?: boolean
+  mic?: boolean
+  id: string
+  user: Profile
+  token?: string
+  blocked: Set<string>
+  follows: string[]
+  fans: string[]
+  room?: Room
+  fromQueue?: boolean
+  listening?: Station
+  lastListen?: number
+  lastReaction?: number
+  lastInvite?: number
+  lastSearch?: number
+  prepared?: boolean
+  contacts?: Map<string, string>
+  discovery?: boolean
+  lastLobby?: number
+  lastWaiting?: string
+  resume?: string
+  sessionBlocks: Set<string>
+  expiry?: NodeJS.Timeout
+  awayUntil?: number
+  alive: boolean
+}
+type Room = {
+  id: string
+  hand: string
+  host: Peer
+  seats: (Peer | null)[]
+  game: Game | CardHand
+  rev: number
+  station: Station | null
+  public: boolean
+  ranked: boolean
+  invitations: Set<Peer>
+  // Defined only between creating a friends table and dealing its first hand.
+  offers?: Offer[]
+  awards?: number[]
+  timer?: NodeJS.Timeout
+  until: number | null
+  clock?: string
+  active: boolean
+  settling: boolean
+  acted: Set<string>
+  votes?: Set<Peer>
+  changedSeats?: boolean
+}
+const regionNames = new Intl.DisplayNames('en', { type: 'region', fallback: 'none' })
+const online = (room: Room) => room.seats.filter((p): p is Peer => p !== null)
+const send = (p: Peer, data: unknown) => {
+  if (p.ws.readyState === 1) {
+    if (p.ws.bufferedAmount > 1048576) return p.ws.terminate()
+    p.ws.send(JSON.stringify(data))
+  }
+}
+const fail = (p: Peer, error: string) => send(p, { type: 'error', error })
+const blocked = (a: Peer, b: Peer) =>
+  a.sessionBlocks.has(b.id) ||
+  b.sessionBlocks.has(a.id) ||
+  a.blocked.has(b.user.id) ||
+  b.blocked.has(a.user.id)
+const friend = (p: Peer, q: Peer) =>
+  !p.user.guest &&
+  !q.user.guest &&
+  p !== q &&
+  !blocked(p, q) &&
+  (p.follows.includes(q.user.id) || p.fans.includes(q.user.id))
+const validMode = (mode: unknown): mode is Mode => mode === 'classic' || mode === '101' || mode === 'canak'
+const shuffle = () => randomInt(0x100000000) / 0x100000000
+
+async function identity(token: string | undefined) {
+  if (token === undefined)
+    return {
+      user: {
+        id: randomUUID(),
+        name: 'Misafir',
+        photo: -1,
+        guest: true,
+        country: null,
+        followers: 0,
+        stats: {},
+      } as Profile,
+      blocked: new Set<string>(),
+      follows: [] as string[],
+      fans: [] as string[],
+    }
+  if (!token || typeof token !== 'string' || token.length > 4096) throw Error('Authentication required')
+  const session = await findActiveAuthToken(token, false)
+  if (!session) throw Error('Authentication required')
+  const record = await pgFindUserById(session.userId)
+  if (!record || record.status !== 'active' || record.isActive === false) throw Error('Inactive account')
+  const id = String(record.id)
+  const [blocked, graph] = await Promise.all([directBlockedPeers(id), relations(id)])
+  const hidden = !record.isPublicProfile
+  const country = record.preferences?.profileCountryCode
+  const user: Profile = {
+    id,
+    name: hidden ? 'Oyuncu' : record.username || 'Oyuncu',
+    photo: -1,
+    private: hidden,
+    avatar: hidden ? undefined : record.avatar,
+    country:
+      typeof country === 'string' && /^[A-Z]{2}$/.test(country) && country !== 'ZZ' && regionNames.of(country)
+        ? country
+        : null,
+    followers: hidden ? 0 : graph.fans.length,
+    stats: {},
+  }
+  return { user, blocked, ...graph }
+}
+async function station(value: unknown, listener?: string) {
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    !('id' in value) ||
+    typeof value.id !== 'string' ||
+    value.id.length > 96
+  )
+    return null
+  const found = await getPostgresPool().query(
+    `SELECT id,name FROM stations WHERE id=$1 AND last_check_ok AND redirect_to_slug IS NULL` +
+      (listener
+        ? ` AND EXISTS (
+        SELECT 1 FROM listening_activity a JOIN users u ON u.id=a.user_id
+        WHERE a.user_id=$2 AND a.audience='everyone' AND u.is_public_profile AND u.status='active'
+      )`
+        : ''),
+    listener ? [value.id, listener] : [value.id],
+  )
+  return (found.rows[0] as Station | undefined) ?? null
+}
+// Keep the legacy flag specific to the recommendation. Older clients
+// would otherwise display the host's station for someone hearing another one.
+function listeningAtSeat(q: Peer, room: Room) {
+  const active = !q.user.private && !q.awayUntil && Date.now() - (q.lastListen ?? 0) < 34000
+  const listeningStation = active ? q.listening : undefined
+  return { listeningStation, listening: !!listeningStation && listeningStation.id === room.station?.id }
+}
+function publish(r: Room) {
+  const g = r.game
+  for (const p of online(r)) {
+    const own = r.seats.indexOf(p)
+    const rotate = <T>(a: T[]) => a.slice(own).concat(a.slice(0, own))
+    const rel = (n: number) => (n + 4 - own) % 4
+    const state = r.offers
+      ? { mode: g.mode, round: g.round, winner: g.mode === 'frekans' ? -1 : null }
+      : g.mode === 'frekans'
+        ? cardView(g, own)
+        : {
+            ...g,
+            turn: rel(g.turn),
+            winner: g.winner === null || g.winner < 0 ? g.winner : rel(g.winner),
+            stock: Array(g.stock.length).fill(null),
+            hands: rotate(g.hands.map((hand, i) => (own === i ? hand : Array(hand.length).fill(null)))),
+            last: own === g.turn ? g.last : null,
+            opened: rotate(g.opened),
+            laid: rotate(g.laid),
+            openedAt: rotate(g.openedAt),
+            discards: rotate(g.discards),
+            scores: rotate(g.scores),
+            penalties: rotate(g.penalties),
+          }
+    send(p, {
+      type: g.mode === 'frekans' ? 'cards' : 'table',
+      table: {
+        id: r.id,
+        rev: r.rev,
+        resume: (p.resume ??= randomUUID()),
+        votes: r.votes?.size ?? 0,
+        voted: !!r.votes?.has(p),
+        host: r.host === p,
+        ranked: r.ranked,
+        fromQueue: p.fromQueue,
+        public: r.public,
+        award: r.awards?.[own],
+        station: r.station,
+        seated: online(r).length,
+        ice: relayLease(p.id),
+        until: r.until,
+        serverNow: Date.now(),
+        canWait: true,
+        waiting: !!r.offers,
+        pending: r.offers?.map(({ id, name, avatar, expiresAt }) =>
+          r.host === p ? { id, name, avatar, expiresAt, photo: -1 } : { name: '', photo: -1 },
+        ),
+        invited: r.host === p ? [...r.invitations].map((x) => x.id) : [],
+        state,
+        people: rotate(
+          r.seats.map((q, i) =>
+            q
+              ? {
+                  id: q.id,
+                  profileId: q.user.private ? q.id : q.user.id,
+                  name: q.user.name,
+                  photo: -1,
+                  avatar: q.user.avatar,
+                  guest: q.user.guest,
+                  awayUntil: q.awayUntil,
+                  owner: r.host === q,
+                  prepared: q === r.host || !!q.prepared,
+                  ready: !!q.ready,
+                  mic: !!q.mic,
+                  ...listeningAtSeat(q, r),
+                }
+              : r.offers
+                ? { name: '', photo: -1 }
+                : { name: 'Bot ' + i, photo: i, bot: true },
+          ),
+        ),
+      },
+    })
+  }
+}
+
+// One stateful game service per game origin. Only this process holds live hands.
+// Season results and activity are durable, and never reconstructed from client claims.
+export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pushOffer) {
+  const wss = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: 16384 })
+  const away = new Map<string, Peer>()
+  const peers = new Set<Peer>(),
+    rooms = new Map<string, Room>()
+  const matchmaking = leagueQueue<Peer, Mode>({
+    waitMs: queueWaitMs,
+    eligible: (p) =>
+      peers.has(p) &&
+      p.ws.readyState === 1 &&
+      !p.room &&
+      !p.user.private &&
+      !p.user.guest &&
+      !!p.user.country,
+    blocked,
+    portrait: ({ user }) => ({ name: user.name, avatar: user.avatar, photo: user.photo }),
+    start(players, mode, ranked) {
+      // Connection order must not decide who receives the opening tile.
+      for (let i = players.length - 1; i > 0; i--) {
+        const j = randomInt(i + 1)
+        ;[players[i], players[j]] = [players[j], players[i]]
+      }
+      for (const player of players) player.fromQueue = true
+      start(players, mode, ranked ? 'ranked' : 'public')
+    },
+  })
+  const journal = checkpoints()
+  let restored: Promise<void> | undefined
+  function save(r: Room) {
+    if (r.game.winner !== null || !rooms.has(r.id)) return journal.save(r.id)
+    return journal.save(r.id, {
+      id: r.id,
+      hand: r.hand,
+      game: r.game,
+      rev: r.rev,
+      host: r.seats.indexOf(r.host),
+      offers: r.offers,
+      active: r.active,
+      public: r.public,
+      ranked: r.ranked,
+      station: r.station,
+      until: r.until,
+      clock: r.clock,
+      changedSeats: r.changedSeats,
+      acted: [...r.acted],
+      seats: r.seats.map((q) =>
+        q
+          ? {
+              id: q.id,
+              key: q.savedKey ?? seatKey((q.resume ??= randomUUID())),
+              account: q.user.id,
+              guest: q.user.guest,
+              private: q.user.private,
+              country: q.user.country,
+              until: q.awayUntil,
+              blocks: [...q.sessionBlocks],
+            }
+          : null,
+      ),
+    })
+  }
+  function sync(r: Room) {
+    const rev = r.rev
+    void save(r).then(() => {
+      if (rooms.has(r.id) && rev === r.rev) publish(r)
+    })
+  }
+  async function recover() {
+    for (const { payload: x, expires_at } of await journal.restore()) {
+      if (rooms.has(x.id) || x.game.winner !== null) continue
+      const now = Date.now(),
+        until = Math.min(now + 30000, expires_at.getTime())
+      const seats = x.seats.map((s): Peer | null =>
+        s
+          ? {
+              id: s.id,
+              user: {
+                id: s.account,
+                name: 'Oyuncu',
+                guest: s.guest,
+                private: s.private,
+                country: s.country,
+                photo: -1,
+                followers: 0,
+                stats: {},
+              },
+              ws: { readyState: 3, bufferedAmount: 0, send() {}, terminate() {}, ping() {}, close() {} },
+              alive: false,
+              blocked: new Set(),
+              sessionBlocks: new Set(s.blocks),
+              follows: [],
+              fans: [],
+              savedKey: s.key,
+              awayUntil: Math.min(s.until ?? until, until),
+            }
+          : null,
+      )
+      const host = seats[x.host]
+      if (!host) continue
+      // JSON round-trips break the shared score array on the card table.
+      if (x.game.mode === 'frekans') x.game.scores = x.game.raw.scores
+      const r: Room = { ...x, seats, host, invitations: new Set(), settling: false, acted: new Set(x.acted) }
+      rooms.set(r.id, r)
+      for (const q of online(r)) {
+        q.room = r
+        away.set(q.savedKey!, q)
+        q.expiry = setTimeout(() => leave(q), Math.max(0, q.awayUntil! - now))
+      }
+      // Restored seats must authenticate before their private hand can be sent.
+      // Keep the remaining turn deadline. Never start multiple bot timers.
+    }
+  }
+
+  let scores = new Map<string, Profile>(),
+    season = '',
+    loading: Promise<void> | undefined
+  async function refresh() {
+    if (loading) return loading
+    const month = seasonKey()
+    loading = rankings(month)
+      .then((rows) => {
+        scores = rows
+        season = month
+      })
+      .finally(() => {
+        loading = undefined
+      })
+    return loading
+  }
+  async function syncLeagueCountry(user: Profile) {
+    const totals = scores.get(user.id)?.stats
+    if (
+      totals &&
+      Object.values(totals).some((t) => t.country === null) &&
+      (await completeLeagueCountry(user))
+    ) {
+      await refresh()
+      for (const other of peers) if (other.user.id !== user.id) leaders(other)
+    }
+  }
+  // Only counts of compatible seats are public, never the identities in the queue.
+  function waitingFor(p: Peer, candidates: Iterable<Peer> = peers) {
+    const waiting = { classic: 0, '101': 0, canak: 0 }
+    for (const q of candidates) {
+      const mode = matchmaking.mode(q)
+      if (mode && !blocked(p, q)) waiting[mode] = Math.min(3, waiting[mode] + 1)
+    }
+    return waiting
+  }
+  function leaders(p: Peer) {
+    if (p.discovery && !p.room && !matchmaking.has(p)) return
+    const people = new Map<string, Profile>()
+    for (const [id, v] of scores) if (!p.blocked.has(id)) people.set(id, v)
+    for (const q of p.room ? online(p.room) : [p]) {
+      const id = q.user.private ? q.id : q.user.id
+      // Only the owner sees their current profile country for modes not yet played.
+      // Other participants see only the countries recorded with ranked scores.
+      const scored = people.get(id)
+      if (!scored) people.set(id, { ...q.user, id, country: p === q ? q.user.country : null })
+      else if (p === q) people.set(id, { ...scored, country: q.user.country })
+    }
+    const waiting = waitingFor(p)
+    const queue = matchmaking.view(p)
+    p.lastWaiting = JSON.stringify({ waiting, queue })
+    send(p, {
+      type: 'league',
+      league: {
+        month: season,
+        waiting,
+        me: p.user.private ? p.id : p.user.id,
+        people: [...people.values()],
+        follows: p.follows,
+        fans: p.fans,
+      },
+      queue,
+      serverNow: Date.now(),
+    })
+  }
+  const cooldown = new Map<string, number>()
+  const sent = new Map<string, number[]>()
+  function offerFor(p: Peer, r: Room) {
+    return r.offers?.find((x) => x.member === p.user.id && x.expiresAt > Date.now())
+  }
+  function removeOffer(r: Room, offer: Offer) {
+    if (!r.offers?.includes(offer)) return
+    r.offers = r.offers.filter((o) => o !== offer)
+    expireOffer(offer)
+    r.rev++
+    changed()
+  }
+  function updateWaiting(r: Room) {
+    r.rev++
+    sync(r)
+    changed()
+  }
+  const members = (r: Room) => online(r).map((q) => q.user.id)
+  function busy(id: string) {
+    const peer = [...peers].find((q) => q.user.id === id)
+    return (
+      !!(peer && (peer.room || matchmaking.has(peer))) || [...away.values()].some((q) => q.user.id === id)
+    )
+  }
+  async function waitingCommand(p: Peer, r: Room, m: Record<string, unknown>) {
+    if (!r.offers) return
+    if (m.type === 'prepare' && p !== r.host) {
+      p.prepared = m.ready === true
+      return updateWaiting(r)
+    }
+    if (p !== r.host || p.user.guest) return fail(p, 'Masa sahibini bekle.')
+    if (m.type === 'startHand') {
+      const seats = online(r)
+      if (
+        r.rev !== m.rev ||
+        r.offers.length ||
+        seats.length < 2 ||
+        m.bots !== 4 - seats.length ||
+        seats.some((q) => q.awayUntil || q.ws.readyState !== 1 || (q !== p && !q.prepared))
+      )
+        return fail(p, 'Önce davetlerin yanıtlanmasını ve herkesin hazır olmasını bekle.')
+      r.offers = undefined
+      for (const q of seats) {
+        q.prepared = false
+        q.contacts = undefined
+      }
+      r.game = r.game.mode === 'frekans' ? dealCards() : deal(r.game.mode, undefined, shuffle)
+      r.active = true
+      r.changedSeats = false
+      r.rev++
+      track(r, 'playing')
+      advance(r)
+      changed()
+      return
+    }
+    if (m.type === 'cancelInvite') {
+      const offer = r.offers.find((x) => x.id === m.id)
+      if (offer) removeOffer(r, offer)
+      return sync(r)
+    }
+    if (m.type === 'inviteFriends') {
+      const query = typeof m.query === 'string' ? m.query.trim().slice(0, 60) : ''
+      if (Date.now() - (p.lastSearch ?? 0) < 100) return
+      p.lastSearch = Date.now()
+      const friends = await contacts(p.user.id, members(r), query)
+      if (p.room !== r || !r.offers || r.host !== p) return
+      const refs = new Map<string, string>()
+      const previous = new Map([...(p.contacts ?? [])].map(([key, id]) => [id, key]))
+      const rows = friends.map((f) => {
+        const id = previous.get(f.id) ?? randomUUID()
+        refs.set(id, f.id)
+        return {
+          id,
+          name: f.name || 'Oyuncu',
+          photo: -1,
+          avatar: f.avatar,
+          busy: busy(f.id),
+          pending: r.offers?.some((o) => o.member === f.id),
+        }
+      })
+      p.contacts = refs
+      return send(p, { type: 'inviteFriends', table: r.id, query, friends: rows })
+    }
+    if (m.type !== 'invite' || typeof m.id !== 'string') return fail(p, 'Arkadaşların bekleniyor.')
+    const member = p.contacts?.get(m.id) ?? [...peers].find((q) => q.id === m.id && friend(p, q))?.user.id
+    if (!member || member === p.user.id) return fail(p, 'Davet gönderilemedi.')
+    const key = JSON.stringify([p.user.id, member])
+    const recent = (sent.get(p.user.id) ?? []).filter((ts) => Date.now() - ts < 60_000)
+    if (recent.length >= 12) return fail(p, 'Tekrar davet etmek için biraz bekle.')
+    if ((cooldown.get(key) ?? 0) > Date.now()) return fail(p, 'Tekrar davet etmek için biraz bekle.')
+    const [target] = await contacts(p.user.id, members(r), '', member)
+    if (
+      !target ||
+      p.room !== r ||
+      !r.offers ||
+      r.host !== p ||
+      busy(member) ||
+      members(r).includes(member) ||
+      r.offers.some((o) => o.member === member) ||
+      online(r).length + r.offers.length >= 4
+    )
+      return fail(p, 'Davet gönderilemedi.')
+    const offer = newOffer(target)
+    const payload = await storeOffer(offer, p.user, r.id, r.game.mode)
+    if (p.room !== r || !r.offers || r.host !== p || busy(member) || !peers.has(p)) {
+      expireOffer(offer)
+      return fail(p, 'Davet gönderilemedi.')
+    }
+    sent.set(p.user.id, [...recent, Date.now()])
+    cooldown.set(key, Date.now() + 30_000)
+    r.offers.push(offer)
+    updateWaiting(r)
+    void notify(member, payload).catch(() => console.warn('Game invite push unavailable'))
+  }
+  function canJoin(p: Peer, r: Room) {
+    return (
+      !r.ranked &&
+      r.game.winner === null &&
+      r.seats.includes(null) &&
+      (r.public || r.invitations.has(p) || !!offerFor(p, r)) &&
+      online(r).every(
+        (q) =>
+          !blocked(p, q) &&
+          ((!q.savedKey && !q.awayUntil && q.ws.readyState === 1) ||
+            (!!r.offers && !!q.awayUntil && q.awayUntil > Date.now())),
+      )
+    )
+  }
+  function sit(p: Peer, table: Room) {
+    const offer = offerFor(p, table)
+    if (offer) removeOffer(table, offer)
+    table.invitations.delete(p)
+    p.prepared = false
+    table.seats[table.seats.indexOf(null)] = p
+    if (table.host.user.guest && !p.user.guest) table.host = p
+    p.room = table
+    if (table.offers) return updateWaiting(table)
+    table.active = true
+    for (const q of online(table)) leaders(q)
+    track(table, 'playing')
+    // Cancel the old bot timer and retain the hand, turn and other human deadlines.
+    advance(table)
+    changed()
+  }
+  function lobby(p: Peer) {
+    send(p, {
+      type: 'lobby',
+      serverNow: Date.now(),
+      friends: p.discovery
+        ? []
+        : [...peers]
+            .filter((q) => friend(p, q))
+            .map((q) => ({
+              id: q.id,
+              name: q.user.name,
+              photo: -1,
+              avatar: q.user.avatar,
+              busy: !!q.room || !!matchmaking.has(q),
+            })),
+      tables: p.room
+        ? []
+        : [...rooms.values()]
+            .filter((r) => canJoin(p, r))
+            .sort((a, b) => Number(a.public) - Number(b.public))
+            .slice(0, 100)
+            .map((r) => ({
+              id: r.id,
+              invitationId: offerFor(p, r)?.id,
+              invitationExpiresAt: offerFor(p, r)?.expiresAt,
+              public: r.public,
+              host: r.host.user.name,
+              hostPortrait: r.offers ? { avatar: r.host.user.avatar, photo: -1 } : undefined,
+              mode: r.game.mode,
+              count: online(r).length,
+              station: r.public ? r.station : null,
+            })),
+    })
+  }
+  let broadcast: NodeJS.Timeout | undefined
+  function changed() {
+    if (!broadcast)
+      broadcast = setTimeout(() => {
+        broadcast = undefined
+        const queued = [...peers].filter((q) => matchmaking.has(q))
+        for (const p of peers) {
+          lobby(p)
+          if (!p.discovery && !p.room) {
+            const waiting = waitingFor(p, queued)
+            const queue = matchmaking.view(p)
+            const key = JSON.stringify({ waiting, queue })
+            if (p.lastWaiting !== key) {
+              p.lastWaiting = key
+              send(p, { type: 'waiting', waiting, queue, serverNow: Date.now() })
+            }
+          }
+        }
+      }, 100)
+  }
+  function track(r: Room, status: 'playing' | 'left' | 'finished') {
+    if (!r.active) return
+    const seats = online(r).filter((p) => !p.awayUntil)
+    void trackTable(
+      r.hand,
+      r.game.mode,
+      seats.length,
+      seats.filter((p) => p.user.guest).length,
+      r.ranked,
+      !!r.station,
+      status,
+    ).catch(() => console.warn('Game activity write unavailable'))
+  }
+  function advance(r: Room) {
+    clearTimeout(r.timer)
+    if (r.offers) {
+      r.until = null
+      return sync(r)
+    }
+    const g = r.game
+    if (g.winner !== null) {
+      // A brief outage must not cancel an earned result once all four have played.
+      r.until = null
+      track(r, 'finished')
+      r.active = false
+      changed()
+      if (g.mode !== 'frekans' && r.ranked && !r.awards && !r.settling && r.acted.size === 4) {
+        r.settling = true
+        const players = online(r).map((q) => ({ id: q.user.id, country: q.user.country }))
+        void settleHand(r.hand, g.mode, players, g.winner, g.finish)
+          .then(async (awards) => {
+            r.awards = awards
+            if (loading) await loading
+            await refresh()
+            for (const q of peers) leaders(q)
+          })
+          .catch(() => {
+            for (const q of online(r)) fail(q, 'Lig sonucu doğrulanamadı.')
+          })
+          .finally(() => {
+            r.settling = false
+            sync(r)
+          })
+      } else sync(r)
+      return
+    }
+    const current = r.seats[g.turn]
+    if (current && online(r).length === 1 && g.mode !== 'frekans') r.until = null
+    else {
+      const key = g.round + '-' + g.moves + '-' + (current?.id ?? 'bot')
+      if (r.clock !== key || !r.until) {
+        r.clock = key
+        r.until =
+          Date.now() +
+          (current
+            ? g.mode === 'frekans'
+              ? g.raw.bonus < 0
+                ? 8000
+                : 5000
+              : g.mode === '101'
+                ? 30000
+                : 20000
+            : 1100)
+      }
+      r.timer = setTimeout(
+        () => {
+          if (!rooms.has(r.id)) return
+          if (g.mode === 'frekans') {
+            if (!playCards(g, undefined, true)) return
+          } else if (current) expireTurn(g)
+          else autoTurn(g)
+          r.rev++
+          advance(r)
+        },
+        Math.max(0, r.until - Date.now()),
+      )
+    }
+    sync(r)
+  }
+  function start(
+    players: Peer[],
+    mode: Mode | 'frekans',
+    kind: 'ranked' | 'public' | 'invite',
+    radio: Station | null = null,
+  ) {
+    const seats: (Peer | null)[] = [...players]
+    while (seats.length < 4) seats.push(null)
+    const r: Room = {
+      id: randomUUID(),
+      hand: randomUUID(),
+      host: players[0],
+      game: mode === 'frekans' ? dealCards() : deal(mode, undefined, shuffle),
+      seats,
+      rev: 0,
+      station: radio,
+      ranked: kind === 'ranked',
+      public: kind === 'public',
+      invitations: new Set(),
+      until: null,
+      offers: kind === 'invite' ? [] : undefined,
+      active: kind !== 'invite',
+      settling: false,
+      acted: new Set(),
+    }
+    rooms.set(r.id, r)
+    for (const p of players) {
+      p.room = r
+      leaders(p)
+    }
+    track(r, 'playing')
+    advance(r)
+    changed()
+  }
+  function leave(p: Peer, didBlock = false) {
+    const r = p.room
+    matchmaking.remove(p)
+    p.fromQueue = false
+    if (r) {
+      clearTimeout(p.expiry)
+      if (p.savedKey) away.delete(p.savedKey)
+      if (p.resume) away.delete(seatKey(p.resume))
+      p.contacts = undefined
+      p.prepared = false
+      if (p === r.host && r.offers) for (const offer of r.offers) removeOffer(r, offer)
+      if (r.offers) r.rev++
+      p.ready = p.mic = false
+      p.resume = undefined
+      p.awayUntil = undefined
+      r.changedSeats = true
+      r.votes?.clear()
+      p.room = undefined
+      p.listening = undefined
+      r.seats[r.seats.indexOf(p)] = null
+      if (r.ranked && r.game.winner === null) {
+        r.ranked = false
+        for (const q of online(r)) fail(q, 'Oyuncu ayrıldı. El artık lig puanı getirmiyor.')
+      }
+      const remain = online(r)
+      if (!remain.length) {
+        clearTimeout(r.timer)
+        track(r, 'left')
+        rooms.delete(r.id)
+        void save(r)
+      } else {
+        if (p === r.host) {
+          r.host = remain.find((q) => !q.user.guest) ?? remain[0]
+          r.invitations.clear()
+        }
+        track(r, 'playing')
+        if (r.game.winner === null) advance(r)
+        else sync(r)
+      }
+      send(p, { type: 'left', blocked: didBlock })
+    }
+    changed()
+  }
+
+  async function handle(p: Peer, m: Record<string, unknown>) {
+    const r = p.room
+    if (m.type === 'graph' && p.token) {
+      const updated = await identity(p.token)
+      if (!peers.has(p) || p.user.id !== updated.user.id) return
+      Object.assign(p, updated)
+      if (p.user.private && p.listening) {
+        p.listening = undefined
+        if (p.room) publish(p.room)
+      }
+      if (!p.user.country || p.user.private) matchmaking.remove(p)
+      else if (matchmaking.has(p)) matchmaking.refresh()
+      changed()
+      await refresh()
+      await syncLeagueCountry(p.user)
+      leaders(p)
+      lobby(p)
+      return
+    }
+    if (m.type === 'standings') {
+      if (p.lastLobby && Date.now() - p.lastLobby < 2000) return
+      p.lastLobby = Date.now()
+      p.discovery = false
+      if (season !== seasonKey()) await refresh()
+      await syncLeagueCountry(p.user)
+      leaders(p)
+      lobby(p)
+      return
+    }
+    // The ranking sheet unmounts after a match. Its leave-queue command can
+    // arrive after all four seats have been assigned. It is not a game move.
+    if (m.type === 'ranked' && r) return
+    if (m.type === 'ranked' && !r) {
+      if (p.user.guest || !p.token) return fail(p, 'Lig için üye ol.')
+      if (!validMode(m.mode)) {
+        matchmaking.remove(p)
+      } else if (matchmaking.mode(p) === m.mode) {
+        matchmaking.join(p, m.mode, m.casual === true)
+      } else {
+        matchmaking.remove(p)
+        changed()
+        // Check the authenticated account even when the profile was saved moments ago.
+        const updated = await identity(p.token)
+        if (!peers.has(p) || p.room || p.user.id !== updated.user.id) return
+        Object.assign(p, updated)
+        if (p.user.private || !p.user.country) {
+          leaders(p)
+          return fail(
+            p,
+            p.user.private ? 'Lig için herkese açık profil gerekir.' : 'Lig maçına katılmak için ülkeni seç.',
+          )
+        }
+        matchmaking.join(p, m.mode, m.casual === true)
+      }
+      leaders(p)
+      changed()
+      return
+    }
+    if (matchmaking.has(p)) return fail(p, 'Önce lig sırasından ayrıl.')
+    if (m.type === 'create' && !r) {
+      if (
+        p.user.guest ||
+        (m.mode !== 'frekans' && !validMode(m.mode)) ||
+        !['public', 'invite'].includes(String(m.play))
+      )
+        return fail(p, 'Masa kurmak için üye ol.')
+      const radio = await station(m.station)
+      if (!peers.has(p) || p.room) return
+      if (m.station && !radio) return fail(p, 'Radyo kullanılamıyor.')
+      start([p], m.mode, m.play === 'public' ? 'public' : 'invite', radio)
+      return
+    }
+    if (m.type === 'match') {
+      if (r || (!validMode(m.mode) && m.mode !== 'frekans')) return fail(p, 'Geçersiz masa seçimi.')
+      // No await between finding a seat and occupying it. Simultaneous taps cannot
+      // split a table or claim the same hand. Prefer the fullest, then the oldest.
+      let best: Room | undefined
+      for (const room of rooms.values()) {
+        if (!room.public || room.game.mode !== m.mode || !canJoin(p, room)) continue
+        if (!best || online(room).length > online(best).length) best = room
+        if (online(best).length === 3) break
+      }
+      if (best) sit(p, best)
+      else start([p], m.mode, 'public')
+      return
+    }
+    if (m.type === 'decline' && !r && typeof m.id === 'string') {
+      const room = rooms.get(m.id)
+      const offer = room && offerFor(p, room)
+      if (room && offer && offer.id === m.invitationId) {
+        removeOffer(room, offer)
+        sync(room)
+      }
+      return lobby(p)
+    }
+    if (m.type === 'join' && !r && typeof m.id === 'string') {
+      const table = rooms.get(m.id)
+      if (!table || !canJoin(p, table))
+        return fail(p, m.invitationId ? 'Bu davet artık geçerli değil.' : 'Masa doldu veya artık açık değil.')
+      const offer = offerFor(p, table)
+      if (m.invitationId !== undefined && (!offer || offer.id !== m.invitationId))
+        return fail(p, 'Bu davet artık geçerli değil.')
+      if (offer) {
+        const [eligible] = await contacts(table.host.user.id, members(table), '', p.user.id)
+        if (
+          !eligible ||
+          !peers.has(p) ||
+          p.room ||
+          !rooms.has(table.id) ||
+          offer !== offerFor(p, table) ||
+          !canJoin(p, table)
+        )
+          return fail(p, 'Bu davet artık geçerli değil.')
+      }
+      return sit(p, table)
+    }
+    if (!r || m.table !== r.id) return
+    if (m.type === 'leave') return leave(p)
+    if (m.type === 'report' || m.type === 'block') {
+      const q = online(r).find((v) => v !== p && v.id === m.id)
+      if (!q || m.round !== r.game.round) return fail(p, 'Oyuncu artık masada değil.')
+      if (m.type === 'report') {
+        if (typeof m.reason !== 'string' || !['harassment', 'spam', 'cheating', 'other'].includes(m.reason))
+          return fail(p, 'Geçersiz bildirim.')
+        await getPostgresPool().query(
+          'INSERT INTO game_reports(id,hand_id,mode,reporter,player,reporter_guest,player_guest,reason) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING',
+          [randomUUID(), r.hand, r.game.mode, p.user.id, q.user.id, !!p.user.guest, !!q.user.guest, m.reason],
+        )
+        send(p, { type: 'reported', id: q.id, table: r.id, round: m.round })
+      } else {
+        if (!p.user.guest && !q.user.guest) {
+          await setDirectBlock(p.user.id, q.user.id, true)
+          p.blocked.add(q.user.id)
+          q.blocked.add(p.user.id)
+        } else {
+          p.sessionBlocks.add(q.id)
+          q.sessionBlocks.add(p.id)
+        }
+        if (p.room === r) leave(p, true)
+        leaders(p)
+        leaders(q)
+      }
+      return
+    }
+    if (r.offers && m.type !== 'radio') return waitingCommand(p, r, m)
+    if (m.type === 'ready' && r.host === p) {
+      if (!r.active && r.game.winner === null) {
+        r.active = true
+        track(r, 'playing')
+      }
+      return
+    }
+    if (m.type === 'audio') {
+      if (!relayLease(p.id)) return
+      p.ready = m.ready === true
+      p.mic = p.ready && !p.user.guest && m.mic === true
+      publish(r)
+      return
+    }
+    if (m.type === 'rtc') {
+      const to = online(r).find((q) => q !== p && q.id === m.to)
+      if (!p.ready || !to?.ready || (!to.mic && !p.mic) || blocked(p, to)) return
+      const signal = relaySignal(m.signal, !!p.user.guest, !!to.user.guest)
+      if (signal) send(to, { type: 'rtc', from: p.id, table: r.id, signal })
+      return
+    }
+    if (m.type === 'reaction') {
+      if (
+        typeof m.index !== 'number' ||
+        !Number.isInteger(m.index) ||
+        m.index < 0 ||
+        m.index >= 12 ||
+        m.round !== r.game.round ||
+        Date.now() - (p.lastReaction ?? 0) < 1200
+      )
+        return
+      p.lastReaction = Date.now()
+      for (const q of online(r))
+        send(q, { type: 'reaction', from: p.id, index: m.index, table: r.id, round: m.round })
+      return
+    }
+    if (m.type === 'invite' && r.host === p && !p.user.guest && !r.ranked) {
+      const q = [...peers].find((q) => q.id === m.id)
+      if (
+        !q ||
+        !friend(p, q) ||
+        q.room ||
+        matchmaking.has(q) ||
+        !r.seats.includes(null) ||
+        r.game.winner !== null ||
+        online(r).some((v) => blocked(q, v))
+      )
+        return fail(p, 'Davet gönderilemedi.')
+      if (r.invitations.has(q)) r.invitations.delete(q)
+      else if (Date.now() - (p.lastInvite ?? 0) > 1000) {
+        r.invitations.add(q)
+        p.lastInvite = Date.now()
+      }
+      lobby(q)
+      sync(r)
+      return
+    }
+    if (m.type === 'radio' && r.host === p && !p.user.guest) {
+      const radio = await station(m.station)
+      if (r.host !== p || p.room !== r || r.game.winner !== null) return
+      if (m.station !== null && !radio) return fail(p, 'Radyo bulunamadı.')
+      r.station = radio
+      sync(r)
+      track(r, 'playing')
+      changed()
+      return
+    }
+    if (m.type === 'listening') {
+      // Personal playback never changes the table or its discovery station.
+      // Only server-resolved catalog metadata may reach another player's seat.
+      const connection = p.ws
+      const next =
+        m.id && !p.user.private ? await station({ id: m.id }, p.user.guest ? undefined : p.user.id) : null
+      if (p.room !== r || p.ws !== connection || !peers.has(p)) return
+      const previous = p.listening
+      p.listening = next ?? undefined
+      p.lastListen = next ? Date.now() : undefined
+      if (previous?.id !== next?.id || previous?.name !== next?.name) publish(r)
+      return
+    }
+    const g = r.game
+    if (m.rev !== r.rev) return fail(p, 'Masa güncellendi. Yeniden dene.')
+    if (m.type === 'again' && g.winner !== null && !r.settling) {
+      r.votes ??= new Set()
+      if (m.ready === false) r.votes.delete(p)
+      else r.votes.add(p)
+      if (online(r).some((q) => q.awayUntil || !r.votes!.has(q))) return sync(r)
+      r.votes.clear()
+      r.ranked = false // a rematch is a friendly game, not a way to farm points
+      r.awards = undefined
+      r.acted.clear()
+      r.hand = randomUUID()
+      r.game = g.mode === 'frekans' ? dealCards(g) : deal(g.mode, g, shuffle)
+      if (r.changedSeats) {
+        r.game.seriesHand = 1
+        r.game.scores.fill(0)
+        r.changedSeats = false
+      }
+      r.active = true
+      r.rev++
+      track(r, 'playing')
+      advance(r)
+      changed()
+      return
+    }
+    if (g.winner !== null || r.seats[g.turn] !== p || (r.until && Date.now() >= r.until))
+      return fail(p, 'Sıranı bekle.')
+    if (g.mode === 'frekans' && m.type === 'radar') {
+      if (g.raw.bonus < 0 && g.raw.hands[g.turn].some((c) => c.fx === 'radar')) {
+        g.radar = g.turn
+        sync(r)
+      }
+      return
+    }
+    const ok =
+      g.mode === 'frekans'
+        ? m.type === 'cardMove' && playCards(g, m.action)
+        : m.type === 'draw'
+          ? takeTile(g, m.side === true)
+          : m.type === 'return'
+            ? returnSide(g)
+            : m.type === 'discard' && typeof m.tile === 'number'
+              ? discard(g, m.tile, m.waitForJoker === true)
+              : m.type === 'open' && Array.isArray(m.groups)
+                ? declare(g, m.groups)
+                : m.type === 'attach' && typeof m.tile === 'number'
+                  ? attach(g, m.tile)
+                  : false
+    if (!ok) return fail(p, 'Bu hamle uygun değil.')
+    if (!r.active) {
+      r.active = true
+      track(r, 'playing')
+    }
+    r.acted.add(p.user.id)
+    r.rev++
+    advance(r)
+  }
+  wss.on('connection', (ws) => {
+    let p: Peer | undefined
+    let budget = 24,
+      windowStart = Date.now(),
+      waiting = 0,
+      chain = Promise.resolve()
+    const timeout = setTimeout(() => ws.terminate(), 8000)
+    ws.on('error', () => ws.terminate())
+    ws.on('pong', () => {
+      if (p) p.alive = true
+    })
+    ws.on('message', (raw) => {
+      if (Date.now() - windowStart > 1000) {
+        budget = 24
+        windowStart = Date.now()
+      }
+      if (--budget < 0 || waiting >= 12) {
+        ws.close(1008)
+        return
+      }
+      waiting++
+      chain = chain
+        .then(async () => {
+          if (ws.readyState !== 1) return
+          const m = JSON.parse(raw.toString())
+          if (!m || typeof m.type !== 'string') return
+          if (!p) {
+            if (m.type !== 'auth') return ws.close(1008)
+            const account = await identity(m.token)
+            await (restored ??= recover().catch((e) => {
+              restored = undefined
+              throw e
+            }))
+            const discovery = m.discovery === true
+            if (!discovery && (!season || season !== seasonKey())) await refresh()
+            if (!discovery) await syncLeagueCountry(account.user)
+            if (ws.readyState !== 1) return
+            // A transport can fail on the phone before the server observes the close.
+            // Only the seat secret and matching identity may replace such a socket.
+            const old =
+              typeof m.resume === 'string' && m.resume
+                ? (away.get(seatKey(m.resume)) ?? [...peers].find((q) => q.resume === m.resume))
+                : undefined
+            if (
+              old?.room &&
+              (!old.awayUntil || old.awayUntil > Date.now()) &&
+              (old.user.guest
+                ? account.user.guest
+                : old.user.id === account.user.id && old.user.private === account.user.private)
+            ) {
+              p = old
+              const prior = old.ws
+              old.ws = ws
+              old.listening = undefined
+              if (prior.readyState === 1) prior.terminate()
+              away.delete(seatKey(m.resume))
+              old.savedKey = undefined
+              if (old.room.offers) {
+                old.prepared = false
+                old.room.rev++
+              }
+              old.ready = old.mic = false
+              clearTimeout(old.expiry)
+              if (!old.user.guest) Object.assign(old, account)
+              Object.assign(old, {
+                ws,
+                alive: true,
+                discovery: false,
+                token: m.token,
+                awayUntil: undefined,
+                resume: randomUUID(),
+                lastLobby: undefined,
+              })
+            } else {
+              if ([...peers, ...away.values()].some((q) => q.user.id === account.user.id))
+                return ws.close(4009)
+              p = {
+                ...account,
+                discovery,
+                token: m.token,
+                ws,
+                id: randomUUID(),
+                alive: true,
+                sessionBlocks: new Set(),
+              }
+            }
+            clearTimeout(timeout)
+            peers.add(p)
+            if (m.resume && !p.room) send(p, { type: 'left' })
+            if (p.discovery) send(p, { type: 'welcome' })
+            else leaders(p)
+            if (p.room) {
+              if (online(p.room).some((q) => blocked(p!, q))) leave(p)
+              else {
+                if (!p.room.timer && p.room.game.winner === null) advance(p.room)
+                else sync(p.room)
+                track(p.room, 'playing')
+              }
+            }
+            lobby(p)
+            changed()
+            return
+          }
+          if (p.ws === ws) await handle(p, m)
+        })
+        .catch(() => {
+          if (!p) ws.close(1008)
+          else fail(p, 'İşlem tamamlanamadı.')
+        })
+        .finally(() => {
+          waiting--
+        })
+    })
+    ws.on('close', (code) => {
+      clearTimeout(timeout)
+      if (!p || p.ws !== ws) return
+      peers.delete(p)
+      for (const room of rooms.values()) if (room.invitations.delete(p)) sync(room)
+      if (p.room && p.resume && ![1000, 1008, 4009].includes(code)) {
+        const seat = p
+        p.listening = undefined
+        if (p.room.offers) {
+          p.prepared = false
+          p.room.rev++
+        }
+        p.room.votes?.delete(p)
+        p.awayUntil = Date.now() + 30000
+        p.ready = p.mic = false
+        away.set(seatKey(p.resume), p)
+        p.expiry = setTimeout(() => leave(seat), 30000)
+        sync(p.room)
+        track(p.room, 'playing')
+      } else leave(p)
+    })
+  })
+  const expireInvites = setInterval(() => {
+    const now = Date.now()
+    for (const [id, times] of sent) if (now - times[times.length - 1] >= 60_000) sent.delete(id)
+    for (const [key, until] of cooldown) if (until <= now) cooldown.delete(key)
+    for (const room of rooms.values()) {
+      const expired = room.offers?.filter((x) => x.expiresAt <= now)
+      if (expired?.length) {
+        for (const offer of expired) removeOffer(room, offer)
+        sync(room)
+      }
+    }
+  }, 1000)
+  expireInvites.unref()
+  const pulse = setInterval(() => {
+    for (const p of peers) {
+      if (!p.alive) {
+        p.ws.terminate()
+        continue
+      }
+      p.alive = false
+      p.ws.ping()
+      if (p.token)
+        void identity(p.token)
+          .then((account) => {
+            if (!peers.has(p)) return
+            if (account.user.id !== p.user.id || account.user.private !== p.user.private)
+              return p.ws.close(1008)
+            Object.assign(p, account)
+            if (matchmaking.has(p) && !p.user.country) {
+              matchmaking.remove(p)
+              leaders(p)
+              changed()
+            }
+            if (matchmaking.has(p)) {
+              matchmaking.refresh()
+              changed()
+            }
+            if (p.room && online(p.room).some((q) => blocked(p, q))) leave(p)
+            lobby(p)
+          })
+          .catch(() => p.ws.close(1008))
+    }
+    for (const r of rooms.values()) {
+      if (r.active) track(r, 'playing')
+      if (r.game.winner === null && online(r).some((q) => !q.awayUntil)) void save(r)
+      if (online(r).some((p) => p.listening && Date.now() - (p.lastListen ?? 0) > 34000)) {
+        for (const p of online(r)) if (Date.now() - (p.lastListen ?? 0) > 34000) p.listening = undefined
+        sync(r)
+      }
+    }
+    if ([...peers].some((p) => !p.discovery)) {
+      const before = season
+      const previous = scores
+      void refresh()
+        .then(() => {
+          if (
+            before !== season ||
+            previous.size !== scores.size ||
+            [...scores].some(([id, profile]) => JSON.stringify(previous.get(id)) !== JSON.stringify(profile))
+          )
+            for (const p of peers) leaders(p)
+        })
+        .catch(() => {})
+    }
+  }, 25000)
+  pulse.unref()
+  wss.once('close', () => {
+    clearInterval(expireInvites)
+    clearInterval(pulse)
+    matchmaking.close()
+    for (const r of rooms.values()) clearTimeout(r.timer)
+    for (const p of away.values()) clearTimeout(p.expiry)
+    away.clear()
+    clearTimeout(broadcast)
+  })
+  function playing(ids: Set<string>) {
+    const live = new Map<string, string>()
+    if (!ids.size) return live
+    for (const p of peers) {
+      const r = p.room
+      if (ids.has(p.user.id) && !p.user.private && !p.user.guest && !p.awayUntil &&
+          p.ws.readyState === 1 && r?.active && (r.public || r.ranked) &&
+          r.game.winner === null && r.seats.includes(p)) live.set(p.user.id, r.game.mode)
+    }
+    return live
+  }
+  return Object.assign(wss, { flush: journal.flush, playing })
+}

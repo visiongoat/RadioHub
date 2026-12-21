@@ -652,6 +652,27 @@
       "when": 1797772800000,
       "tag": "0094_station_request_followup",
       "breakpoints": true
+    },
+    {
+      "idx": 93,
+      "version": "7",
+      "when": 1797859200000,
+      "tag": "0095_game_activity",
+      "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "version": "7",
+      "when": 1797859200001,
+      "tag": "0096_okey_results_and_reports",
+      "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "7",
+      "when": 1797859200002,
+      "tag": "0097_game_checkpoints",
+      "breakpoints": true
     }
   ]
 }

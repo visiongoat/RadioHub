@@ -39,12 +39,33 @@ export interface NotificationPayload {
 }
 
 // Tickets acknowledge Expo queue acceptance; receipts separately track APNs/FCM handoff.
-async function sendExpoNotifications(devices:{id:string;token:string}[],payload:NotificationPayload):Promise<number>{
+type MobileDevice = { id:string; token:string; platform:string; language:string };
+
+function expoMessage(device: MobileDevice, payload: NotificationPayload) {
+  const data = payload.data;
+  const mention = data?.type === 'station_mention';
+  const invite = data?.type === 'game_invitation';
+  const lang = device.language?.split(/[-_]/)[0];
+  const game = lang==='tr'||payload.title!=='Klasik Okey'?payload.title:'Classic Okey';
+  const invitation = invite && lang && lang!=='tr' ? (lang==='de' ? `${data.userName} lädt dich zu ${game} ein.` : `${data.userName} invited you to play ${game}.`) : payload.body;
+  return {
+    to: device.token,
+    title: invite ? game : payload.title,
+    body: invite ? invitation : payload.body,
+    data: { ...data, url: payload.url, tag: payload.tag },
+    sound: 'default', priority: 'high', badge: payload.badgeCount ?? 1,
+    mutableContent: ['new_message','group_invitation','follow','station_mention'].includes(data?.type),
+    ...(invite ? {tag:payload.tag,collapseId:payload.tag,threadId:payload.tag,ttl:Math.max(1,Math.ceil((data.expiresAt-Date.now())/1000))} : {}),
+    channelId: invite || mention || data?.type==='new_message' ? 'messages' : data?.type==='follow' ? 'followers' : 'default',
+  };
+}
+
+async function sendExpoNotifications(devices:MobileDevice[],payload:NotificationPayload):Promise<number>{
  const eligible=devices.filter(device=>/^(?:ExponentPushToken|ExpoPushToken)\[/.test(device.token));
  let accepted=0;
  for(let offset=0;offset<eligible.length;offset+=100){
   const batch=eligible.slice(offset,offset+100);
-  const result=await expoPushRequest('send',batch.map(device=>({to:device.token,title:payload.title,body:payload.body,data:{...(payload.data||{}),url:payload.url,tag:payload.tag},sound:'default',priority:'high',badge:payload.badgeCount??1,mutableContent:['new_message','group_invitation','follow','station_mention'].includes(payload.data?.type),channelId:['new_message','station_mention'].includes(payload.data?.type)?'messages':payload.data?.type==='follow'?'followers':'default'})));
+  const result=await expoPushRequest('send',batch.map(device=>expoMessage(device,payload)));
   if(!Array.isArray(result?.data))continue;
   for(let index=0;index<batch.length;index++){
    const ticket=result.data[index];
@@ -62,8 +83,8 @@ export class PushNotificationService {
    */
   static async sendToMobileUser(userId: string, payload: NotificationPayload): Promise<boolean> {
     try {
-      const tokens: {id:string;token:string}[] = [];
-      for await (const device of pgPushDevices({ userId })) tokens.push({id:device.id,token:device.token});
+      const tokens: MobileDevice[] = [];
+      for await (const device of pgPushDevices({ userId })) tokens.push(device);
       if (!tokens.length) return false;
       const unread=await pgListNotifications(userId,1,1);
       const sent = await sendExpoNotifications(tokens, {...payload,badgeCount:unread.unreadCount});
@@ -111,7 +132,7 @@ export class PushNotificationService {
       const user = await pgFindUserById(userId);
       if (!user) return false;
       const preferences = {pushEnabled:true,messages:true,followers:true,favorites:true,nowPlaying:true,recommendations:false,...user.notificationSettings};
-      const category=({'group_invitation':'messages','new_message':'messages','station_mention':'messages',follow:'followers','favorite-added':'favorites','now-playing':'nowPlaying',recommendations:'recommendations'} as const)[payload.data?.type as 'new_message'|'station_mention'|'follow'|'favorite-added'|'now-playing'|'recommendations'];
+      const category=({'game_invitation':'messages','group_invitation':'messages','new_message':'messages','station_mention':'messages',follow:'followers','favorite-added':'favorites','now-playing':'nowPlaying',recommendations:'recommendations'} as const)[payload.data?.type as 'new_message'|'station_mention'|'follow'|'favorite-added'|'now-playing'|'recommendations'];
       if(preferences.pushEnabled===false||(category&&preferences[category]===false))return false;
     } catch { return false; }
     const [web, mobile] = await Promise.allSettled([

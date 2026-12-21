@@ -1,10 +1,10 @@
 import { getPostgresPool } from '../postgres-runtime';
 
 /** Keyset pagination remains bounded and does not skip rows as invalid tokens are removed. */
-export async function* pgPushDevices(filters: { userId?: string; country?: string } = {}): AsyncGenerator<{ id:string; token:string; platform:string; tokenType:string }> {
+export async function* pgPushDevices(filters: { userId?: string; country?: string } = {}): AsyncGenerator<{ id:string; token:string; platform:string; tokenType:string; language:string }> {
   let after='';
   while(true){
-    const rows=(await getPostgresPool().query(`SELECT id,token,platform,token_type AS "tokenType" FROM push_tokens
+    const rows=(await getPostgresPool().query(`SELECT id,token,platform,token_type AS "tokenType",language FROM push_tokens
       WHERE is_active=true AND id>$1 AND ($2::text IS NULL OR user_id=$2) AND ($3::text IS NULL OR country=$3)
       ORDER BY id LIMIT 500`,[after,filters.userId||null,filters.country||null])).rows;
     if(!rows.length)return;

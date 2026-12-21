@@ -508,6 +508,9 @@ app.use(session(sessionConfig));
       server.castWss.handleUpgrade(request, socket, head, (ws) => {
         server.castWss.emit('connection', ws, request);
       });
+    } else if (pathname === '/ws/games' && server.gameWss) {
+      const games = server.gameWss;
+      games.handleUpgrade(request, socket, head, ws => games.emit('connection', ws, request));
     } else if (pathname === '/ws/chat') {
       server.chatWss.handleUpgrade(request, socket, head, (ws) => {
         server.chatWss.emit('connection', ws, request);
@@ -555,7 +558,7 @@ app.use(session(sessionConfig));
     try {
       // Close all WebSocket clients first so server.close() can resolve promptly.
       try {
-        const wssList = [server.metadataWss, server.castWss, server.chatWss].filter(Boolean);
+        const wssList = [server.metadataWss, server.castWss, server.chatWss, server.gameWss].filter((w): w is NonNullable<typeof w> => !!w);
         for (const wss of wssList) {
           for (const client of wss.clients) {
             try { client.close(1001, 'server-shutdown'); } catch {}
