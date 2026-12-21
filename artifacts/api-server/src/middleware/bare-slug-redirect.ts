@@ -94,6 +94,7 @@ const RESERVED_TOP_LEVEL = new Set([
   'admin',
   'admin-login',
   'search',
+  'games',
   'favorites',
   'discover',
   'trending',
@@ -181,7 +182,9 @@ export function bareSlugRedirectMiddleware(
   }
 
   if (!SAFE_SLUG_RE.test(slug)) return next();
-  if (RESERVED_TOP_LEVEL.has(slug)) return next();
+  // The catalog also has a "games" genre. Keep localized lobby names
+  // available after genre slugs have loaded, including database aliases.
+  if (RESERVED_TOP_LEVEL.has(slug) || slug === translateUrlSegment('games', lang)) return next();
 
   // Country match takes priority over genre — country pages have the
   // higher SEO value, and any localized country alias (turkiye, holland,
