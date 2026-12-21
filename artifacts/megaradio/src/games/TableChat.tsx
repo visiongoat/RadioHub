@@ -1,18 +1,7 @@
+import { PremiumBadge } from './PremiumBadge'
+import { GameDialog as DialogContent } from '@/games/GameDialog'
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import {
-  ArrowDown,
-  CheckSquare,
-  Copy,
-  MessageCircle,
-  MoreHorizontal,
-  Pin,
-  PinOff,
-  Reply,
-  Send,
-  Smile,
-  Trash2,
-  X,
-} from 'lucide-react'
+import { ArrowDown, CheckSquare, Copy, MoreHorizontal, Pin, PinOff, Reply, Trash2, X } from 'lucide-react'
 import { ChatMediaPicker } from '@/components/chat-media-picker'
 import {
   DropdownMenu,
@@ -20,10 +9,9 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
 } from '@/components/ui/dropdown-menu'
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import type { TableMessage, ChatEvent } from '../../../api-server/src/games/chatTypes'
 import type { Room, Table, Watch } from './connection'
-import { TableVoice } from './TableVoice'
 
 export function updateChat(list: TableMessage[], e: ChatEvent): TableMessage[] {
   switch (e.action) {
@@ -151,9 +139,13 @@ export function TableChat({ room, view }: { room: Room; view: Table | Watch }) {
   return (
     <section className="mg-pane mg-chat" aria-label="Masa sohbeti">
       <header>
-        <MessageCircle color="#ff70b3" size={22} />
+        <img className="mg-symbol" src="/icons/station-chat/station-chat-heading.svg" alt="" />
         <h2>Masa sohbeti</h2>
-        <TableVoice room={room} view={view} />
+        {(viewer || view.public) && (
+          <small className="mg-audience" aria-live="polite">
+            {view.viewers ?? 0} izleyici
+          </small>
+        )}
       </header>
       {notice && (
         <div className="mg-chat-notice" role="status">
@@ -190,7 +182,7 @@ export function TableChat({ room, view }: { room: Room; view: Table | Watch }) {
             aria-expanded={picker}
             onClick={() => showEmoji(!picker)}
           >
-            <Smile size={22} />
+            <img className="mg-symbol" src="/icons/station-chat/station-chat-emoji.svg" alt="" />
           </button>
           <input
             ref={input}
@@ -208,14 +200,14 @@ export function TableChat({ room, view }: { room: Room; view: Table | Watch }) {
             }}
           />
           <button type="submit" disabled={!draft.trim() || sending || !online} aria-label="Gönder">
-            <Send size={17} />
+            <img className="mg-symbol" src="/icons/station-chat/station-chat-send.svg" alt="" />
           </button>
         </form>
       ) : (
         <button className="mg-compose" onClick={() => showAuth(true)}>
-          <Smile size={20} />
+          <img className="mg-symbol" src="/icons/station-chat/station-chat-emoji.svg" alt="" />
           Mesaj yazmak için giriş yap
-          <Send size={17} />
+          <img className="mg-symbol" src="/icons/station-chat/station-chat-send.svg" alt="" />
         </button>
       )}
       {auth && (
@@ -283,7 +275,7 @@ export function TableChat({ room, view }: { room: Room; view: Table | Watch }) {
       >
         {!list.length && (
           <div className="mg-chat-empty">
-            <MessageCircle size={26} />
+            <img className="mg-symbol" src="/icons/station-chat/station-chat-heading.svg" alt="" />
             <b>Henüz mesaj yok</b>
             <small>
               {viewer || view.public
@@ -337,6 +329,7 @@ export function TableChat({ room, view }: { room: Room; view: Table | Watch }) {
                     <small>Mesaj kaldırıldı</small>
                   ))}
                 <b className={mine ? 'mine' : ''}>{mine ? 'Sen' : m.name}</b>
+                <PremiumBadge active={m.premium} />
                 {m.spectator && <small className="mg-viewer-label">İzleyici</small>}{' '}
                 <span dir="auto">{m.body}</span>
               </div>
@@ -418,7 +411,7 @@ export function TableChat({ room, view }: { room: Room; view: Table | Watch }) {
         </button>
       )}
       <Dialog open={confirm && chosen.length > 0} onOpenChange={ask}>
-        <DialogContent className="mg mg-dialog">
+        <DialogContent className="mg mg-dialog mg-table-panel">
           <DialogTitle>Seçilen mesajlar silinsin mi?</DialogTitle>
           <DialogDescription>{chosen.length} mesaj seçildi.</DialogDescription>
           <button className="mg-row" onClick={() => remove(false)}>

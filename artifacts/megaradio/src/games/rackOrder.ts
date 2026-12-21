@@ -1,4 +1,44 @@
+import { faceOf, isWild, plan, remaining, type Mode } from '../../../api-server/src/games/okey'
+
 export const slots = 16
+
+// Arrange physical IDs only. Neither selecting a 101 meld nor playing a move
+// belongs here. Split at group boundaries, keeping each pair or run together.
+export function sortedRack(hand: number[], wild: number, mode: Mode, pairs: boolean) {
+  const best = plan(hand, wild, mode, pairs)
+  const melds = best.melds.map((m) => m.tiles)
+  const value = (tile: number) => (isWild(tile, wild) ? 52 : faceOf(tile, wild))
+  const singles = remaining(hand, best).sort((a, b) => value(a) - value(b))
+  const units = [...melds, ...singles.map((t) => [t])]
+  const rows = Array<number>(slots * 2).fill(-1)
+  let split = 0,
+    count = 0,
+    distance = Infinity
+  for (let i = 0; i < units.length; i++) {
+    count += units[i].length
+    const diff = count * 2 - hand.length
+    if (count > slots || hand.length - count > slots) continue
+    if (Math.abs(diff) <= distance) {
+      distance = Math.abs(diff)
+      split = i + 1
+    }
+  }
+  // With 11 pairs the longer row needs one fewer gap. Sacrifice spacing,
+  // never a tile or a shelf boundary.
+  for (const [row, start, end] of [
+    [0, 0, split],
+    [1, split, units.length],
+  ]) {
+    const length = units.slice(start, end).flat().length
+    const gaps = Math.max(0, Math.min(slots - length, Math.min(end - 1, melds.length) - start))
+    let pos = row * slots + Math.floor((slots - length - gaps) / 2)
+    for (let i = start; i < end; i++) {
+      for (const tile of units[i]) rows[pos++] = tile
+      if (i - start < gaps) pos++
+    }
+  }
+  return rows
+}
 
 // A tile touching the edge of a shelf doesn't collide with the next row.
 export function contactCue(order: readonly number[], to: number) {

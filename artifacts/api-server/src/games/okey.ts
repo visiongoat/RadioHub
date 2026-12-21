@@ -37,6 +37,29 @@ export const color = (face: number) => Math.floor(face / 13)
 export const rank = (face: number) => (face % 13) + 1
 export const isWild = (tile: number, wild: number) => tile < 104 && tile % 52 === wild
 export const faceOf = (tile: number, wild: number) => (tile >= 104 ? wild : tile % 52)
+export function jokerFor(indicator: number) {
+  const face = indicator % 52
+  return face % 13 === 12 ? face - 12 : face + 1
+}
+
+// Only count physical locations. last, pendingSide, laid and victory are
+// references to stones already in a hand, discard stack or public meld.
+export function completeSet(g: Game) {
+  if (g.indicator >= 104 || jokerFor(g.indicator) !== g.wild) return false
+  const seen = new Uint8Array(106)
+  let count = 0
+  if (!Array.isArray(g.hands) || !Array.isArray(g.discards) || !Array.isArray(g.pile)) return false
+  for (const tiles of [[g.indicator], g.stock, ...g.hands, ...g.discards, ...g.pile.map((m) => m?.tiles)]) {
+    if (!Array.isArray(tiles)) return false
+    for (const id of tiles) {
+      if (!Number.isInteger(id) || id < 0 || id >= seen.length || seen[id]) return false
+      seen[id] = 1
+      count++
+    }
+  }
+  return count === seen.length
+}
+
 export function deal(mode: Mode, previous?: Game, random = Math.random): Game {
   const bag = Array.from({ length: 106 }, (_, i) => i)
   for (let i = bag.length - 1; i > 0; i--) {
@@ -47,8 +70,7 @@ export function deal(mode: Mode, previous?: Game, random = Math.random): Game {
     bag.findIndex((t) => t < 104),
     1,
   )[0]
-  const f = indicator % 52,
-    wild = f % 13 === 12 ? f - 12 : f + 1
+  const wild = jokerFor(indicator)
   const round = (previous?.round ?? 0) + 1,
     turn = (round - 1) % 4
   const hands = names.map((_, i) => bag.splice(0, (mode === '101' ? 21 : 14) + Number(i === turn)))
@@ -407,15 +429,10 @@ function settle(g: Game, winner: number, pair = false, wild = false) {
     }
   }
 }
-export function discard(g: Game, tile: number, waitForJoker = false) {
-  const i = g.turn,
-    h = g.hands[i]
-  if (g.winner !== null || g.pendingSide !== undefined || !g.drawn || !h.includes(tile)) return false
-  h.splice(h.indexOf(tile), 1)
-  g.discards[i].push(tile)
-  g.moves++
-  g.drawn = false
-  g.last = null
+// Also used by web quick play before asking for confirmation. Never mutate the hand here.
+export function discardOutcome(g: Game, tile: number, waitForJoker = false) {
+  const i = g.turn
+  const h = g.hands[i].filter((t) => t !== tile)
   const hundred = g.mode === '101'
   const pairs = hundred ? null : plan(h, g.wild, g.mode, true)
   const pair = hundred ? g.opened[i] === 'pair' : pairs?.used === 14
@@ -426,7 +443,20 @@ export function discard(g: Game, tile: number, waitForJoker = false) {
   // change 101, a seven-pair win, a joker finish, or the final stock draw.
   const wait =
     waitForJoker && !hundred && !pair && !joker && g.stock.length > 0 && h.some((t) => isWild(t, g.wild))
-  if (win && !wait) {
+  return { hundred, pair, groups, joker, finish: win && !wait }
+}
+
+export function discard(g: Game, tile: number, waitForJoker = false) {
+  const i = g.turn,
+    h = g.hands[i]
+  if (g.winner !== null || g.pendingSide !== undefined || !g.drawn || !h.includes(tile)) return false
+  const { hundred, pair, groups, joker, finish } = discardOutcome(g, tile, waitForJoker)
+  h.splice(h.indexOf(tile), 1)
+  g.discards[i].push(tile)
+  g.moves++
+  g.drawn = false
+  g.last = null
+  if (finish) {
     // Capture only the winning combination, never the other racks. In 101
     // show public melds the winner contributed to, including the other players' extensions.
     const own = g.laid[i]

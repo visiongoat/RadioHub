@@ -1,9 +1,11 @@
+import { useState } from 'react'
+import { MegaNote } from './TableArt'
 import { Music2, Radio, UserRound, Disc3, Zap, Headphones, AudioLines, Shuffle } from 'lucide-react'
 import { color, faceOf, isWild, rank } from '../../../api-server/src/games/okey'
 import type { Card, Kind, Person } from './connection'
 
 export function Portrait({ person: p }: { person: Person }) {
-  const src = p.bot ? ['', '/games/ece.jpg', '/games/deniz.jpg', '/games/lina.jpg'][p.photo ?? 0] : p.avatar
+  const src = p.avatar
   return (
     <span className="mg-avatar">
       {src ? (
@@ -17,14 +19,49 @@ export function Portrait({ person: p }: { person: Person }) {
 const colors = ['kırmızı', 'mavi', 'siyah', 'sarı']
 export function tileLabel(id: number, wild: number) {
   const f = faceOf(id, wild)
-  return [id >= 104 ? 'Baklava' : isWild(id, wild) ? 'Okey' : '', colors[color(f)], rank(f)].join(' ').trim()
+  const value = colors[color(f)] + ' ' + rank(f)
+  return id >= 104 ? 'Sahte okey · ' + value + ' yerine geçer' : isWild(id, wild) ? 'Okey ' + value : value
+}
+export function Indicator({ id, wild }: { id: number; wild: number }) {
+  const [detail, show] = useState(false)
+  const label = 'Gösterge ' + tileLabel(id, -1) + ', okey ' + tileLabel(wild, -1)
+  return (
+    <button
+      type="button"
+      className="mg-indicator"
+      title={label}
+      aria-label={label}
+      aria-pressed={detail}
+      onClick={() => show(!detail)}
+    >
+      <Tile id={id} />
+      <small>{detail ? 'Okey · ' + tileLabel(wild, -1) : 'Gösterge'}</small>
+    </button>
+  )
 }
 export function Tile({ id, wild = -1 }: { id: number; wild?: number }) {
   const face = faceOf(id, wild)
+  if (id >= 104)
+    return (
+      <span
+        className={'mg-stone mg-printed stone-' + color(face)}
+        title={tileLabel(id, wild)}
+        role="img"
+        aria-label={tileLabel(id, wild)}
+      >
+        <svg viewBox="0 0 40 52" aria-hidden="true">
+          <path d="M20 1 39 26 20 51 1 26Z" fill="currentColor" />
+          <path d="M20 5 35 26 20 47 5 26Z" fill="none" stroke="#fff4cc" strokeWidth="1.5" />
+          <path d="M20 6 6 26h14Z" fill="white" opacity=".27" />
+          <path d="M20 46 34 26H20Z" opacity=".24" />
+          <path d="M20 16 26 26 20 36 14 26Z" fill="#fff3cd" />
+        </svg>
+      </span>
+    )
   return (
-    <span className={'mg-stone stone-' + color(face)}>
+    <span className={'mg-stone stone-' + color(face)} title={tileLabel(id, wild)}>
       {rank(face)}
-      {isWild(id, wild) ? <Music2 fill="currentColor" /> : <i className={id >= 104 ? 'mg-diamond' : ''} />}
+      {isWild(id, wild) ? <MegaNote /> : <i />}
     </span>
   )
 }

@@ -1,3 +1,5 @@
+import { prepareLandscape, releaseLandscape } from '@/games/landscape'
+import { GameDialog as DialogContent } from '@/games/GameDialog'
 import { useEffect, useState } from 'react'
 import { Link } from 'wouter'
 import { withAuthReturnTo } from '@/lib/safe-auth-return'
@@ -14,16 +16,19 @@ import {
 } from 'lucide-react'
 import { useTranslation } from '@/hooks/useTranslation'
 import { useSeoRouting } from '@/hooks/useSeoRouting'
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { kinds, titles, useGames, type Kind, type Room } from '@/games/connection'
 import { leaderboard, type Scope } from '@/games/league'
 import { Art, Portrait, Waves } from '@/games/visuals'
 import { Clock } from '@/games/Clock'
-import { TableChat } from '@/games/TableChat'
-import { WatchTable } from '@/games/WatchTable'
-import { GameTable } from '@/games/GameTable'
+import { PremiumOffer } from '@/games/PremiumBadge'
+import { TableStage } from '@/games/TableStage'
 import type { Mode } from '../../../api-server/src/games/okey'
 import '@/games/games.css'
+import '@/games/table-stage.css'
+import '@/games/table-reactions.css'
+import '@/games/okey-result.css'
+import '@/games/lobby.css'
 
 const rules = {
   classic: 'Aynı renkte sıralar veya farklı renklerde gruplar oluştur. Yedi çiftle de bitebilirsin.',
@@ -164,26 +169,28 @@ export default function GamesPage() {
   }, [view, queue])
   const login = withAuthReturnTo(getLocalizedUrl('/login'), getLocalizedUrl('/games'))
   const status = online ? 'Çevrimiçi' : error ? 'Bağlantı yok' : 'Bağlanıyor…'
-  const start = (kind: Kind, play: string) => () =>
+  useEffect(() => () => releaseLandscape(), [])
+  useEffect(() => {
+    if (!view && (!online || error)) releaseLandscape()
+  }, [view, online, error])
+  const start = (kind: Kind, play: string) => () => {
+    if (kind !== 'frekans' && play !== 'create') prepareLandscape()
     send(play, {
       mode: kind,
       ...(play === 'ranked' ? { casual: true } : play === 'create' ? { play: 'invite' } : {}),
     })
+  }
   const sorted = rows.slice().sort((a, b) => Number(a.public) - Number(b.public))
   return (
     <div className="mg mg-page container" lang="tr">
       {view ? (
-        <div className="mg-session" key={view.id}>
-          {table ? (
-            <GameTable room={room} table={table} />
-          ) : (
-            watch && <WatchTable room={room} watch={watch} />
-          )}
-          <div className="mg-columns mg-social">
-            <TableChat room={room} view={view} />
-            <Leagues room={room} />
-          </div>
-        </div>
+        <PremiumOffer.Provider
+          value={
+            ('self' in view ? view.premium : view.people[0]?.premium) ? null : getLocalizedUrl('/premium')
+          }
+        >
+          <TableStage key={view.id} room={room} view={view} league={<Leagues room={room} />} />
+        </PremiumOffer.Provider>
       ) : (
         <>
           <div className="mg-heading">
@@ -224,15 +231,23 @@ export default function GamesPage() {
               {sorted.length ? (
                 <div className="mg-list">
                   {sorted.map((row) => (
-                    <div key={row.id} className="mg-row">
-                      <span className={'mg-thumb game-' + row.mode}>
-                        <Art kind={row.mode} />
-                      </span>
+                    <div key={row.id} className={row.public ? 'mg-row' : 'mg-row mg-invite-row'}>
+                      {!row.public && row.hostPortrait ? (
+                        <Portrait person={{ ...row.hostPortrait, name: row.host }} />
+                      ) : (
+                        <span className={'mg-thumb game-' + row.mode}>
+                          <Art kind={row.mode} />
+                        </span>
+                      )}
                       <strong>
                         {titles[row.mode]}
                         <small>
                           {row.host}
-                          {row.public ? ' · ' + row.count + '/4 oyuncu' : ' seni davet ediyor'}
+                          {row.public
+                            ? ' · ' + row.count + '/4 oyuncu'
+                            : row.inProgress
+                              ? ' · Botun yerine katılabilirsin'
+                              : ' seni davet ediyor'}
                           {!!row.viewers && ' · ' + row.viewers + ' izleyici'}
                         </small>
                       </strong>
@@ -248,7 +263,10 @@ export default function GamesPage() {
                         <button
                           className="mg-watch-link"
                           disabled={!online}
-                          onClick={() => send('watch', { id: row.id })}
+                          onClick={() => {
+                            if (row.mode !== 'frekans') prepareLandscape()
+                            send('watch', { id: row.id })
+                          }}
                         >
                           <Eye size={17} />
                           İzle
@@ -258,7 +276,10 @@ export default function GamesPage() {
                         <button
                           disabled={!online}
                           className="mg-pill"
-                          onClick={() => send('join', { id: row.id, invitationId: row.invitationId })}
+                          onClick={() => {
+                            if (row.mode !== 'frekans') prepareLandscape()
+                            send('join', { id: row.id, invitationId: row.invitationId })
+                          }}
                         >
                           Katıl
                         </button>
@@ -291,12 +312,15 @@ export default function GamesPage() {
         open={!!mode || !!queue}
         onOpenChange={(v) => {
           if (!v) {
-            if (queue) send('ranked')
+            if (queue) {
+              releaseLandscape()
+              send('ranked')
+            }
             choose(undefined)
           }
         }}
       >
-        <DialogContent className="mg mg-dialog">
+        <DialogContent className={'mg mg-dialog mg-game-sheet' + (queue ? ' mg-match-search' : '')}>
           {queue ? (
             <>
               <DialogTitle>Lig rakiplerin aranıyor</DialogTitle>
@@ -304,20 +328,31 @@ export default function GamesPage() {
                 {titles[queue.mode]} · {queue.count}/4 oyuncu
               </DialogDescription>
               <div className="mg-people">
-                {queue.players.map((p, i) => (
-                  <div key={i}>
-                    <Portrait person={p} />
-                    <b>{p.name}</b>
-                  </div>
-                ))}
+                {[0, 1, 2, 3].map((i) => {
+                  const p = queue.players[i]
+                  return (
+                    <div key={i} className={p ? 'is-seated' : 'is-pending'}>
+                      <span className="mg-wait-face">
+                        <Portrait person={p ?? { name: '' }} />
+                      </span>
+                      <b>{p?.name ?? 'Aranıyor'}</b>
+                    </div>
+                  )
+                })}
               </div>
               {queue.until && (
                 <p>
-                  <Clock end={queue.until} offset={room.offset} /> içinde dört kişi olmazsa puansız oyun
-                  başlar.
+                  <Clock end={queue.until} offset={room.offset} minutes />
+                  Dört kişi olunca lig maçı başlar. Süre dolarsa botlarla puansız oynarsın.
                 </p>
               )}
-              <button className="mg-pill" onClick={() => send('ranked')}>
+              <button
+                className="mg-pill"
+                onClick={() => {
+                  releaseLandscape()
+                  send('ranked')
+                }}
+              >
                 Sıradan ayrıl
               </button>
             </>
@@ -339,7 +374,7 @@ export default function GamesPage() {
                     <button className="mg-row" disabled={!online} onClick={start(mode, 'ranked')}>
                       <Trophy color="#ffcf73" />
                       <strong>
-                        Lig maçı<small>4 oyuncu · Galibiyet +12 · Yenilgi −4</small>
+                        Lig maçı<small>4 kişi · En çok 3 dk · <span className="whitespace-nowrap">+12 / −4</span></small>
                       </strong>
                       <ChevronRight />
                     </button>

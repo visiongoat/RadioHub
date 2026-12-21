@@ -3,6 +3,7 @@ export type TableMessage = {
   author: string
   name: string
   spectator: boolean
+  premium?: boolean
   body: string
   reply: string | null
   sent: string

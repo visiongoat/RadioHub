@@ -1,6 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Headphones, Mic, MicOff, Volume2, VolumeX } from 'lucide-react'
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { LockKeyhole, Headphones, Mic, MicOff, VolumeX } from 'lucide-react'
 import type { Person, Room, Send, SideEvent, Table, Watch } from './connection'
+
+const AuthModal = lazy(() => import('@/components/auth/auth-modal'))
 
 type Link = {
   pc: RTCPeerConnection
@@ -9,14 +11,32 @@ type Link = {
   offer: boolean
   pending: RTCIceCandidateInit[]
 }
-function audioLinks(send: Send, fail: (message: string) => void) {
+function audioLinks(send: Send, fail: (message: string) => void, blocked: (value: boolean) => void) {
   const links = new Map<string, Link>()
   let stream: MediaStream | undefined
+  // Safari can require a second user gesture after the remote track arrives.
+  // Keep the connection and let the listener resume without rejoining the table.
+  const paused = new Set<HTMLAudioElement>()
+  function play(el: HTMLAudioElement) {
+    void el
+      .play()
+      .then(() => {
+        if (paused.delete(el)) blocked(paused.size > 0)
+      })
+      .catch((error) => {
+        if (!el.srcObject) return
+        if (error?.name === 'NotAllowedError') {
+          paused.add(el)
+          blocked(true)
+        } else fail('Ses çalınamadı. Masa sesini yeniden açmayı dene.')
+      })
+  }
   function close(id: string) {
     const link = links.get(id)
     if (!link) return
     links.delete(id)
     link.pc.close()
+    if (paused.delete(link.audio)) blocked(paused.size > 0)
     link.audio.srcObject = null
     link.audio.remove()
   }
@@ -43,7 +63,7 @@ function audioLinks(send: Send, fail: (message: string) => void) {
     pc.ontrack = ({ track }) => {
       if (guest || track.kind !== 'audio' || links.get(id) !== link) return
       audio.srcObject = new MediaStream([track])
-      void audio.play().catch(failed)
+      play(audio)
     }
     if (offer) {
       link.sender = pc.addTransceiver('audio', { direction: guest ? 'sendonly' : 'sendrecv' }).sender
@@ -101,6 +121,7 @@ function audioLinks(send: Send, fail: (message: string) => void) {
   }
   return {
     sync,
+    resume: () => paused.forEach(play),
     signal,
     close: () => {
       for (const id of links.keys()) close(id)
@@ -114,8 +135,19 @@ export function TableVoice({ room, view }: { room: Room; view: Table | Watch }) 
   const self = viewer ? view.self : view.people[0].id!
   const ready = viewer ? view.ready : view.people[0].ready
   const listenOnly = viewer || !room.member
-  const available = !!view.ice?.length && typeof RTCPeerConnection !== 'undefined' && online
+  const [auth, showAuth] = useState(false)
+  const [needsPlay, blocked] = useState(false)
   const [message, warn] = useState('')
+  const problem = !online
+    ? 'Bağlantı bekleniyor.'
+    : window.isSecureContext === false
+      ? 'Masa sesi için HTTPS veya localhost üzerinden bağlan.'
+      : typeof RTCPeerConnection === 'undefined'
+        ? 'Tarayıcın masa sesini desteklemiyor.'
+        : !view.ice?.length
+          ? 'Masa ses sunucusu şu anda kullanılamıyor.'
+          : ''
+  const available = !problem
   const [asking, request] = useState(false)
   const [track, setTrack] = useState<MediaStream>()
   const links = useRef<ReturnType<typeof audioLinks> | null>(null)
@@ -133,20 +165,25 @@ export function TableVoice({ room, view }: { room: Room; view: Table | Watch }) 
       stop()
       return
     }
-    const channel = audioLinks(send, (error) => {
-      warn(error)
-      stop()
-      send('audio', { ready: false })
-      channel.close()
-    })
+    const channel = audioLinks(
+      send,
+      (error) => {
+        warn(error)
+        stop()
+        send('audio', { ready: false })
+        channel.close()
+      },
+      blocked,
+    )
     links.current = channel
     const unsubscribe = subscribe((e) => {
       if (e.type === 'rtc' && e.table === view.id) void channel.signal(e, listenOnly)
     })
     function hidden() {
-      if (document.hidden && mic.current) {
+      if (document.hidden) {
+        const wasLive = !!mic.current
         stop()
-        send('audio', { ready: true, mic: false })
+        if (wasLive) send('audio', { ready: true, mic: false })
       }
     }
     document.addEventListener('visibilitychange', hidden)
@@ -173,6 +210,10 @@ export function TableVoice({ room, view }: { room: Room; view: Table | Watch }) 
       send('audio', { ready: true, mic: false })
       return
     }
+    if (listenOnly) return showAuth(true)
+    if (problem) return warn(problem)
+    if (!navigator.mediaDevices?.getUserMedia) return warn('Tarayıcında mikrofon erişimi yok.')
+    warn('')
     const token = ++epoch.current
     request(true)
     try {
@@ -193,55 +234,86 @@ export function TableVoice({ room, view }: { room: Room; view: Table | Watch }) 
       }
       setTrack(stream)
       send('audio', { ready: true, mic: true })
-    } catch {
-      if (token === epoch.current) warn('Mikrofon açılamadı. Tarayıcı izinlerini kontrol et.')
+    } catch (error) {
+      if (token === epoch.current)
+        warn(
+          error instanceof DOMException && error.name === 'NotFoundError'
+            ? 'Mikrofon bulunamadı.'
+            : 'Mikrofon açılamadı. Tarayıcı izinlerini kontrol et.',
+        )
     } finally {
       if (token === epoch.current) request(false)
     }
   }
   if (!viewer && view.waiting) return null
   if (viewer && !view.allowListeners) return <small>Ses kapalı</small>
-  if (!available) return <small>Masa sesi kullanılamıyor</small>
+  const micLabel = listenOnly
+    ? 'Mikrofon için giriş yap'
+    : asking
+      ? 'Mikrofon isteğini iptal et'
+      : track
+        ? 'Mikrofonu kapat'
+        : 'Mikrofonu aç'
+  const speakerLabel = ready ? 'Masa sesini kapat' : 'Masayı dinle'
   return (
     <div className="mg-voice">
-      {!viewer && !view.host && view.allowListeners && <small role="status">İzleyici sesi açık</small>}
-      {!viewer && view.host && view.public && !view.ranked && (
+      {!viewer && !view.host && view.allowListeners && (
+        <Headphones size={16} aria-label="İzleyici sesi açık" />
+      )}
+      {!viewer && view.host && view.public && !view.ranked && available && (
         <button
           aria-pressed={!!view.allowListeners}
           aria-label="İzleyiciler masayı duysun"
           title="İzleyiciler masayı duysun"
           onClick={() => send('audience', { enabled: !view.allowListeners })}
         >
-          <Headphones size={17} />
-          İzleyiciler duysun <span aria-hidden="true" className="mg-toggle" />
+          <Headphones size={18} />
         </button>
       )}
-      {!listenOnly && (
+      {!viewer && (
         <button
           aria-pressed={!!track}
-          title={track ? 'Mikrofonu kapat' : 'Mikrofonu aç'}
-          aria-label={track ? 'Mikrofonu kapat' : 'Mikrofonu aç'}
+          className={listenOnly ? 'mg-mic-guest' : problem ? 'mg-unavailable' : ''}
+          title={listenOnly ? micLabel : problem || micLabel}
+          aria-label={micLabel}
           onClick={toggleMic}
         >
-          {asking ? '…' : track ? <Mic size={18} /> : <MicOff size={18} />}
+          {asking ? '…' : track ? <Mic size={19} /> : <MicOff size={19} />}
+          {listenOnly && <LockKeyhole size={12} />}
         </button>
       )}
       <button
         aria-pressed={!!ready}
-        title={ready ? 'Masa sesini kapat' : 'Masayı dinle'}
-        aria-label={ready ? 'Masa sesini kapat' : 'Masayı dinle'}
+        title={problem || speakerLabel}
+        aria-label={speakerLabel}
+        className={problem ? 'mg-unavailable' : ''}
         onClick={() => {
-          if (ready) stop()
+          if (problem) return warn(problem)
+          warn('')
+          stop()
           send('audio', { ready: !ready, mic: false })
         }}
       >
-        {ready ? <Volume2 size={18} /> : <VolumeX size={18} />}
-        {viewer && (ready ? 'Dinliyorsun' : 'Dinle')}
+        {ready ? (
+          <img width="21" height="21" src="/icons/mini-player/volume.svg" alt="" />
+        ) : (
+          <VolumeX size={19} />
+        )}
       </button>
-      {message && (
-        <div className="mg-chat-notice" role="alert">
+      {needsPlay && ready && (
+        <div className="mg-error mg-audio-alert">
+          <button onClick={() => links.current?.resume()}>Masa sesini başlat</button>
+        </div>
+      )}
+      {message && !needsPlay && (
+        <div className="mg-error mg-audio-alert" role="alert">
           {message}
         </div>
+      )}
+      {auth && (
+        <Suspense fallback={null}>
+          <AuthModal isOpen onClose={() => showAuth(false)} />
+        </Suspense>
       )}
     </div>
   )

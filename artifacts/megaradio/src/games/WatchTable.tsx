@@ -1,12 +1,26 @@
+import { PremiumBadge } from './PremiumBadge'
 import { ArrowLeft, Eye } from 'lucide-react'
 import { titles, type Room, type Watch } from './connection'
-import { Portrait, Tile, Vinyl } from './visuals'
+import { Indicator, Portrait, Tile, Vinyl } from './visuals'
 import { Clock } from './Clock'
 
-export function WatchTable({ room, watch: w }: { room: Room; watch: Watch }) {
+export function WatchTable({
+  room,
+  watch: w,
+  controls,
+  expanded,
+}: {
+  room: Room
+  watch: Watch
+  controls: React.ReactNode
+  expanded: boolean
+}) {
   const board = w.board
   return (
-    <section className={'mg-table mg-watch game-' + w.mode} aria-label="Canlı masa">
+    <section
+      className={'mg-table mg-watch game-' + w.mode + (expanded ? ' mg-full' : '')}
+      aria-label="Canlı masa"
+    >
       <header>
         <button onClick={() => room.send('leave')} aria-label="İzlemeyi bırak">
           <ArrowLeft />
@@ -16,6 +30,7 @@ export function WatchTable({ room, watch: w }: { room: Room; watch: Watch }) {
         <span className="mg-live">
           <Eye size={16} /> İzliyorsun · {w.viewers}
         </span>
+        {controls}
       </header>
       {room.error && (
         <p role="alert" className="mg-error">
@@ -27,9 +42,15 @@ export function WatchTable({ room, watch: w }: { room: Room; watch: Watch }) {
           const p = w.people[i]
           return (
             <div key={i} className={w.turn === i && w.winner === null ? 'current' : ''}>
-              <Portrait person={p} />
+              <div className="mg-face">
+                <Portrait person={p} />
+                <PremiumBadge active={p.premium} />
+              </div>
               <div>
-                <b>{p.name}</b>
+                <b>
+                  {p.name}
+                  {p.bot && ' · Bot'}
+                </b>
                 <small>
                   {p.count} {w.mode === 'frekans' ? 'kart' : 'taş'}
                 </small>
@@ -62,16 +83,22 @@ export function WatchTable({ room, watch: w }: { room: Room; watch: Watch }) {
             <div className="mg-stock">
               <span className="mg-stone">{board.stock}</span>
             </div>
-            <div>
-              <Tile id={board.wild} wild={board.wild} />
-              <small>Okey</small>
-            </div>
+            <Indicator
+              id={board.indicator ?? (board.wild % 13 === 0 ? board.wild + 12 : board.wild - 1)}
+              wild={board.wild}
+            />
           </div>
         </div>
       )}
       <div className={'mg-watch-seat' + (w.turn === 0 && w.winner === null ? ' current' : '')}>
-        <Portrait person={w.people[0]} />
-        <b>{w.people[0].name}</b>
+        <div className="mg-face">
+          <Portrait person={w.people[0]} />
+          <PremiumBadge active={w.people[0].premium} />
+        </div>
+        <b>
+          {w.people[0].name}
+          {w.people[0].bot && ' · Bot'}
+        </b>
         <small>
           {w.people[0].count} {w.mode === 'frekans' ? 'kart' : 'taş'}
         </small>
@@ -84,7 +111,13 @@ export function WatchTable({ room, watch: w }: { room: Room; watch: Watch }) {
               ? 'El berabere'
               : w.people[w.winner].name + ' kazandı'}
         </strong>
-        {w.until && <Clock end={w.until} offset={room.offset} />}
+        {w.until && (
+          <Clock
+            end={w.until}
+            offset={room.offset}
+            seconds={w.mode === '101' ? 30 : w.mode === 'frekans' ? undefined : 20}
+          />
+        )}
         {w.canSit && (
           <button className="mg-pill" onClick={() => room.send('sit')}>
             Masaya katıl

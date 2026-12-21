@@ -783,12 +783,7 @@
   padding-top: 0.85em;
   font-weight: 600;
 }
-.mg-middle > div {
-  transition: opacity 0.55s;
-}
-.mg-middle .faded {
-  opacity: 0;
-}
+
 .mg-stock .mg-stone {
   color: #958971;
   font-size: calc(var(--number) * 0.75);
@@ -851,7 +846,13 @@
   top: 44%;
   right: 21%;
   transform: rotate(-5deg);
-  --enter: translate(-18cqw, 14cqw);
+}
+.mg-okey .pile-0:has(.mg-my-drop) {
+  z-index: 4;
+}
+.mg-my-drop {
+  display:block;
+  pointer-events:none;
 }
 .pile-3 {
   top: 44%;
@@ -1294,7 +1295,7 @@
   .mg-page:has(.mg-table) {
     padding-block: 0;
   }
-  .mg-table:not(.mg-full) {
+  :where(.mg-session:not(.mg-stage)) .mg-table:not(.mg-full) {
     max-width: 920px;
     margin: auto;
   }
@@ -1433,52 +1434,52 @@
   .mg-page:has(.mg-table) {
     padding-top: 12px;
   }
-  .mg-table:not(.mg-full) {
+  :where(.mg-session:not(.mg-stage)) .mg-table:not(.mg-full) {
     padding-block: 8px 15px;
   }
-  .mg-table:not(.mg-full) .mg-felt {
+  :where(.mg-session:not(.mg-stage)) .mg-table:not(.mg-full) .mg-felt {
     height: clamp(146px, 24dvh, 204px);
     --block: min(6.1cqw, 8dvh);
     --number: min(3.85cqw, 5dvh);
   }
-  .mg-table:not(.mg-full) .mg-seats .mg-avatar {
+  :where(.mg-session:not(.mg-stage)) .mg-table:not(.mg-full) .mg-seats .mg-avatar {
     width: min(6cqw, 8dvh);
   }
-  .mg-table:not(.mg-full) .mg-seats > div:not(:nth-child(2)) {
+  :where(.mg-session:not(.mg-stage)) .mg-table:not(.mg-full) .mg-seats > div:not(:nth-child(2)) {
     top: 4cqw;
   }
-  .mg-table:not(.mg-full) .mg-seats {
+  :where(.mg-session:not(.mg-stage)) .mg-table:not(.mg-full) .mg-seats {
     margin-top: 0;
   }
-  .mg-table:not(.mg-full) .mg-turn {
+  :where(.mg-session:not(.mg-stage)) .mg-table:not(.mg-full) .mg-turn {
     min-height: 34px;
   }
-  .mg-table:not(.mg-full) .mg-rack {
+  :where(.mg-session:not(.mg-stage)) .mg-table:not(.mg-full) .mg-rack {
     max-width: 140dvh;
     margin: 4px auto;
   }
-  .mg-table:not(.mg-full) .mg-slots {
+  :where(.mg-session:not(.mg-stage)) .mg-table:not(.mg-full) .mg-slots {
     height: min(16.5cqw, 23.2dvh);
   }
-  .mg-table:not(.mg-full) .mg-piece .mg-stone {
+  :where(.mg-session:not(.mg-stage)) .mg-table:not(.mg-full) .mg-piece .mg-stone {
     font-size: min(3.6cqw, 5dvh);
   }
-  .mg-table:not(.mg-full) .mg-lanes .mg-vinyl {
+  :where(.mg-session:not(.mg-stage)) .mg-table:not(.mg-full) .mg-lanes .mg-vinyl {
     width: min(10cqw, 13dvh);
     font-size: min(6.6cqw, 8dvh);
   }
-  .mg-table:not(.mg-full) .mg-hand button {
+  :where(.mg-session:not(.mg-stage)) .mg-table:not(.mg-full) .mg-hand button {
     max-width: 12dvh;
   }
-  .mg-table:not(.mg-full) .mg-hand .mg-vinyl {
+  :where(.mg-session:not(.mg-stage)) .mg-table:not(.mg-full) .mg-hand .mg-vinyl {
     font-size: min(5.85cqw, 7.6dvh);
   }
 }
 @media (min-width: 1024px) and (max-height: 880px) {
-  .mg-table:not(.mg-full) .mg-seats {
+  :where(.mg-session:not(.mg-stage)) .mg-table:not(.mg-full) .mg-seats {
     height: calc(min(6cqw, 8dvh) + 10px);
   }
-  .mg-table:not(.mg-full) .mg-felt {
+  :where(.mg-session:not(.mg-stage)) .mg-table:not(.mg-full) .mg-felt {
     height: clamp(146px, 22dvh, 194px);
   }
 }
@@ -1627,8 +1628,8 @@
   flex-shrink: 0;
   gap: 12px;
 }
-.mg-compose:focus-within {
-  border-color: #ff68ac99;
+.mg .mg-compose:focus-within {
+  border-color: #acafbd;
 }
 .mg-compose input {
   min-width: 0;

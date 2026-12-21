@@ -1,3 +1,4 @@
+import { seatProfiles } from './seatProfiles'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useAuth } from '@/hooks/useAuth'
 import { API_BASE, oauthBearerHeader } from '@/lib/queryClient'
@@ -8,6 +9,7 @@ import type { League } from './league'
 import type { ChatEvent } from '../../../api-server/src/games/chatTypes'
 
 export type SideEvent =
+  | { type: 'reaction'; table: string; from: string; index: number; round: number }
   | { type: 'tableChat'; table: string; event: ChatEvent }
   | {
       type: 'rtc'
@@ -25,14 +27,17 @@ export const titles = {
 }
 export const kinds: Kind[] = ['classic', 'frekans', '101', 'canak']
 export type Person = {
+  premium?: boolean
   id?: string
   name: string
   avatar?: string
   photo?: number
   bot?: boolean
   guest?: boolean
+  listeningStation?: { id: string; name: string }
   mic?: boolean
   ready?: boolean
+  owner?: boolean
   prepared?: boolean
   busy?: boolean
   pending?: boolean
@@ -45,6 +50,8 @@ type LobbyRow = {
   count: number
   host: string
   invitationId?: string
+  inProgress?: boolean
+  hostPortrait?: Pick<Person, 'avatar' | 'photo'>
   viewers?: number
   watch?: boolean
   join?: boolean
@@ -70,6 +77,7 @@ type Audience = {
   allowListeners?: boolean
 }
 export type Watch = Audience & {
+  premium?: boolean
   self: string
   canSit: boolean
   ready: boolean
@@ -80,7 +88,9 @@ export type Watch = Audience & {
   turn: number
   winner: number | null
   people: (Person & { count: number })[]
-  board: { lanes: Card[] } | { wild: number; stock: number; discards: (number | null)[]; pile: number[][] }
+  board:
+    | { lanes: Card[] }
+    | { indicator?: number; wild: number; stock: number; discards: (number | null)[]; pile: number[][] }
 }
 export type Table = Audience & {
   listeners?: Person[]
@@ -89,11 +99,14 @@ export type Table = Audience & {
   seated: number
   host: boolean
   waiting: boolean
-  pending?: Person[]
+  botsAfter?: number
+  pending?: (Person & { slot?: number; ref?: string; expiresAt?: number })[]
   until: number | null
   serverNow: number
   people: Person[]
   public: boolean
+  award?: number
+  station?: { id: string; name: string } | null
   ranked: boolean
   voted: boolean
   votes: number
@@ -189,12 +202,13 @@ export function useGames() {
             setRows(m.tables)
             break
           case 'tableChat':
+          case 'reaction':
           case 'rtc':
             if (m.table === (active.current?.id ?? watching.current)) for (const fn of handlers.current) fn(m)
             break
           case 'watching':
             follow.current = watching.current = m.watch.id
-            setWatch(m.watch)
+            setWatch({ ...m.watch, people: seatProfiles(m.watch.people) })
             metrics.watch(m.watch.id, m.watch.mode)
             setError('')
             break
@@ -206,7 +220,7 @@ export function useGames() {
             follow.current = watching.current = undefined
             setWatch(undefined)
             active.current = m.table
-            setTable(m.table)
+            setTable({ ...m.table, people: seatProfiles(m.table.people) })
             metrics.update(m.table, restoring)
             restoring = false
             setQueue(null)
@@ -268,7 +282,7 @@ export function useGames() {
         setError('Bağlantı bekleniyor.')
         return
       }
-      if (!['tableChat', 'audio', 'rtc', 'audience'].includes(type)) setError('')
+      if (!['tableChat', 'audio', 'rtc', 'audience', 'listening', 'reaction'].includes(type)) setError('')
       socket.current.send(JSON.stringify({ type, table: t?.id ?? watching.current, rev: t?.rev, ...data }))
     },
     [online],

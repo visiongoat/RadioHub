@@ -1,5 +1,8 @@
+import { OkeyResult } from '../src/games/OkeyResult'
 import { afterEach, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { Clock } from '../src/games/Clock'
+import { TableVoice } from '../src/games/TableVoice'
 import { Okey } from '../src/games/Okey'
 import { targets } from '../src/games/Frekans'
 import { leaderboard, type League } from '../src/games/league'
@@ -33,6 +36,35 @@ it('restricts quick discards to the player turn and preserves keyboard selection
   fireEvent.keyDown(first, { key: 'Delete' })
   expect(send).toHaveBeenCalledTimes(1)
 })
+it.each(['classic', 'canak'] as const)('only confirms a winning one-tap discard in %s', (mode) => {
+  const g = deal(mode)
+  g.indicator = 18
+  g.wild = 19
+  g.hands[0] = [0, 1, 2, 13, 14, 15, 27, 28, 29, 30, 35, 22, 9, 48, 36]
+  const send = vi.fn()
+  const room = { online: true, offset: 0, send } as unknown as Room
+  const table = { rev: 4, people: [{ name: 'Ada' }] } as Table
+  render(<Okey game={g} room={room} table={table} sound={false} fast />)
+  const tile = screen.getByRole('button', { name: 'siyah 11' })
+  tile.setPointerCapture = vi.fn()
+  function tap() {
+    for (const type of ['pointerdown', 'pointerup']) {
+      const e = new MouseEvent(type, { bubbles: true, clientX: 44, clientY: 72, button: 0 })
+      Object.defineProperties(e, { pointerId: { value: 1 }, isPrimary: { value: true } })
+      fireEvent(tile, e)
+    }
+  }
+  tap()
+  expect(screen.getByRole('dialog')).toHaveTextContent('Eli bitirmek istiyor musun?')
+  fireEvent.click(screen.getByText('Vazgeç'))
+  expect(send).not.toHaveBeenCalled()
+  expect(g.hands[0]).toHaveLength(15)
+  tap()
+  fireEvent.click(screen.getByText('Eli bitir'))
+  expect(send).toHaveBeenCalledTimes(1)
+  expect(send).toHaveBeenCalledWith('discard', { tile: 36, waitForJoker: false })
+})
+
 it('moves only a held group, keeps the adjacent shelf fixed, and distinguishes cancel from throw', () => {
   const order = dealtOrder([1, 2, 3, 4, 5, 6])
   const from = order.indexOf(2)
@@ -71,7 +103,7 @@ it('filters league standings by ranked country and social graph, excluding sampl
   expect(leaderboard(data, '101', 'world')).toEqual([])
 })
 
-it('commits dragged tiles directly, without changing their base coordinates during preview', () => {
+it.each([false, true])('commits dragged tiles without a snap-back (portrait rotation: %s)', (rotated) => {
   const g = deal('classic')
   g.hands[0] = [0, 1, 2, 3, 4, 5]
   g.wild = 10
@@ -80,11 +112,25 @@ it('commits dragged tiles directly, without changing their base coordinates duri
   const table = { rev: 4, people: [{ name: 'Ada' }] } as Table
   const { container } = render(<Okey game={g} room={room} table={table} sound={false} fast />)
   const shelf = container.querySelector<HTMLElement>('.mg-slots')!
-  shelf.getBoundingClientRect = () => ({ width: 800, height: 140, left: 0, top: 0, x: 0, y: 0 }) as DOMRect
+  if (rotated) {
+    container.className = 'mg-stage'
+    container.setAttribute('data-rotated', '')
+  }
+  shelf.getBoundingClientRect = () =>
+    ({
+      width: rotated ? 140 : 800,
+      height: rotated ? 800 : 140,
+      right: rotated ? 140 : 800,
+      left: 0,
+      top: 0,
+      x: 0,
+      y: 0,
+    }) as DOMRect
   const tile = shelf.querySelector<HTMLElement>('[data-slot="6"]')!
   const neighbour = shelf.querySelector<HTMLElement>('[data-slot="22"]')!
   tile.setPointerCapture = vi.fn()
   function pointer(type: string, x: number, y: number) {
+    if (rotated) [x, y] = [140 - y, x]
     const e = new MouseEvent(type, { bubbles: true, clientX: x, clientY: y, button: 0 })
     Object.defineProperties(e, { pointerId: { value: 1 }, isPrimary: { value: true } })
     fireEvent(tile, e)
@@ -138,4 +184,127 @@ it('keeps the intended draw slot through unrelated seat updates and releases on 
   rerender(ui({ ...g, hands: [[0, 1, 2, 4]], drawn: true, last: 4 }, 4))
   expect(stock).not.toHaveClass('moving')
   expect(shelf.querySelector('.fresh')).toHaveAttribute('data-slot', '17')
+})
+
+it('uses server time, catches up after sleep and resets on the next turn', () => {
+  vi.useFakeTimers()
+  try {
+    const start = Date.now()
+    const offset = 45000
+    const clock = (at: number) => <Clock end={at + offset} offset={offset} seconds={20} />
+    const { rerender, unmount } = render(clock(start + 20000))
+    const timer = screen.getByRole('timer')
+    expect(timer).toHaveTextContent('20 sn')
+    act(() => {
+      vi.advanceTimersByTime(1100)
+    })
+    expect(timer).toHaveTextContent('19 sn')
+    vi.setSystemTime(start + 15100)
+    fireEvent(document, new Event('visibilitychange'))
+    expect(timer).toHaveClass('urgent')
+    expect(timer).toHaveTextContent('5 sn')
+    act(() => {
+      vi.advanceTimersByTime(5200)
+    })
+    expect(timer).toHaveTextContent('0 sn')
+    rerender(clock(Date.now() + 20000))
+    expect(timer).toHaveTextContent('20 sn')
+    expect(timer).not.toHaveClass('urgent')
+    unmount()
+    expect(vi.getTimerCount()).toBe(0)
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('keeps the mic discoverable without a relay and explains the issue before requesting permission', () => {
+  const send = vi.fn()
+  const room = { online: true, member: true, send } as unknown as Room
+  const view = { people: [{ id: 'Ada' }] } as Table
+  const { rerender } = render(<TableVoice room={room} view={view} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Mikrofonu aç' }))
+  expect(screen.getByRole('alert')).toHaveTextContent(/ses|HTTPS/)
+  expect(send).not.toHaveBeenCalled()
+  rerender(<TableVoice room={{ ...room, member: false }} view={view} />)
+  expect(screen.getByRole('button', { name: 'Mikrofon için giriş yap' })).toBeVisible()
+  expect(screen.getByRole('button', { name: 'Masayı dinle' })).toBeVisible()
+})
+
+it('renders two blue sevens, two distinct printed jokers and only the physical indicator in the middle', () => {
+  const game = { ...deal('classic'), indicator: 18, wild: 19 }
+  game.hands[0] = [19, 71, 104, 105]
+  const { container } = render(
+    <Okey
+      game={game}
+      room={{ online: true } as Room}
+      table={{ people: [{ name: 'Ada' }] } as Table}
+      sound={false}
+      fast
+    />,
+  )
+  expect(container.querySelectorAll('.mg-printed')).toHaveLength(2)
+  expect(
+    [...container.querySelectorAll('.mg-stone.stone-1')].filter((s) => s.textContent === '7'),
+  ).toHaveLength(2)
+  expect(container.querySelectorAll('.mg-middle .mg-stone.stone-1')).toHaveLength(1)
+  fireEvent.click(screen.getByRole('button', { name: 'Gösterge mavi 6, okey mavi 7' }))
+  expect(screen.getByText('Okey · mavi 7')).toBeTruthy()
+})
+
+it('uses the server finish and only shows the published winning groups on demand', () => {
+  const game = deal('canak')
+  game.winner = 0
+  game.finish = { joker: true, pot: 4 }
+  game.reason = 'Okeyle bitiş · Çanak kırıldı! +4'
+  game.victory = { groups: [{ kind: 'run', tiles: [0, 1, 2], faces: [0, 1, 2] }], last: game.wild }
+  const send = vi.fn(),
+    react = vi.fn()
+  const people = ['Ada', 'İlker', 'Aslan', 'Ege'].map((name) => ({ name, id: name }))
+  const table = { people, seated: 4, votes: 2 } as Table
+  const { container } = render(
+    <OkeyResult
+      table={table}
+      game={game}
+      room={{ online: true, send } as unknown as Room}
+      reactions={{ messages: {}, react, disabled: false }}
+    />,
+  )
+  expect(screen.getByText('Çanağı kırdın!')).toBeVisible()
+  expect(container.querySelectorAll('.mg-shard')).toHaveLength(2)
+  fireEvent.click(screen.getByRole('button', { name: 'Kazandım!' }))
+  expect(react).toHaveBeenCalledWith(7)
+  expect(container.querySelector('.mg-winning-rack')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Kazanan eli incele' }))
+  expect(container.querySelectorAll('.mg-winning-rack .mg-stone')).toHaveLength(4)
+  fireEvent.click(screen.getByRole('button', { name: 'Puana dön' }))
+  expect(container.querySelector('.mg-winning-rack')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Rövanş · 2/4' }))
+  expect(send).toHaveBeenCalledWith('again', { ready: true })
+})
+
+it('ranks 101 by lowest score and distinguishes the last hand from the series', () => {
+  const game = deal('101')
+  game.winner = 1
+  game.seriesHand = 3
+  game.scores = [20, 35, 40, 45]
+  const people = ['Ada', 'İlker', 'Aslan', 'Ege'].map((name) => ({ name, id: name }))
+  const table = { people, seated: 4, votes: 0 } as Table
+  const send = vi.fn()
+  const renderResult = () => (
+    <OkeyResult
+      table={table}
+      game={game}
+      room={{ online: true, send } as unknown as Room}
+      reactions={{ messages: {}, react: vi.fn(), disabled: false }}
+    />
+  )
+  const { container, rerender } = render(renderResult())
+  expect(screen.getByText('İlker kazandı')).toBeVisible()
+  expect(screen.getByText('Seriyi kazandın!')).toBeVisible()
+  expect(container.querySelector('.mg-tally > div strong')).toHaveTextContent('Sen')
+  game.scores[1] = 20
+  rerender(renderResult())
+  expect(screen.getByText('Seri berabere')).toBeVisible()
+  fireEvent.click(screen.getByRole('button', { name: 'Yeni seri · 0/4' }))
+  expect(send).toHaveBeenCalledWith('again', { ready: true })
 })
