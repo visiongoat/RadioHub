@@ -570,3 +570,26 @@ it.each([false, true])('fails closed without loading GTM if getter definition is
   expect(scriptCount()).toBe(0); expect(events('gtm.js')).toHaveLength(0);
   expect(events('megaradio_page_view')).toHaveLength(0); expect(productEvents()).toHaveLength(0);
 });
+
+it('routes public games through consent and drops all non-game payload fields', () => {
+  window.history.replaceState({}, '', '/tr/oyunlar?invite=private');
+  const runtime = create();
+  runtime.initialize();
+  const params = {game_name:'classic',game_mode:'league',player_type:'member',human_players:4,
+    station_name:'Private',room:'secret',message:'secret',screen_name:'secret'};
+  const starts = () => host.dataLayer.filter((i:any) => i[0] === 'event' && i[1] === 'game_start');
+  runtime.structuredEvent('game_start',params);
+  expect(starts()).toHaveLength(0);
+  consentReady();
+  runtime.structuredEvent('game_start',params);
+  expect(starts()).toHaveLength(1);
+  expect(starts()[0][2]).toMatchObject({screen_name:'games',game_name:'classic',player_type:'member',
+    game_mode:'league',human_players:4,client_surface:'web',page_location:window.location.origin + '/tr/oyunlar'});
+  expect(JSON.stringify(starts())).not.toMatch(/secret|Private|invite/);
+  runtime.structuredEvent('game_start',{game_name:'arbitrary'});
+  consent.set('denied');
+  runtime.structuredEvent('game_start',params);
+  expect(starts()).toHaveLength(1);
+  expect(publicMeasurementUrl('/en/games?token=secret',location.origin)).toBeNull();
+  expect(publicMeasurementUrl('/tr/oyunlar/secret',location.origin)).toBeNull();
+});

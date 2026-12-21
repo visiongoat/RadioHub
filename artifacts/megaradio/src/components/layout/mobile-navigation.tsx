@@ -1,3 +1,4 @@
+import { Gamepad2 } from 'lucide-react';
 import { useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { Link, useLocation } from 'wouter';
@@ -50,6 +51,7 @@ export default function MobileNavigation({ open, onOpenChange, triggerRef, isAut
   const links = [
     { path: '/', label: t('nav_home', 'Home'), icon: <MobileNavigationIcon name="home" /> },
     { path: '/genres', label: t('nav_genres', 'Genres'), icon: <NavigationGlyph asset="header/musicnote" /> },
+    { path: '/games', label: t('nav_games', language === 'tr' ? 'Oyunlar' : 'Games'), icon: <Gamepad2 size={22} /> },
     { path: '/users', label: t('users', 'Community'), icon: <MobileNavigationIcon name="users" /> },
   ];
   const personalLinks = [

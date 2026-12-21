@@ -204,6 +204,7 @@ function AdminRouterContent() {
         <Route path="/admin/users" component={LazyAdminRoutes.AdminUsers} />
         <Route path="/admin/orders" component={LazyAdminRoutes.AdminOrders} />
         <Route path="/admin/ink-gallery" component={LazyAdminRoutes.AdminInkGallery} />
+        <Route path="/admin/games" component={LazyAdminRoutes.AdminGames} />
         <Route path="/admin/push-campaigns" component={LazyAdminRoutes.AdminPushCampaigns} />
         <Route path="/admin/iap-events" component={LazyAdminRoutes.AdminIapEvents} />
         <Route path="/admin/seo-maintenance" component={LazyAdminRoutes.AdminSeoMaintenance} />
@@ -250,6 +251,7 @@ export function PublicRouter({ selectedCountry, onCountryChange }: { selectedCou
     
     if (pathToUse === '/') return <LazyRoutes.RadioFrontend selectedCountry={selectedCountry} onCountryChange={onCountryChange} />;
 
+    if (pathToUse === '/games') return <LazyRoutes.GamesPage />;
     if (pathToUse === '/genres') {
       logger.log('✅ RENDERING GENRES PAGE');
       return <LazyRoutes.GenresPage selectedCountry={selectedCountry} onCountryChange={onCountryChange} />;
@@ -545,7 +547,7 @@ function PlayerWrapper() {
               client-side counterpart to the SSR breadcrumb in
               api-server/seo-renderer.ts so the BreadcrumbList JSON-LD always
               has matching visible links post-hydration. */}
-          {!isMessagesPage && !isAuthPage && !isStandaloneTvFlow && !isUsersDirectory && !hasProfileContentBreadcrumbs(englishPath) && !/^\/genres\/[^/]+\/?$/.test(englishPath) && <RouteBreadcrumbs />}
+          {!isMessagesPage && !isAuthPage && !isStandaloneTvFlow && !isUsersDirectory && englishPath !== '/games' && !hasProfileContentBreadcrumbs(englishPath) && !/^\/genres\/[^/]+\/?$/.test(englishPath) && <RouteBreadcrumbs />}
           <PublicRouter selectedCountry={selectedCountry} onCountryChange={handleCountryChange} />
           {isUsersDirectory && <RouteBreadcrumbs />}
         </main>
@@ -699,6 +701,7 @@ export const SeoMainRouter = React.memo(() => {
       {languages.map(langConfig => (
         <React.Fragment key={`${langConfig.code}-routes`}>
           <Route path={`/${langConfig.code}`} component={PlayerWrapper} />
+          <Route path={`/${langConfig.code}/games`} component={PlayerWrapper} />
           <Route path={`/${langConfig.code}/genres`} component={PlayerWrapper} />
           <Route path={`/${langConfig.code}/genres/:slug`} component={PlayerWrapper} />
           <Route path={`/${langConfig.code}/about`} component={PlayerWrapper} />
@@ -730,6 +733,7 @@ export const SeoMainRouter = React.memo(() => {
                 {translations['recommendations'] && (
                   <Route path={`/${langConfig.code}/${translations['recommendations']}`} component={PlayerWrapper} />
                 )}
+                {translations['games'] && <Route path={`/${langConfig.code}/${translations['games']}`} component={PlayerWrapper} />}
                 {translations['genres'] && (
                   <>
                     <Route path={`/${langConfig.code}/${translations['genres']}`} component={PlayerWrapper} />
@@ -889,7 +893,9 @@ export const SeoMainRouter = React.memo(() => {
             <Route path={`/${countryCode}`} component={PlayerWrapper} />
             
             {/* Genres routes - English + Translated */}
+            <Route path={`/${countryCode}/games`} component={PlayerWrapper} />
             <Route path={`/${countryCode}/genres`} component={PlayerWrapper} />
+            {translations['games'] && <Route path={`/${countryCode}/${translations['games']}`} component={PlayerWrapper} />}
             {translations['genres'] && (
               <Route path={`/${countryCode}/${translations['genres']}`} component={PlayerWrapper} />
             )}
@@ -1126,6 +1132,7 @@ export const SeoMainRouter = React.memo(() => {
       
       {/* Country code routes (for countries without specific language translations) */}
       <Route path="/:countryCode" component={PlayerWrapper} />
+      <Route path="/:countryCode/games" component={PlayerWrapper} />
       <Route path="/:countryCode/genres" component={PlayerWrapper} />
       <Route path="/:countryCode/genres/:slug" component={PlayerWrapper} />
       <Route path="/:countryCode/about" component={PlayerWrapper} />
@@ -1186,6 +1193,7 @@ export const SeoMainRouter = React.memo(() => {
       <Route path="/signup" component={PlayerWrapper} />
       <Route path="/forgot-password" component={PlayerWrapper} />
       <Route path="/auth/:rest*" component={PlayerWrapper} />
+      <Route path="/games" component={PlayerWrapper} />
       <Route path="/genres" component={PlayerWrapper} />
       <Route path="/genres/:rest*" component={PlayerWrapper} />
       <Route path="/radios/:rest*" component={PlayerWrapper} />

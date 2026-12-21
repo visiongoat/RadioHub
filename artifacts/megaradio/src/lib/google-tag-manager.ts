@@ -27,7 +27,7 @@ export function publicMeasurementUrl(raw: string, origin: string): string | null
     if (!ACTIVE_SITEMAP_LANGUAGES.some(language => language === parts[0])) return null;
     const { cleanPath, language } = getLanguageFromPath(url.pathname);
     const path = reverseTranslateUrl(cleanPath, language);
-    if (!/^\/(?:about|contact|applications|privacy-policy|terms-and-conditions|faq|radios)?$/.test(path)
+    if (!/^\/(?:about|contact|applications|privacy-policy|terms-and-conditions|faq|radios|games)?$/.test(path)
       && !/^\/(?:blog|station|stations|genres|regions)(?:\/[\p{L}\p{N}_.%-]+)*$/u.test(path)) return null;
     return `${origin}${url.pathname}`;
   } catch { return null; }
@@ -44,7 +44,9 @@ export function publicMeasurementReferrer(raw: string, origin: string): string |
   } catch { return null; }
 }
 
+const GAME_EVENTS = new Set(['game_start', 'game_multiplayer', 'game_end', 'game_spectate']);
 const GOOGLE_EVENTS = new Set([
+  ...GAME_EVENTS,
   'station_play', 'genre_play', 'country_play', 'station_favorite_add',
   'station_favorite_remove', 'listening_time', 'search', 'playback_error', 'station_state_change', 'activity_heartbeat', 'app_foreground', 'app_background',
 ]);
@@ -236,6 +238,19 @@ export function createGoogleTagManager(options: {
     structuredEvent: (name:string,params:Record<string,string|number>={})=>{
       if(!started||!GOOGLE_EVENTS.has(name)||!allowed())return;
       const safe:Record<string,string|number>={};
+      if (GAME_EVENTS.has(name)) {
+        // No participant names, chat, invitation, account or table identifiers.
+        if (!['classic','101','canak','frekans'].includes(String(params.game_name))) return;
+        safe.screen_name = 'games';
+        safe.game_name = String(params.game_name);
+        if (['league','friends','public'].includes(String(params.game_mode))) safe.game_mode = String(params.game_mode);
+        if (['member','guest'].includes(String(params.player_type))) safe.player_type = String(params.player_type);
+        if (['win','loss','draw'].includes(String(params.game_result))) safe.game_result = String(params.game_result);
+        if (typeof params.human_players === 'number' && [1,2,3,4].includes(params.human_players)) safe.human_players = params.human_players;
+        if (typeof params.duration_seconds === 'number' && params.duration_seconds >= 0 && params.duration_seconds <= 86400) safe.duration_seconds = params.duration_seconds;
+        sendEvent(name,safe);
+        return;
+      }
       for(const key of ['screen_name','playback_state','station_id','station_name','station_country','station_genre','duration_seconds','results_count']){
         const value=params[key];if(typeof value==='number'&&Number.isFinite(value)&&value>=0&&value<=1e9)safe[key]=value;
         else if(typeof value==='string')safe[key]=value.slice(0,100);

@@ -91,3 +91,4 @@ export const ApiUser = lazy(() => import("@/pages/api-user"));
 // - AdminRoute (admin authentication wrapper)
 // - GlobalPlayer (always visible)
 // - Modals (AddYourStationModal, RequestStationModal) - small and frequently used
+export const GamesPage = lazy(() => import("@/pages/games"));

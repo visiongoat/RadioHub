@@ -28,6 +28,7 @@ import {
   CreditCard,
   ReceiptText,
   Droplet,
+  Gamepad2,
   PanelLeftClose,
   PanelLeftOpen,
   Key,
@@ -46,6 +47,7 @@ const navigation: NavigationItem[] = [
   { name: "Users", href: "/admin/users", icon: Users },
   { name: "Orders", href: "/admin/orders", icon: ReceiptText },
   { name: "Gallery", href: "/admin/ink-gallery", icon: Droplet },
+  { name: "Games", href: "/admin/games", icon: Gamepad2 },
   { name: "Push Campaigns", href: "/admin/push-campaigns", icon: Megaphone },
 
   {
