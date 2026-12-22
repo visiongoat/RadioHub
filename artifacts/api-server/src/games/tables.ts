@@ -547,6 +547,7 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
       type: 'league',
       league: {
         month: season,
+        mixedLeague: true,
         waiting,
         me: p.user.private ? p.id : p.user.id,
         people: [...people.values()],
@@ -879,14 +880,20 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
     }
     if (g.winner !== null) {
       for (const offer of [...(r.lateOffers ?? [])]) removeOffer(r, offer)
-      // A brief outage must not cancel an earned result once all four have played.
+      // A brief outage must not cancel a result after every member has played.
       r.until = null
       track(r, 'finished')
       r.active = false
       changed()
-      if (g.mode !== 'frekans' && r.ranked && !r.awards && !r.settling && r.acted.size === 4) {
+      const members = online(r)
+      const eligible =
+        r.ranked &&
+        !r.changedSeats &&
+        members.length >= 2 &&
+        members.every((q) => !q.user.guest && !q.user.private && q.user.country && r.acted.has(q.user.id))
+      if (g.mode !== 'frekans' && eligible && !r.awards && !r.settling) {
         r.settling = true
-        const players = online(r).map((q) => ({ id: q.user.id, country: q.user.country }))
+        const players = r.seats.map((q) => q && { id: q.user.id, country: q.user.country })
         void settleHand(r.hand, g.mode, players, g.winner, g.finish)
           .then(async (awards) => {
             r.awards = awards
@@ -1109,7 +1116,7 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
       if (!validMode(m.mode)) {
         matchmaking.remove(p)
       } else if (matchmaking.mode(p) === m.mode) {
-        matchmaking.join(p, m.mode, m.casual === true)
+        matchmaking.join(p, m.mode, m.casual === true, m.mixedLeague === true)
       } else {
         matchmaking.remove(p)
         changed()
@@ -1124,7 +1131,7 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
             p.user.private ? 'Lig için herkese açık profil gerekir.' : 'Lig maçına katılmak için ülkeni seç.',
           )
         }
-        matchmaking.join(p, m.mode, m.casual === true)
+        matchmaking.join(p, m.mode, m.casual === true, m.mixedLeague === true)
       }
       leaders(p)
       changed()
@@ -1375,8 +1382,12 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
               throw e
             }))
             const discovery = m.discovery === true
-            if (!discovery && (!season || season !== seasonKey())) await refresh()
-            if (!discovery) await syncLeagueCountry(account.user)
+            // Mobile authenticates with discovery even when restoring a seat. A recovered
+            // seat receives standings immediately, before it can request them itself.
+            if (!discovery || (typeof m.resume === 'string' && m.resume)) {
+              if (season !== seasonKey()) await refresh()
+              await syncLeagueCountry(account.user)
+            }
             if (ws.readyState !== 1) return
             // A transport can fail on the phone before the server observes the close.
             // Only the seat secret and matching identity may replace such a socket.

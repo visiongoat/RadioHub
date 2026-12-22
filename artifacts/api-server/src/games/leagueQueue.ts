@@ -1,7 +1,27 @@
 // Shared by the preview and API (tools/frekans/export-server.cjs).
-// A search owns at most one ticket. Only players who opted in to a casual
-// table share its deadline. A ranked-only player can still be the fourth.
-type Ticket<M> = { mode: M; until: number | null }
+// Keep the four physical seat indices, including null for each bot. The
+// server computes the result. A bot win counts as a hand but costs no points.
+export function leagueChanges(ids: (string | null)[], winner: number) {
+  const members = ids.filter((id): id is string => id !== null)
+  if (
+    ids.length !== 4 ||
+    members.length < 2 ||
+    members.some((id) => !id) ||
+    new Set(members).size !== members.length ||
+    !Number.isInteger(winner) ||
+    winner < -1 ||
+    winner > 3
+  )
+    return null
+  return ids.map((id, seat) => {
+    if (!id || !ids[winner]) return 0
+    return seat === winner ? 4 * (members.length - 1) : -4
+  })
+}
+
+// A search owns at most one ticket. Only bot-fill players share its deadline.
+// Older clients were promised a casual fallback and cannot lose league points.
+type Ticket<M> = { mode: M; until: number | null; mixedLeague: boolean }
 type Options<P, M> = {
   eligible: (p: P) => boolean
   blocked: (p: P, q: P) => boolean
@@ -42,8 +62,8 @@ export function leagueQueue<P, M>(options: Options<P, M>) {
     let next = Infinity
     for (const group of groups()) {
       const { players, mode, until } = group
-      const ranked = players.length === 4
-      if (!ranked && (until === null || until > now)) {
+      const full = players.length === 4
+      if (!full && (until === null || until > now)) {
         if (until !== null) {
           // The shared clock must not jump backwards when the first player leaves.
           for (const p of players) {
@@ -54,7 +74,8 @@ export function leagueQueue<P, M>(options: Options<P, M>) {
         }
         continue
       }
-      const seated = ranked ? players : players.filter((p) => tickets.get(p)!.until !== null)
+      const seated = full ? players : players.filter((p) => tickets.get(p)!.until !== null)
+      const ranked = full || (seated.length >= 2 && seated.every((p) => tickets.get(p)!.mixedLeague))
       // Claim all seats before publishing a single lobby or match update.
       for (const p of seated) tickets.delete(p)
       ready.push({ players: seated, mode, ranked })
@@ -65,10 +86,10 @@ export function leagueQueue<P, M>(options: Options<P, M>) {
   return {
     has: (p: P) => tickets.has(p),
     mode: (p: P) => tickets.get(p)?.mode,
-    join(p: P, mode: M, casual: boolean) {
+    join(p: P, mode: M, casual: boolean, mixedLeague = false) {
       const prior = tickets.get(p)
       const until = casual ? ((prior?.mode === mode ? prior.until : null) ?? Date.now() + waitMs) : null
-      tickets.set(p, { mode, until })
+      tickets.set(p, { mode, until, mixedLeague })
       match()
     },
     remove(p: P) {
@@ -83,6 +104,10 @@ export function leagueQueue<P, M>(options: Options<P, M>) {
       return {
         mode: ticket.mode,
         count: group.players.length,
+        mixedLeague: group.players.every((q) => {
+          const t = tickets.get(q)!
+          return t.until === null || t.mixedLeague
+        }),
         until: ticket.until === null ? null : group.until,
         players: group.players.map((member) => ({ ...options.portrait(member), self: member === p })),
       }

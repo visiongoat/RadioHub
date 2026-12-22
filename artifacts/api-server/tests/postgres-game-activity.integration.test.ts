@@ -136,6 +136,33 @@ test(
       assert.equal(scored.get('p1')?.stats.canak?.bowls, 1)
       assert.equal(scored.get('p1')?.stats.canak?.jokerWins, 1)
       assert.equal(scored.get('p2')?.stats.canak?.bowls, 0)
+      // Mixed tables use absolute seats. Never turn a bot or a re-sent hand into a ranking.
+      const mixed = [players[0], null, players[1], null]
+      const mixedHand = randomUUID()
+      const tries = await Promise.all([0, 1].map(() => settleHand(mixedHand, 'classic', mixed, 2)))
+      assert.deepEqual(tries.filter(Boolean), [[0, 0, 4, 0]])
+      assert.deepEqual(await settleHand(randomUUID(), 'classic', mixed, 1), [0, 0, 0, 0])
+      assert.deepEqual(await settleHand(randomUUID(), 'classic', mixed, -1), [0, 0, 0, 0])
+      const two = await rankings(seasonKey())
+      assert.equal(two.get('p2')?.stats.classic?.games, 3)
+      assert.equal(two.get('p2')?.stats.classic?.wins, 1)
+      assert.equal(two.get('p2')?.stats.classic?.points, 4)
+      assert.equal(two.get('p1')?.stats.classic?.points, 0)
+      assert.equal(two.get('p3')?.stats.classic, undefined)
+      const three = [players[0], null, players[1], players[2]]
+      assert.deepEqual(await settleHand(randomUUID(), 'classic', three, 3), [0, 0, -4, 8])
+      assert.deepEqual(await settleHand(randomUUID(), '101', mixed, 0), [4, 0, 0, 0])
+      assert.deepEqual(
+        await settleHand(randomUUID(), 'canak', mixed, 2, { joker: true, pot: 8 }),
+        [-4, 0, 4, 0],
+      )
+      const updated = await rankings(seasonKey())
+      assert.equal(updated.get('p2')?.stats.canak?.bowls, 1)
+      assert.equal(updated.get('p2')?.stats.canak?.jokerWins, 1)
+      assert.equal(updated.get('p2')?.stats.classic?.points, 0)
+      assert.equal(updated.get('p1')?.stats['101']?.country, 'TR')
+      await assert.rejects(() => settleHand(randomUUID(), '101', [players[0], null, null, null], 0))
+      await assert.rejects(() => settleHand(randomUUID(), '101', [players[0], null, players[0], null], 0))
       await assert.rejects(() => settleHand(randomUUID(), '101', players.slice(1), 0))
       await db.query(`UPDATE users SET source='{"isActive":false}' WHERE id='p2'`)
       assert.equal((await rankings(seasonKey())).has('p2'), false)

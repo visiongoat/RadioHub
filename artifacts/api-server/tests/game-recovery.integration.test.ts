@@ -9,6 +9,7 @@ import { WebSocket } from 'ws'
 import pg from 'pg'
 import { cardView, dealCards, playCards } from '../src/games/frekans'
 import { gameSockets } from '../src/games/tables'
+import { completeSet, deal } from '../src/games/okey'
 import { relaySignal } from '../src/games/voice'
 
 test('Signal only reveals three cards to the active seat and commits the move even after a timeout', () => {
@@ -43,7 +44,7 @@ test(
     process.env.DATABASE_URL = connection.toString()
     const runtime = await import('../src/postgres-runtime')
     const pool = runtime.getPostgresPool()
-    let wss = gameSockets()
+    let wss = gameSockets(500)
     const server = createServer()
     server.on('upgrade', (req, socket, head) =>
       wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req)),
@@ -114,7 +115,7 @@ test(
       const n = Math.min(500, Math.max(4, Number(process.env.GAME_TEST_ROOMS) || 4))
       await pool.query(
         `INSERT INTO users SELECT 'load'||i, 'Player'||i,true,'active' FROM generate_series(1,$1::int) i`,
-        [n + 1],
+        [n + 3],
       )
       await pool.query("INSERT INTO auth_tokens(token,user_id) SELECT 'test-'||id,id FROM users")
       const tables = []
@@ -162,14 +163,43 @@ test(
       assert.equal(rows.length, n)
       assert.ok(!JSON.stringify(rows).includes(first.token))
       assert.ok(!JSON.stringify(rows).includes(state.resume))
+      // Join through the same discovery and league messages as a phone.
+      const duo = await Promise.all(
+        [n + 2, n + 3].map(async (i) => {
+          const token = 'test-load' + i
+          const phone = await open(token, true)
+          await phone.wait('welcome')
+          phone.emit('standings')
+          assert.equal((await phone.wait('league')).league.mixedLeague, true)
+          phone.emit('ranked', { mode: 'classic', casual: true, mixedLeague: true })
+          const { table } = await phone.wait('table')
+          assert.ok(table.ranked && !table.public && table.fromQueue)
+          assert.equal(table.seated, 2)
+          assert.equal(table.people.filter((p: any) => p.bot).length, 2)
+          return { token, table }
+        }),
+      )
+      assert.equal(duo[0].table.id, duo[1].table.id)
+      duo.sort((a, b) => Number(a.table.state.turn !== 0) - Number(b.table.state.turn !== 0))
       // Drop the worker and all in-memory connections, keep only the database.
       for (const ws of wss.clients) ws.terminate()
       await new Promise<void>((resolve) => wss.close(() => resolve()))
       await wss.flush()
+      // Supply a reproducible legal deal only inside this test schema. The original
+      // server-issued identities, empty bot seats and move validation stay intact.
+      const hand = deal('classic', undefined, () => 0.9999)
+      ;[hand.hands[0][0], hand.stock[0]] = [hand.stock[0], hand.hands[0][0]]
+      assert.ok(completeSet(hand))
+      await pool.query(
+        "update game_checkpoints set payload=jsonb_set(payload,'{game}',$1::jsonb) where room=$2",
+        [JSON.stringify(hand), duo[0].table.id],
+      )
       wss = gameSockets()
       const wrong = await open('test-load' + (n + 1), true, state.resume)
       await wrong.wait('left')
       const reclaimed = await open(first.token, true, state.resume)
+      const restored = await reclaimed.wait('league')
+      assert.equal(restored.league.month, new Date().toISOString().slice(0, 7))
       const same = (await reclaimed.wait('table')).table
       assert.equal(same.id, state.id)
       assert.equal(same.rev, state.rev)
@@ -178,6 +208,54 @@ test(
       assert.deepEqual(same.state.discards, state.state.discards)
       assert.equal(same.seated, 4)
       assert.equal(same.people[1].mic, false)
+      const table = duo[0].table.id
+      const [a, b] = await Promise.all(
+        duo.map(async ({ token, table }) => {
+          const phone = await open(token, true, table.resume)
+          await phone.wait('table', (m) => m.table.id === table.id && m.table.ranked)
+          return phone
+        }),
+      )
+      a.emit('discard', { table, rev: 0, tile: 8 })
+      await b.wait('table', (m) => m.table.rev === 1)
+      b.emit('draw', { table, rev: 1 })
+      await b.wait('table', (m) => m.table.rev === 2)
+      b.emit('discard', { table, rev: 2, tile: 105, points: 999 })
+      const standings = (
+        await reclaimed.wait('league', (m) => m.league.people.some((p: any) => p.stats.classic?.points === 4))
+      ).league
+      const ranked = standings.people.filter((p: any) => p.stats.classic)
+      assert.equal(ranked.length, 2)
+      assert.equal(ranked.find((p: any) => p.stats.classic.wins === 1).id, duo[1].token.slice(5))
+      assert.ok(ranked.every((p: any) => p.stats.classic.country === 'AT' && p.stats.classic.games === 1))
+      for (const [i, phone] of [a, b].entries()) {
+        const { league } = await phone.wait('league', (m) =>
+          m.league.people.some((p: any) => p.stats.classic?.points === 4),
+        )
+        assert.equal(league.me, duo[i].token.slice(5))
+        assert.deepEqual(
+          league.people
+            .filter((p: any) => p.stats.classic)
+            .map((p: any) => p.id)
+            .sort(),
+          duo.map((player) => player.token.slice(5)).sort(),
+        )
+        const result = await phone.wait('table', (m) => m.table.rev === 3 && m.table.award != null)
+        assert.equal(result.table.award, i === 1 ? 4 : 0)
+      }
+      assert.equal((await pool.query('select count(*)::int as n from game_league_hands')).rows[0].n, 1)
+      const newcomer = await open(undefined, true)
+      await newcomer.wait('welcome')
+      newcomer.emit('standings')
+      const firstVisit = (await newcomer.wait('league')).league
+      assert.equal(firstVisit.month, standings.month)
+      assert.deepEqual(
+        firstVisit.people
+          .filter((p: any) => p.stats.classic)
+          .map((p: any) => p.stats.classic.points)
+          .sort(),
+        [0, 4],
+      )
       console.log(n, 'separate tables, four seats, restart and authenticated recovery')
     } finally {
       all.forEach((ws) => ws.terminate())

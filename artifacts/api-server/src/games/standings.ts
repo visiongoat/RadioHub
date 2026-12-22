@@ -1,5 +1,6 @@
 import { getPostgresPool } from '../postgres-runtime'
 import type { Mode } from './okey'
+import { leagueChanges } from './leagueQueue'
 
 export interface Competitor {
   id: string
@@ -9,18 +10,16 @@ export const seasonKey = () => new Date().toISOString().slice(0, 7)
 export async function settleHand(
   hand: string,
   mode: Mode,
-  players: Competitor[],
+  players: (Competitor | null)[],
   winner: number,
   finish?: { joker: boolean; pot: number },
 ) {
-  if (
-    players.length !== 4 ||
-    new Set(players.map((p) => p.id)).size !== 4 ||
-    !Number.isInteger(winner) ||
-    winner < -1 ||
-    winner > 3
+  const changes = leagueChanges(
+    players.map((p) => (p === null ? null : p.id)),
+    winner,
   )
-    throw new Error('Invalid seats')
+  if (!changes) throw new Error('Invalid seats')
+  const members = [...players.entries()].filter((pair): pair is [number, Competitor] => pair[1] !== null)
   const db = await getPostgresPool().connect()
   const month = seasonKey()
   try {
@@ -33,11 +32,11 @@ export async function settleHand(
       await db.query('ROLLBACK')
       return
     }
-    const awards: number[] = []
-    for (const [seat, player] of [...players.entries()].sort((a, b) => a[1].id.localeCompare(b[1].id))) {
+    const awards: number[] = [0, 0, 0, 0]
+    for (const [seat, player] of members.sort((a, b) => a[1].id.localeCompare(b[1].id))) {
       const keys = [month, mode, player.id]
       const win = seat === winner
-      const change = winner === -1 ? 0 : win ? 12 : -4
+      const change = changes[seat]
       await db.query(
         'INSERT INTO game_league_totals(season,mode,user_id,country) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING',
         [...keys, player.country],
