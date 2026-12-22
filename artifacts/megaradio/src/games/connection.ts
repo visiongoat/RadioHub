@@ -299,6 +299,7 @@ export function useGames() {
     friends,
     offset,
     send,
+    account,
     member: !!account,
     reconnect: () => setRetry((n) => n + 1),
   }

@@ -378,3 +378,35 @@
     }
   }
 }
+.mg-game-sheet .mg-row.mg-league-country {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 7px 10px;
+}
+.mg-league-country label,
+.mg-league-country small {
+  grid-column: 1 / -1;
+  white-space: normal;
+}
+.mg-league-country label {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  font-weight: 700;
+}
+.mg-league-country select {
+  color-scheme: dark;
+  color: #fff;
+  background: #101218;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid #ffffff30;
+  border-radius: 8px;
+  font-size: 16px;
+}
+.mg-league-country select:focus-visible {
+  outline: 2px solid #fa408f;
+}
+.mg-league-country [role='alert'] {
+  color: #ffadc9;
+}

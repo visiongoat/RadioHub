@@ -1,3 +1,4 @@
+import { LeagueEntry } from '@/games/LeagueEntry'
 import { prepareLandscape, releaseLandscape } from '@/games/landscape'
 import { GameDialog as DialogContent } from '@/games/GameDialog'
 import { useEffect, useState } from 'react'
@@ -371,13 +372,11 @@ export default function GamesPage() {
                 <small>Boş koltukları oyuncular gelene kadar botlar doldurur.</small>
                 {mode !== 'frekans' &&
                   (room.member ? (
-                    <button className="mg-row" disabled={!online} onClick={start(mode, 'ranked')}>
-                      <Trophy color="#ffcf73" />
-                      <strong>
-                        Lig maçı<small>4 kişi · En çok 3 dk · <span className="whitespace-nowrap">+12 / −4</span></small>
-                      </strong>
-                      <ChevronRight />
-                    </button>
+                    <LeagueEntry
+                      room={room}
+                      settings={getLocalizedUrl('/profile/settings')}
+                      start={start(mode, 'ranked')}
+                    />
                   ) : (
                     <Link href={login} className="mg-row">
                       <Trophy color="#ffcf73" />
