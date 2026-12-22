@@ -44,7 +44,7 @@ export function LeagueEntry({ room, settings, start }: Props) {
       <strong>
         Lig maçı
         <small>
-          4 kişi · En çok 3 dk · <span className="whitespace-nowrap">+12 / −4</span>
+          {league?.mixedLeague ? '2–4 üye · En çok 3 dk · +4 / +8 / +12' : '4 kişi · En çok 3 dk · +12 / −4'}
         </small>
       </strong>
       <ChevronRight />

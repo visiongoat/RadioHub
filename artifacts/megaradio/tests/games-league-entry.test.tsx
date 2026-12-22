@@ -12,10 +12,11 @@ afterEach(() => {
   cleanup()
   vi.clearAllMocks()
 })
-function setup(country: string | null, hidden = false) {
+function setup(country: string | null, hidden = false, mixedLeague = false) {
   const start = vi.fn()
   const send = vi.fn()
   const league: League = {
+    mixedLeague,
     me: 'a',
     month: '2026-12',
     follows: [],
@@ -36,6 +37,13 @@ it('enters ranked directly only when the public account has a profile country', 
   fireEvent.click(screen.getByRole('button', { name: /Lig maçı/ }))
   expect(start).toHaveBeenCalledOnce()
   expect(apiRequest).not.toHaveBeenCalled()
+})
+it('only advertises mixed league points after the server enables them', () => {
+  setup('TR')
+  expect(screen.queryByText(/2–4 üye/)).toBeNull()
+  cleanup()
+  setup('TR', false, true)
+  expect(screen.getByText(/2–4 üye/).textContent).toContain('+4 / +8 / +12')
 })
 it('leaves visibility changes to the member in profile settings', () => {
   setup(null, true)

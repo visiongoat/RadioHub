@@ -178,7 +178,11 @@ export default function GamesPage() {
     if (kind !== 'frekans' && play !== 'create') prepareLandscape()
     send(play, {
       mode: kind,
-      ...(play === 'ranked' ? { casual: true } : play === 'create' ? { play: 'invite' } : {}),
+      ...(play === 'ranked'
+        ? { casual: true, mixedLeague: room.league?.mixedLeague }
+        : play === 'create'
+          ? { play: 'invite' }
+          : {}),
     })
   }
   const sorted = rows.slice().sort((a, b) => Number(a.public) - Number(b.public))
@@ -344,7 +348,9 @@ export default function GamesPage() {
               {queue.until && (
                 <p>
                   <Clock end={queue.until} offset={room.offset} minutes />
-                  Dört kişi olunca lig maçı başlar. Süre dolarsa botlarla puansız oynarsın.
+                  {queue.mixedLeague
+                    ? 'Süre dolunca botlar masayı tamamlar. Galibiyet 2 üyeyle +4, 3 üyeyle +8, 4 üyeyle +12. Üyeye yenilirsen −4. Bot kazanırsa veya tek kalırsan puanın değişmez.'
+                    : 'Dört kişi olunca lig maçı başlar. Süre dolarsa botlarla puansız oynarsın.'}
                 </p>
               )}
               <button

@@ -56,7 +56,7 @@ type LobbyRow = {
   watch?: boolean
   join?: boolean
 }
-type Queue = { mode: Mode; count: number; players: Person[]; until: number | null }
+type Queue = { mixedLeague?: boolean; mode: Mode; count: number; players: Person[]; until: number | null }
 export type Card = { id: number; n?: number; c?: number; fx?: string }
 export type Cards = {
   hands: Card[][]
