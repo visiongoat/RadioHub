@@ -46,9 +46,11 @@ test(
         all.push(ws)
         const messages: any[] = []
         ws.on('message', (raw) => messages.push(JSON.parse(raw.toString())))
-        const wait = async (type: string, check: (m: any) => boolean = () => true) => {
+        const wait = async (type: string | string[], check: (m: any) => boolean = () => true) => {
           for (let i = 0; i < 180; i++) {
-            const idx = messages.findIndex((m) => m.type === type && check(m))
+            const idx = messages.findIndex(
+              (m) => (Array.isArray(type) ? type.includes(m.type) : m.type === type) && check(m),
+            )
             if (idx !== -1) return messages.splice(0, idx + 1).pop()
             await delay(6)
           }
@@ -105,8 +107,11 @@ test(
       assert.notEqual(own.me, 'hidden')
       hidden.emit('ranked', { mode: '101' })
       await hidden.wait('error')
-      const duplicate = await open('test-member0')
-      assert.equal((await once(duplicate.ws, 'close'))[0], 4009)
+      // A signed-in phone on Discover and a web lobby must not lock one another out.
+      const phone = await open('test-member0', true)
+      await phone.wait('welcome')
+      const duplicate = await open('test-member0', false, undefined, true)
+      assert.equal((await duplicate.wait('league')).league.me, 'member0')
       const host = people[0]
       // A late entrant takes a bot seat, never a private seat, and the original
       // 15 tiles survive. No result or score can originate in free play.
@@ -122,6 +127,12 @@ test(
       host.emit('match', { mode: 'classic', ranked: true, points: 9999 })
       const free = (await host.wait('table')).table
       assert.equal(free.public, true)
+      for (const action of ['match', 'ranked', 'create', 'watch']) {
+        duplicate.emit(action, { mode: '101', play: 'public', id: free.id })
+        assert.match((await duplicate.wait('error')).error, /Başka bir cihazda/)
+      }
+      duplicate.emit('standings')
+      assert.equal((await duplicate.wait('league')).league.me, 'member0')
       const hints = (viewer: string) => readGamePeople(viewer, ['member0','hidden'], wss.playing)
       assert.deepEqual(await hints('member1'), [])
       await pool.query(`UPDATE users SET preferences=preferences || '{"gameAudience":"everyone"}'::jsonb WHERE id IN ('member0','hidden')`)
@@ -198,6 +209,55 @@ test(
         await q.wait('left')
       }
       assert.equal((await pool.query('SELECT count(*)::int AS n FROM game_league_hands')).rows[0].n, 0)
+
+      // No reconnect is required on the other device after leaving. Protect the
+      // queue too, including concurrent joins that both await profile lookups.
+      phone.emit('standings')
+      await phone.wait('league')
+      phone.emit('ranked', { mode: '101', casual: false })
+      duplicate.emit('ranked', { mode: '101', casual: false })
+      const replies = await Promise.all([phone, duplicate].map((q) =>
+        q.wait(['league', 'error'], (m) => m.type === 'error' || m.queue?.mode === '101'),
+      ))
+      assert.deepEqual(replies.map((m) => m.type).sort(), ['error', 'league'])
+      assert.match(replies.find((m) => m.type === 'error').error, /Başka bir cihazda/)
+      const [queued, idle] = replies[0].queue ? [phone, duplicate] : [duplicate, phone]
+      idle.emit('match', { mode: 'frekans' })
+      assert.match((await idle.wait('error')).error, /Başka bir cihazda/)
+      queued.emit('ranked', { mode: null })
+      await queued.wait('league', (m) => !m.queue)
+      phone.ws.close(1000)
+      // Empty lobbies allow every quick mode without a second player.
+      for (const mode of ['classic', '101', 'canak', 'frekans']) {
+        duplicate.emit('match', { mode })
+        const type = mode === 'frekans' ? 'cards' : 'table'
+        const solo = (await duplicate.wait(type)).table
+        assert.equal(solo.seated, 1)
+        assert.equal(solo.people.filter((p: any) => p.bot).length, 3)
+        if (mode !== 'frekans') {
+          duplicate.emit('leave', { table: solo.id })
+          await duplicate.wait('left')
+          continue
+        }
+        // A lost transport retains its hand for a valid resume only. A second
+        // lobby may read standings but cannot claim the reserved hand by ID.
+        duplicate.ws.terminate()
+        await once(duplicate.ws, 'close')
+        const secondary = await open('test-member0', true, 'invalid-key')
+        await secondary.wait('left')
+        await secondary.wait('welcome')
+        secondary.emit('match', { mode })
+        assert.match((await secondary.wait('error')).error, /Başka bir cihazda/)
+        const resumed = await open('test-member0', true, solo.resume)
+        const restored = (await resumed.wait('cards')).table
+        assert.equal(restored.id, solo.id)
+        assert.notEqual(restored.resume, solo.resume)
+        assert.deepEqual(restored.state.hands[0], solo.state.hands[0])
+        resumed.emit('leave', { table: restored.id })
+        await resumed.wait('left')
+        resumed.ws.close(1000)
+        secondary.ws.close(1000)
+      }
 
       {
         // A sleeping phone has no socket. The notification and reservation must
@@ -655,7 +715,7 @@ test(
       const moved = await host.wait('league', (m) => profile(m)?.country === 'DE')
       assert.equal(profile(moved).stats['101'].country, 'TR')
       const counts = (await gameTotals()).games.find((r) => r.mode === '101')
-      assert.equal(counts.starts, 1)
+      assert.equal(counts.starts, 2) // One quick 101 table above, then one ranked hand.
       assert.equal(counts.completed, 1)
       assert.equal(counts.playing, 0)
       const again = { table, rev: states[0].rev }

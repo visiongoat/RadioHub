@@ -116,6 +116,7 @@ const send = (p: Peer, data: unknown) => {
 }
 const fail = (p: Peer, error: string) => send(p, { type: 'error', error })
 const blocked = (a: Peer, b: Peer) =>
+  (a !== b && a.user.id === b.user.id) ||
   a.sessionBlocks.has(b.id) ||
   b.sessionBlocks.has(a.id) ||
   a.blocked.has(b.user.id) ||
@@ -580,11 +581,18 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
     changed()
   }
   const members = (r: Room) => online(r).map((q) => q.user.id)
-  function busy(id: string) {
-    const peer = [...peers].find((q) => q.user.id === id)
-    return (
-      !!(peer && (peer.room || matchmaking.has(peer))) || [...away.values()].some((q) => q.user.id === id)
-    )
+  // Discovery, standings and invitations may be open on several devices.
+  // Reserve the account only at the point it actually takes part in a game.
+  const participating = (q: Peer) => !!(q.room || q.watching || matchmaking.has(q))
+  function busy(id: string, except?: Peer) {
+    for (const q of peers) if (q !== except && q.user.id === id && participating(q)) return true
+    for (const q of away.values()) if (q !== except && q.user.id === id) return true
+    return false
+  }
+  function canEnter(p: Peer) {
+    if (!busy(p.user.id, p)) return true
+    fail(p, 'Başka bir cihazda oyundasın. Önce oradaki masadan veya lig sırasından ayrıl.')
+    return false
   }
   async function waitingCommand(p: Peer, r: Room, m: Record<string, unknown>) {
     if (!r.offers) return
@@ -790,20 +798,23 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
     changed()
   }
   function lobby(p: Peer) {
+    const contacts = new Map<string, Peer>()
+    if (!p.discovery && !p.user.guest && (p.follows.length || p.fans.length)) {
+      for (const q of peers) {
+        if (friend(p, q) && (!contacts.has(q.user.id) || participating(q))) contacts.set(q.user.id, q)
+      }
+    }
+    const friends = [...contacts.values()].map((q) => ({
+      id: q.id,
+      name: q.user.name,
+      photo: -1,
+      avatar: q.user.avatar,
+      busy: participating(q),
+    }))
     send(p, {
       type: 'lobby',
       serverNow: Date.now(),
-      friends: p.discovery
-        ? []
-        : [...peers]
-            .filter((q) => friend(p, q))
-            .map((q) => ({
-              id: q.id,
-              name: q.user.name,
-              photo: -1,
-              avatar: q.user.avatar,
-              busy: !!q.room || !!matchmaking.has(q),
-            })),
+      friends,
       tables:
         p.room || p.watching
           ? []
@@ -1036,6 +1047,7 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
     const r = p.room
     const here = r ?? p.watching
     if (m.type === 'watch' && !here && p.webGames && !matchmaking.has(p) && typeof m.id === 'string') {
+      if (!canEnter(p)) return
       const room = rooms.get(m.id)
       if (!room || !canWatch(p, room)) return fail(p, 'Bu masa artık izlenemiyor.')
       p.watching = room
@@ -1123,6 +1135,7 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
         // Check the authenticated account even when the profile was saved moments ago.
         const updated = await identity(p.token)
         if (!peers.has(p) || p.room || p.user.id !== updated.user.id) return
+        if (!canEnter(p)) return
         Object.assign(p, updated)
         if (p.user.private || !p.user.country) {
           leaders(p)
@@ -1148,11 +1161,13 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
       const radio = await station(m.station)
       if (!peers.has(p) || p.room) return
       if (m.station && !radio) return fail(p, 'Radyo kullanılamıyor.')
+      if (!canEnter(p)) return
       start([p], m.mode, m.play === 'public' ? 'public' : 'invite', radio)
       return
     }
     if (m.type === 'match') {
       if (r || (!validMode(m.mode) && m.mode !== 'frekans')) return fail(p, 'Geçersiz masa seçimi.')
+      if (!canEnter(p)) return
       // No await between finding a seat and occupying it. Simultaneous taps cannot
       // split a table or claim the same hand. Prefer the fullest, then the oldest.
       let best: Room | undefined
@@ -1193,6 +1208,7 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
         )
           return fail(p, 'Bu davet artık geçerli değil.')
       }
+      if (!canEnter(p)) return
       return sit(p, table)
     }
     if (!r || m.table !== r.id) return
@@ -1251,8 +1267,7 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
       if (
         !q ||
         !friend(p, q) ||
-        q.room ||
-        matchmaking.has(q) ||
+        busy(q.user.id) ||
         !r.seats.includes(null) ||
         r.game.winner !== null ||
         online(r).some((v) => blocked(q, v))
@@ -1426,8 +1441,6 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
                 lastLobby: undefined,
               })
             } else {
-              if ([...peers, ...away.values()].some((q) => q.user.id === account.user.id))
-                return ws.close(4009)
               p = {
                 ...account,
                 discovery,
