@@ -1,3 +1,4 @@
+import { removed, locked, voiceSafety, voiceVote } from './voiceVote'
 import { subscriptionAccess } from '@workspace/db-shared/subscription-access'
 import { clearChat, tableChat } from './tableChat'
 import type { ChatEvent } from './chatTypes'
@@ -11,9 +12,9 @@ import {
   storeOffer,
   type Offer,
 } from './friendInvites'
-import { leagueQueue } from './leagueQueue'
+import { leagueParticipants, leagueQueue } from './leagueQueue'
 import { dealCards, cardView, playCards, type CardHand } from './frekans'
-import { relayLease, relaySignal } from './voice'
+import { seatIce, relaySignal } from './voice'
 import { checkpoints, seatKey } from './checkpoints'
 import { randomUUID, randomInt } from 'node:crypto'
 import { WebSocketServer, type WebSocket } from 'ws'
@@ -71,6 +72,7 @@ type Peer = {
   discovery?: boolean
   lastLobby?: number
   lastWaiting?: string
+  seatedFriends?: string
   resume?: string
   sessionBlocks: Set<string>
   expiry?: NodeJS.Timeout
@@ -105,6 +107,8 @@ type Room = {
   acted: Set<string>
   votes?: Set<Peer>
   changedSeats?: boolean
+  unscored?: boolean
+  quickLeague?: boolean
 }
 const regionNames = new Intl.DisplayNames('en', { type: 'region', fallback: 'none' })
 const online = (room: Room) => room.seats.filter((p): p is Peer => p !== null)
@@ -211,6 +215,7 @@ const participants = (r: Room) => [...online(r), ...r.viewers]
 const maxViewers = 8
 function canWatch(p: Peer, r: Room) {
   return (
+    !removed(r, p.user.id) &&
     r.public &&
     !r.ranked &&
     !r.offers &&
@@ -220,6 +225,19 @@ function canWatch(p: Peer, r: Room) {
     online(r).some((q) => !q.awayUntil) &&
     participants(r).every((q) => !blocked(p, q))
   )
+}
+// Only prepare relay access for a live conversation with a member.
+function tableIce(r: Room, p: Peer) {
+  if (r.offers || p.awayUntil || p.ws.readyState !== 1 || locked(r, p.id)) return
+  const active = online(r).filter((q) => !q.awayUntil && q.ws.readyState === 1)
+  if (
+    !active.some((q) => !q.user.guest) ||
+    (active.length < 2 && !r.allowListeners && !(p.webGames && r.viewers.size))
+  )
+    return
+  return seatIce(p, () => {
+    if ((p.room === r || (p.watching === r && r.allowListeners)) && p.ws.readyState === 1) publish(r)
+  })
 }
 function soundRoster(r: Room) {
   return r.allowListeners
@@ -272,15 +290,26 @@ function publishWatch(r: Room) {
         viewers: r.viewers.size,
         until: r.until,
         allowListeners: !!r.allowListeners,
-        ice: r.allowListeners ? relayLease(viewer.id) : undefined,
+        ice: r.allowListeners ? tableIce(r, viewer) : undefined,
         ready: !!viewer.ready,
       },
       serverNow: Date.now(),
     })
 }
+// Ranked controls seat locking and moderation. A scoring hand can also be
+// public or invite-only, so keep its eligibility independent of that flag.
+function scoringSeats(r: Room) {
+  if (r.unscored || r.offers) return null
+  const members = leagueParticipants(
+    r.seats.map((q) => q?.user ?? null),
+    r.acted,
+  )
+  return members.filter(Boolean).length >= (r.game.mode === 'frekans' ? 1 : 2) ? members : null
+}
 function publish(r: Room) {
   publishWatch(r)
   const g = r.game
+  const scoring = scoringSeats(r)
   for (const p of online(r)) {
     const own = r.seats.indexOf(p)
     const rotate = <T>(a: T[]) => a.slice(own).concat(a.slice(0, own))
@@ -311,14 +340,16 @@ function publish(r: Room) {
         resume: (p.resume ??= randomUUID()),
         votes: r.votes?.size ?? 0,
         voted: !!r.votes?.has(p),
+        ...voiceSafety(r, p.id),
         host: r.host === p,
         ranked: r.ranked,
+        scoring: !!scoring?.[own],
         fromQueue: p.fromQueue,
         public: r.public,
-        award: r.awards?.[own],
+        award: !p.user.private && !p.user.guest && r.acted.has(p.user.id) ? r.awards?.[own] : undefined,
         station: r.station,
         seated: online(r).length,
-        ice: relayLease(p.id),
+        ice: tableIce(r, p),
         viewers: r.viewers.size,
         ...(p.webGames ? { allowListeners: !!r.allowListeners, listeners: soundRoster(r) } : {}),
         until: r.until,
@@ -381,14 +412,14 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
       !!p.user.country,
     blocked,
     portrait: ({ user }) => ({ name: user.name, avatar: user.avatar, photo: user.photo }),
-    start(players, mode, ranked) {
+    start(players, mode, ranked, unscored) {
       // Connection order must not decide who receives the opening tile.
       for (let i = players.length - 1; i > 0; i--) {
         const j = randomInt(i + 1)
         ;[players[i], players[j]] = [players[j], players[i]]
       }
       for (const player of players) player.fromQueue = true
-      start(players, mode, ranked ? 'ranked' : 'public')
+      start(players, mode, ranked ? 'ranked' : 'public', null, unscored)
     },
   })
   const journal = checkpoints()
@@ -411,6 +442,8 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
       until: r.until,
       clock: r.clock,
       changedSeats: r.changedSeats,
+      unscored: r.unscored,
+      quickLeague: r.quickLeague,
       acted: [...r.acted],
       seats: r.seats.map((q) =>
         q
@@ -549,6 +582,8 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
       league: {
         month: season,
         mixedLeague: true,
+        openLeague: true,
+        cardLeague: true,
         waiting,
         me: p.user.private ? p.id : p.user.id,
         people: [...people.values()],
@@ -695,12 +730,13 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
   }
   function canJoin(p: Peer, r: Room) {
     return (
-      !r.ranked &&
+      !removed(r, p.user.id) &&
+      (!r.ranked || (r.quickLeague && !p.user.guest && !p.user.private && !!p.user.country)) &&
       r.game.winner === null &&
       r.seats.some(
         (q, i) => !q && !(r.offers ?? r.lateOffers)?.some((o) => o.seat === i && o.member !== p.user.id),
       ) &&
-      (r.public || r.invitations.has(p) || !!offerFor(p, r)) &&
+      (r.public || (r.ranked && r.quickLeague) || r.invitations.has(p) || !!offerFor(p, r)) &&
       online(r).every(
         (q) =>
           !blocked(p, q) &&
@@ -797,7 +833,7 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
     advance(table)
     changed()
   }
-  function lobby(p: Peer) {
+  function lobby(p: Peer, broadcastOnly = false) {
     const contacts = new Map<string, Peer>()
     if (!p.discovery && !p.user.guest && (p.follows.length || p.fans.length)) {
       for (const q of peers) {
@@ -811,6 +847,13 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
       avatar: q.user.avatar,
       busy: participating(q),
     }))
+    // Seated players and spectators receive no table listings. Unrelated joins
+    // should not wake up their UI. Always answer direct requests and resumes.
+    if (p.room || p.watching) {
+      const key = friends.length ? JSON.stringify(friends) : ''
+      if (broadcastOnly && key === p.seatedFriends) return
+      p.seatedFriends = key
+    } else p.seatedFriends = undefined
     send(p, {
       type: 'lobby',
       serverNow: Date.now(),
@@ -847,7 +890,7 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
         broadcast = undefined
         const queued = [...peers].filter((q) => matchmaking.has(q))
         for (const p of peers) {
-          lobby(p)
+          lobby(p, true)
           if (!p.discovery && !p.room) {
             const waiting = waitingFor(p, queued)
             const queue = matchmaking.view(p)
@@ -868,7 +911,7 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
       r.game.mode,
       seats.length,
       seats.filter((p) => p.user.guest).length,
-      r.ranked,
+      status === 'finished' ? !!scoringSeats(r) : r.ranked,
       !!r.station,
       status,
     ).catch(() => console.warn('Game activity write unavailable'))
@@ -881,6 +924,7 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
     }
     const g = r.game
     if (g.mode !== 'frekans' && !completeSet(g)) {
+      r.unscored = true
       // Never award a bad deal, or let a subsequent player inherit it.
       console.error('Okey tile inventory mismatch', r.id, g.round, r.rev)
       r.ranked = false
@@ -896,16 +940,11 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
       track(r, 'finished')
       r.active = false
       changed()
-      const members = online(r)
-      const eligible =
-        r.ranked &&
-        !r.changedSeats &&
-        members.length >= 2 &&
-        members.every((q) => !q.user.guest && !q.user.private && q.user.country && r.acted.has(q.user.id))
-      if (g.mode !== 'frekans' && eligible && !r.awards && !r.settling) {
+      const participants = scoringSeats(r)
+      if (participants && !r.awards && !r.settling) {
         r.settling = true
-        const players = r.seats.map((q) => q && { id: q.user.id, country: q.user.country })
-        void settleHand(r.hand, g.mode, players, g.winner, g.finish)
+        const players = participants.map((user) => user && { id: user.id, country: user.country })
+        void settleHand(r.hand, g.mode, players, g.winner, g.mode === 'frekans' ? undefined : g.finish)
           .then(async (awards) => {
             r.awards = awards
             if (loading) await loading
@@ -959,6 +998,7 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
     mode: Mode | 'frekans',
     kind: 'ranked' | 'public' | 'invite',
     radio: Station | null = null,
+    unscored = false,
   ) {
     const seats: (Peer | null)[] = [...players]
     while (seats.length < 4) seats.push(null)
@@ -972,6 +1012,8 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
       rev: 0,
       station: radio,
       ranked: kind === 'ranked',
+      unscored,
+      quickLeague: !!players[0].fromQueue && !unscored && players.length < 4,
       public: kind === 'public',
       invitations: new Set(),
       until: null,
@@ -1009,11 +1051,13 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
       p.resume = undefined
       p.awayUntil = undefined
       r.changedSeats = true
+      r.acted.delete(p.user.id)
       r.votes?.clear()
       p.room = undefined
       p.listening = undefined
       r.seats[r.seats.indexOf(p)] = null
       if (r.ranked && r.game.winner === null) {
+        r.unscored = true
         r.ranked = false
         for (const q of online(r)) fail(q, 'Oyuncu ayrıldı. El artık lig puanı getirmiyor.')
       }
@@ -1060,12 +1104,13 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
     if (here && m.table === here.id) {
       if (m.type === 'tableChat' && p.webGames) return chat(p, here, m)
       if (m.type === 'audience' && here.host === p && here.public && !here.ranked && p.webGames) {
-        if (m.enabled === true && relayLease(p.id)) here.allowListeners = true
+        if (m.enabled === true && seatIce(p)) here.allowListeners = true
         else closeAudience(here)
         return publish(here)
       }
       if (m.type === 'audio' && !here.offers) {
-        if (!relayLease(p.id) || (p.watching && !here.allowListeners)) return
+        if (locked(here, p.id) || (p.watching && !here.allowListeners)) return
+        if (m.ready === true && !seatIce(p)) return
         p.ready = m.ready === true
         p.mic = p.ready && !p.user.guest && !p.watching && m.mic === true
         return publish(here)
@@ -1122,6 +1167,10 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
     }
     // The ranking sheet unmounts after a match. Its leave-queue command can
     // arrive after all four seats have been assigned. It is not a game move.
+    if (m.type === 'startNow') {
+      if (!r && validMode(m.mode) && matchmaking.startNow(p, m.mode)) changed()
+      return
+    }
     if (m.type === 'ranked' && r) return
     if (m.type === 'ranked' && !r) {
       if (p.user.guest || !p.token) return fail(p, 'Lig için üye ol.')
@@ -1143,6 +1192,16 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
             p,
             p.user.private ? 'Lig için herkese açık profil gerekir.' : 'Lig maçına katılmak için ülkeni seç.',
           )
+        }
+        // A bot-filled league table can accept a new search without resetting
+        // the hand. Respect four-human searches and existing waiting groups.
+        if (m.casual === true && m.mixedLeague === true && !waitingFor(p)[m.mode]) {
+          for (const room of rooms.values()) {
+            if (room.quickLeague && room.game.mode === m.mode && canJoin(p, room)) {
+              p.fromQueue = true
+              return sit(p, room)
+            }
+          }
         }
         matchmaking.join(p, m.mode, m.casual === true, m.mixedLeague === true)
       }
@@ -1172,7 +1231,7 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
       // split a table or claim the same hand. Prefer the fullest, then the oldest.
       let best: Room | undefined
       for (const room of rooms.values()) {
-        if (!room.public || room.game.mode !== m.mode || !canJoin(p, room)) continue
+        if ((!room.public && !room.quickLeague) || room.game.mode !== m.mode || !canJoin(p, room)) continue
         if (!best || online(room).length > online(best).length) best = room
         if (online(best).length === 3) break
       }
@@ -1213,6 +1272,25 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
     }
     if (!r || m.table !== r.id) return
     if (m.type === 'leave') return leave(p)
+    if (m.type === 'voiceVote') {
+      const q = online(r).find((v) => v.id === m.target)
+      if (!q) return
+      const result = voiceVote(
+        r,
+        p.id,
+        m,
+        () => publish(r),
+        () => q.user.id,
+      )
+      if (!result) return
+      if (result === 'remove') {
+        leave(q)
+        fail(q, 'Diğer üç oyuncunun oyuyla masadan çıkarıldın.')
+        return
+      }
+      if (result === 'mute') q.mic = q.ready = false
+      return publish(r)
+    }
     if (m.type === 'report' || m.type === 'block') {
       const q = online(r).find((v) => v !== p && v.id === m.id)
       if (!q || m.round !== r.game.round) return fail(p, 'Oyuncu artık masada değil.')
@@ -1313,7 +1391,8 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
       else r.votes.add(p)
       if (online(r).some((q) => q.awayUntil || !r.votes!.has(q))) return sync(r)
       r.votes.clear()
-      r.ranked = false // a rematch is a friendly game, not a way to farm points
+      r.ranked = false
+      r.unscored = false
       r.awards = undefined
       r.acted.clear()
       r.hand = randomUUID()
@@ -1347,7 +1426,7 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
           : m.type === 'return'
             ? returnSide(g)
             : m.type === 'discard' && typeof m.tile === 'number'
-              ? discard(g, m.tile, m.waitForJoker === true)
+              ? discard(g, m.tile, m.waitForJoker === true, m.finishOnly === true)
               : m.type === 'open' && Array.isArray(m.groups)
                 ? declare(g, m.groups)
                 : m.type === 'attach' && typeof m.tile === 'number'
@@ -1365,6 +1444,7 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
   wss.on('connection', (ws, request) => {
     let p: Peer | undefined
     let budget = 24,
+      signaling = 96,
       windowStart = Date.now(),
       waiting = 0,
       chain = Promise.resolve()
@@ -1376,7 +1456,20 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
     ws.on('message', (raw) => {
       if (Date.now() - windowStart > 1000) {
         budget = 24
+        signaling = 96
         windowStart = Date.now()
+      }
+      // Each connection can trickle several relay candidates at once. Keep
+      // their bounded burst separate from the gameplay and chat limits.
+      let m
+      try {
+        m = JSON.parse(raw.toString())
+      } catch {
+        return ws.close(1008)
+      }
+      if (m?.type === 'rtc' && p && p.ws === ws && p.ready && (p.room || p.watching)) {
+        if (--signaling >= 0) void handle(p, m).catch(() => {})
+        return
       }
       if (--budget < 0 || waiting >= 12) {
         ws.close(1008)
@@ -1386,7 +1479,6 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
       chain = chain
         .then(async () => {
           if (ws.readyState !== 1) return
-          const m = JSON.parse(raw.toString())
           if (!m || typeof m.type !== 'string') return
           if (!p) {
             if (m.type !== 'auth') return ws.close(1008)

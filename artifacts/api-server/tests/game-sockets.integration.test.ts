@@ -15,7 +15,7 @@ const url = process.env.PG_TEST_DATABASE_URL
 test(
   'server issues identities, keeps private hands hidden and verifies each ranked move',
   { skip: !url, timeout: 33000 },
-  async () => {
+  async (t) => {
     const schema = 'sockets_' + randomUUID().replaceAll('-', '')
     const root = new pg.Pool({ connectionString: url })
     const old = process.env.DATABASE_URL
@@ -133,16 +133,20 @@ test(
       }
       duplicate.emit('standings')
       assert.equal((await duplicate.wait('league')).league.me, 'member0')
-      const hints = (viewer: string) => readGamePeople(viewer, ['member0','hidden'], wss.playing)
+      const hints = (viewer: string) => readGamePeople(viewer, ['member0', 'hidden'], wss.playing)
       assert.deepEqual(await hints('member1'), [])
-      await pool.query(`UPDATE users SET preferences=preferences || '{"gameAudience":"everyone"}'::jsonb WHERE id IN ('member0','hidden')`)
+      await pool.query(
+        `UPDATE users SET preferences=preferences || '{"gameAudience":"everyone"}'::jsonb WHERE id IN ('member0','hidden')`,
+      )
       assert.deepEqual(await hints('member0'), [])
       assert.deepEqual(await hints('hidden'), [])
       const [liveHint] = await hints('member1')
       assert.equal(liveHint.kind, 'playing')
       assert.equal(liveHint.mode, 'classic')
-      assert.deepEqual(Object.keys(liveHint).sort(), ['expiresAt','kind','mode','userId'])
-      await pool.query(`UPDATE users SET preferences=preferences || '{"gameAudience":"followers","favoriteGame":"frekans"}'::jsonb WHERE id='member0'`)
+      assert.deepEqual(Object.keys(liveHint).sort(), ['expiresAt', 'kind', 'mode', 'userId'])
+      await pool.query(
+        `UPDATE users SET preferences=preferences || '{"gameAudience":"followers","favoriteGame":"frekans"}'::jsonb WHERE id='member0'`,
+      )
       assert.deepEqual(await hints('member1'), [])
       assert.equal(free.ranked, false)
       assert.ok(free.until > free.serverNow && free.until - free.serverNow <= 20000)
@@ -171,7 +175,11 @@ test(
       const visibleStones = [free.state.indicator, ...joinedFree.flatMap((v) => v.state.hands[0])]
       assert.equal(visibleStones.length, 58)
       assert.equal(new Set(visibleStones).size, visibleStones.length)
-      assert.ok(joinedFree.every((v) => v.state.indicator === free.state.indicator && v.state.wild === free.state.wild))
+      assert.ok(
+        joinedFree.every(
+          (v) => v.state.indicator === free.state.indicator && v.state.wild === free.state.wild,
+        ),
+      )
       people[1].emit('reaction', { table: free.id, round: free.state.round, index: 7 })
       const reaction = await host.wait('reaction')
       assert.equal(reaction.from, joinedFree[1].people[0].id)
@@ -216,9 +224,11 @@ test(
       await phone.wait('league')
       phone.emit('ranked', { mode: '101', casual: false })
       duplicate.emit('ranked', { mode: '101', casual: false })
-      const replies = await Promise.all([phone, duplicate].map((q) =>
-        q.wait(['league', 'error'], (m) => m.type === 'error' || m.queue?.mode === '101'),
-      ))
+      const replies = await Promise.all(
+        [phone, duplicate].map((q) =>
+          q.wait(['league', 'error'], (m) => m.type === 'error' || m.queue?.mode === '101'),
+        ),
+      )
       assert.deepEqual(replies.map((m) => m.type).sort(), ['error', 'league'])
       assert.match(replies.find((m) => m.type === 'error').error, /Başka bir cihazda/)
       const [queued, idle] = replies[0].queue ? [phone, duplicate] : [duplicate, phone]
@@ -271,11 +281,14 @@ test(
         const [fav] = await hints('member1')
         assert.equal(fav.kind, 'favorite')
         assert.equal(fav.mode, 'frekans')
-        await pool.query("INSERT INTO game_league_totals(season,mode,user_id,games,wins) VALUES($1,'101','member0',5,2)", [new Date().toISOString().slice(0,7)])
+        await pool.query(
+          "INSERT INTO game_league_totals(season,mode,user_id,games,wins) VALUES($1,'101','member0',5,2)",
+          [new Date().toISOString().slice(0, 7)],
+        )
         const [won] = await hints('member1')
         assert.equal(won.kind, 'wins')
         assert.equal(won.mode, '101')
-        assert.equal((won as {wins?: number}).wins, 2)
+        assert.equal((won as { wins?: number }).wins, 2)
         await pool.query("DELETE FROM game_league_totals WHERE user_id='member0' AND mode='101'")
         assert.equal(waiting.until, null)
         assert.equal(waiting.state.hands, undefined)
@@ -397,7 +410,7 @@ test(
         // another user a seat or a fresh deal when the recipient arrives.
         const owner = people[1]
         owner.emit('create', { mode: 'canak', play: 'invite' })
-        const room = (await owner.wait('table', m => m.table.waiting && m.table.id !== table)).table.id
+        const room = (await owner.wait('table', (m) => m.table.waiting && m.table.id !== table)).table.id
         owner.emit('inviteFriends', { table: room, query: 'member0' })
         const target = (await owner.wait('inviteFriends')).friends[0]
         // Date only the new invitation in the past. Moving every socket's
@@ -407,7 +420,8 @@ test(
         const lobby = await (async () => {
           try {
             owner.emit('invite', { table: room, id: target.id })
-            return (await owner.wait('table', m => m.table.id === room && m.table.pending?.length === 1)).table
+            return (await owner.wait('table', (m) => m.table.id === room && m.table.pending?.length === 1))
+              .table
           } finally {
             elapsed.mock.restore()
           }
@@ -416,15 +430,15 @@ test(
         const start = { table: room, rev: lobby.rev, bots: 3 }
         assert.ok(lobby.botsAfter <= Date.now())
         owner.emit('startHand', start)
-        const solo = (await owner.wait('table', m => m.table.id === room && !m.table.waiting)).table
+        const solo = (await owner.wait('table', (m) => m.table.id === room && !m.table.waiting)).table
         assert.equal(solo.seated, 1)
         assert.equal(solo.people[1].bot, true)
         assert.equal(solo.ranked, false)
         people[2].emit('join', ticket)
         await people[2].wait('error')
         host.emit('join', ticket)
-        const guest = (await host.wait('table', m => m.table.id === room)).table
-        const joined = (await owner.wait('table', m => m.table.id === room && m.table.seated === 2)).table
+        const guest = (await host.wait('table', (m) => m.table.id === room)).table
+        const joined = (await owner.wait('table', (m) => m.table.id === room && m.table.seated === 2)).table
         assert.equal(joined.people[lobby.pending[0].slot].id, guest.people[0].id)
         assert.deepEqual(joined.state.hands[0], solo.state.hands[0])
         assert.equal(guest.state.hands[0].length, 14)
@@ -491,6 +505,15 @@ test(
       }
       assert.equal(cardStates.filter((t) => t.state.winner === 0).length, 1)
       assert.ok(cardStates.every((t) => t.state.scores[t.state.winner] === 1))
+      assert.equal(cardStates.find((t) => t.state.winner === 0)?.award, 12)
+      const cardScores = (
+        await pool.query(
+          "SELECT games,wins,points FROM game_league_totals WHERE mode='frekans' ORDER BY points DESC",
+        )
+      ).rows
+      assert.equal(cardScores.length, 4)
+      assert.deepEqual(cardScores[0], { games: 1, wins: 1, points: 12 })
+      assert.ok(cardScores.slice(1).every((row) => row.games === 1 && row.wins === 0 && row.points === 0))
       const replay = { table: cards.id, rev: cardStates[0].rev, ready: true }
       for (const player of people.slice(0, 3)) player.emit('again', replay)
       const pendingReplay = (await host.wait('cards', (m) => m.table.votes === 3)).table
@@ -635,7 +658,31 @@ test(
         q.emit('leave', { table: fallback.id })
         await q.wait('left')
       }
-      assert.equal((await pool.query('SELECT count(*)::int AS n FROM game_league_hands')).rows[0].n, 0)
+      assert.equal((await pool.query('SELECT count(*)::int AS n FROM game_league_hands')).rows[0].n, 1)
+      await t.test('start immediately, then replace both bots without resetting the deal', async () => {
+        const search = { mode: 'canak', casual: true, mixedLeague: true }
+        host.emit('ranked', search)
+        await host.wait('league', (m) => m.queue?.instantStart && m.queue.count === 1)
+        people[1].emit('ranked', search)
+        await people[1].wait('league', (m) => m.queue?.count === 2)
+        host.emit('startNow', { mode: 'canak' })
+        host.emit('startNow', { mode: 'canak' })
+        const { table } = await host.wait('table', (m) => m.table.fromQueue && m.table.id !== fallback.id)
+        assert.equal(table.seated, 2)
+        assert.equal(table.public, true)
+        await people[1].wait('table', (m) => m.table.id === table.id)
+        people[2].emit('ranked', search)
+        await people[2].wait('table', (m) => m.table.id === table.id && m.table.fromQueue)
+        people[3].emit('match', { mode: 'canak' })
+        const same = (await host.wait('table', (m) => m.table.id === table.id && m.table.seated === 4)).table
+        assert.deepEqual(same.state.hands[0], table.state.hands[0])
+        for (const q of people) {
+          q.emit('leave', { table: table.id })
+          await q.wait('left')
+        }
+      })
+      // Begin the burst of scripted turns in a fresh socket rate-limit window.
+      await delay(1050)
       // A voluntary exit voids the active league hand, never an already-earned result.
       for (const person of people) person.emit('ranked', { mode: 'classic' })
       const beforeExit = await Promise.all(
@@ -651,7 +698,7 @@ test(
         p.emit('leave', { table: cancelled })
         await p.wait('left')
       }
-      assert.equal((await pool.query('SELECT count(*)::int AS n FROM game_league_hands')).rows[0].n, 0)
+      assert.equal((await pool.query('SELECT count(*)::int AS n FROM game_league_hands')).rows[0].n, 1)
       for (const person of people.slice(0, 3)) person.emit('ranked', { mode: '101', casual: true })
       const waitingList = await observer.wait('waiting', (m) => m.waiting['101'] === 3)
       assert.deepEqual(waitingList.waiting, { classic: 0, '101': 3, canak: 0 })
@@ -692,7 +739,8 @@ test(
       }
       assert.ok(states.every((s) => s.state.winner === -1 && s.award === 0))
       assert.equal(
-        (await pool.query('SELECT count(*) AS n FROM game_league_totals WHERE games=1')).rows[0].n,
+        (await pool.query("SELECT count(*) AS n FROM game_league_totals WHERE games=1 AND mode='101'"))
+          .rows[0].n,
         '4',
       )
       const refreshed = (

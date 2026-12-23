@@ -9,7 +9,7 @@ export interface Competitor {
 export const seasonKey = () => new Date().toISOString().slice(0, 7)
 export async function settleHand(
   hand: string,
-  mode: Mode,
+  mode: Mode | 'frekans',
   players: (Competitor | null)[],
   winner: number,
   finish?: { joker: boolean; pot: number },
@@ -17,6 +17,7 @@ export async function settleHand(
   const changes = leagueChanges(
     players.map((p) => (p === null ? null : p.id)),
     winner,
+    mode,
   )
   if (!changes) throw new Error('Invalid seats')
   const members = [...players.entries()].filter((pair): pair is [number, Competitor] => pair[1] !== null)
@@ -102,7 +103,7 @@ export async function rankings(month: string) {
       photo: -1,
       stats: {} as Profile['stats'],
     }
-    person.stats[row.mode as Mode] = {
+    person.stats[row.mode as Mode | 'frekans'] = {
       country: row.country,
       wins: row.wins,
       jokerWins: row.joker_wins,
@@ -126,7 +127,7 @@ export type Profile = {
   private?: boolean
   stats: Partial<
     Record<
-      Mode,
+      Mode | 'frekans',
       {
         country: string | null
         points: number
@@ -160,7 +161,7 @@ export async function trackTable(
   await getPostgresPool().query(
     `INSERT INTO game_activity(hand_id,mode,guest,status,network,seats,guests,ranked,with_radio)
  VALUES($1,$2,false,$3,true,$4,$5,$6,$7) ON CONFLICT(hand_id) DO UPDATE SET last_seen=now(),seats=excluded.seats,
- guests=excluded.guests,status=excluded.status,with_radio=game_activity.with_radio OR excluded.with_radio
+ guests=excluded.guests,status=excluded.status,ranked=excluded.ranked,with_radio=game_activity.with_radio OR excluded.with_radio
  WHERE game_activity.network AND game_activity.status='playing'`,
     [hand, mode, status, seats, guests, ranked, radio],
   )

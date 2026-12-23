@@ -446,11 +446,13 @@ export function discardOutcome(g: Game, tile: number, waitForJoker = false) {
   return { hundred, pair, groups, joker, finish: win && !wait }
 }
 
-export function discard(g: Game, tile: number, waitForJoker = false) {
+export function discard(g: Game, tile: number, waitForJoker = false, finishOnly = false) {
   const i = g.turn,
     h = g.hands[i]
   if (g.winner !== null || g.pendingSide !== undefined || !g.drawn || !h.includes(tile)) return false
   const { hundred, pair, groups, joker, finish } = discardOutcome(g, tile, waitForJoker)
+  // A centre drop is an attempt to finish. Never downgrade it to a discard.
+  if (finishOnly && !finish) return false
   h.splice(h.indexOf(tile), 1)
   g.discards[i].push(tile)
   g.moves++

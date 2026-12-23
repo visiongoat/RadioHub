@@ -18,6 +18,8 @@ export type Snapshot = {
   botsAfter?: number
   active: boolean
   changedSeats?: boolean
+  unscored?: boolean
+  quickLeague?: boolean
   acted: string[]
   station: { id: string; name: string } | null
   seats: ({
@@ -36,19 +38,50 @@ export type Snapshot = {
 // heartbeat from resurrecting an exited room or overwriting a newer turn.
 export function checkpoints() {
   const pending = new Map<string, Promise<void>>()
+  // At most one ready operation per room (enforced by pending below).
+  // Share one commit across independent rooms that update in the same event
+  // loop iteration. Never delay the response until a batch fills.
+  type Write = { id: string; body: string; done: () => void; fail: (err: unknown) => void }
+  let writes: Write[] = []
+  async function commit(batch: Write[]) {
+    try {
+      const params: string[] = []
+      const values = batch.map(({ id, body }) => {
+        params.push(id, body)
+        return `($${params.length - 1},$${params.length},now()+interval '55 seconds')`
+      })
+      await getPostgresPool().query(
+        `insert into game_checkpoints(room,payload,expires_at) values ${values.join(',')}
+         on conflict(room) do update set payload=excluded.payload,expires_at=excluded.expires_at`,
+        params,
+      )
+      for (const row of batch) row.done()
+    } catch (error) {
+      // A malformed snapshot must never prevent recovery at another table.
+      // Retry only data/constraint errors, never amplify a database outage.
+      const code = error instanceof Error && 'code' in error ? String(error.code) : ''
+      if (batch.length > 1 && (code.startsWith('22') || code.startsWith('23'))) {
+        for (const row of batch) void commit([row])
+      } else for (const row of batch) row.fail(error)
+    }
+  }
+  function enqueue(id: string, body: string) {
+    return new Promise<void>((done, fail) => {
+      if (!writes.length)
+        setImmediate(() => {
+          const ready = writes
+          writes = []
+          for (let i = 0; i < ready.length; i += 32) void commit(ready.slice(i, i + 32))
+        })
+      writes.push({ id, body, done, fail })
+    })
+  }
   function save(id: string, data?: Snapshot) {
-    const db = getPostgresPool()
     const body = data ? JSON.stringify(data) : null
     const next = (pending.get(id) ?? Promise.resolve())
       .then(async () => {
-        if (!body) await db.query('delete from game_checkpoints where room=$1', [id])
-        else
-          await db.query(
-            `insert into game_checkpoints(room,payload,expires_at)
-      values ($1,$2,now()+interval '55 seconds') on conflict(room) do update
-      set payload=excluded.payload,expires_at=excluded.expires_at`,
-            [id, body],
-          )
+        if (!body) await getPostgresPool().query('delete from game_checkpoints where room=$1', [id])
+        else await enqueue(id, body)
       })
       .catch(() => {
         console.warn('Game checkpoint write unavailable')

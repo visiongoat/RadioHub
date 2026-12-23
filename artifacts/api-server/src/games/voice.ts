@@ -49,3 +49,67 @@ export function relaySignal(data: unknown, guest: boolean, toGuest: boolean) {
   }
   return { type, sdp }
 }
+
+type Ice = NonNullable<ReturnType<typeof relayLease>>
+type Seat = { id: string }
+type Lease = { ice?: Ice; expires: number; retry: number; pending?: boolean }
+const leases = new WeakMap<Seat, Lease>()
+const ttl = 900
+let requests = 0
+
+// A credential belongs to one connected seat. Never tie playing a turn to a
+// provider request, and never fall back to exposing direct ICE candidates.
+export function seatIce(seat: Seat, onReady?: () => void, now = Date.now()): Ice | undefined {
+  const local = relayLease(seat.id, now)
+  if (local) return local
+  const key = process.env.MEGA_CF_TURN_ID
+  const secret = process.env.MEGA_CF_TURN_TOKEN
+  if (!key || !secret || !/^[a-zA-Z0-9_-]+$/.test(key)) return
+  const lease = leases.get(seat) ?? { expires: 0, retry: 0 }
+  if (onReady && !lease.pending && now >= lease.retry && requests < 32) {
+    leases.set(seat, lease)
+    lease.pending = true
+    requests++
+    void fetch('https://rtc.live.cloudflare.com/v1/turn/keys/' + key + '/credentials/generate-ice-servers', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + secret, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ttl }),
+      redirect: 'error',
+      signal: AbortSignal.timeout(4500),
+    })
+      .then(async (res) => {
+        if (!res.ok) throw Error()
+        const { iceServers } = (await res.json()) as { iceServers: Ice }
+        const ice = iceServers.flatMap(({ urls, username, credential }) => {
+          if (
+            !Array.isArray(urls) ||
+            typeof username !== 'string' ||
+            typeof credential !== 'string' ||
+            !username ||
+            !credential
+          )
+            return []
+          const relays = urls.filter(
+            (url) =>
+              typeof url === 'string' &&
+              /^turns?:turn\.cloudflare\.com:(3478|443|5349)(\?transport=(tcp|udp))?$/.test(url),
+          )
+          return relays.length ? [{ urls: relays, username, credential }] : []
+        })
+        if (!ice.length) throw Error()
+        lease.ice = ice
+        lease.expires = now + ttl * 1000
+        lease.retry = lease.expires - 180000
+        onReady()
+      })
+      .catch(() => {
+        lease.retry = now + 15000
+        console.warn('Game voice relay lease unavailable')
+      })
+      .finally(() => {
+        lease.pending = false
+        requests--
+      })
+  }
+  return lease.expires > now ? lease.ice : undefined
+}
