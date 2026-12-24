@@ -55,9 +55,14 @@ export function createAuthApiLimiter() {
   });
 }
 
+export function poolSnapshot(pool: { totalCount: number; idleCount: number; waitingCount: number }) {
+  return { total: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount };
+}
+
 type MetricsServer = Pick<Server, 'getConnections' | 'maxConnections'> & {
   metadataWss?: { clients: { size: number } };
   castWss?: { clients: { size: number } };
+  gameWss?: { clients: { size: number }; capacity?: ReturnType<typeof import('../games/tables').gameSockets>['capacity'] };
   chatWss?: { clients: { size: number } };
 };
 
@@ -80,7 +85,9 @@ export async function apiConnectionSnapshot(server: MetricsServer | undefined, c
     active,
     limit: server?.maxConnections ?? config.maxConnections,
     perIpRequestsPerMinute: config.requestsPerMinute,
+    games: server?.gameWss?.capacity?.(),
     websocket: {
+      games: server?.gameWss?.clients.size ?? 0,
       metadata: server?.metadataWss?.clients.size ?? 0,
       cast: server?.castWss?.clients.size ?? 0,
       chat: server?.chatWss?.clients.size ?? 0,

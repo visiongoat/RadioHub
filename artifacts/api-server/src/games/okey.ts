@@ -7,6 +7,8 @@ export type Game = {
   mode: Mode
   round: number
   seriesHand: number
+  starter?: number
+  redeal?: boolean
   // Only public tiles. During a 101 game this tracks who laid each tile, including extensions.
   laid: number[][]
   victory?: { groups: Meld[]; last: number; own?: number[] }
@@ -66,18 +68,24 @@ export function deal(mode: Mode, previous?: Game, random = Math.random): Game {
     const j = Math.floor(random() * (i + 1))
     ;[bag[i], bag[j]] = [bag[j], bag[i]]
   }
-  const indicator = bag.splice(
-    bag.findIndex((t) => t < 104),
-    1,
-  )[0]
+  // If a printed joker is drawn as indicator, exchange it with a uniformly
+  // chosen numbered tile. Skipping it would always put it in seat zero.
+  let indicator = bag.shift()!
+  if (indicator >= 104) {
+    const numbered = Math.floor(random() * 104)
+    bag[bag.indexOf(numbered)] = indicator
+    indicator = numbered
+  }
   const wild = jokerFor(indicator)
   const round = (previous?.round ?? 0) + 1,
-    turn = (round - 1) % 4
+    repeat = mode === '101' && previous?.redeal === true,
+    turn = previous ? ((previous.starter ?? previous.round - 1) + (repeat ? 0 : 1)) % 4 : 0
   const hands = names.map((_, i) => bag.splice(0, (mode === '101' ? 21 : 14) + Number(i === turn)))
   return {
     mode,
     round,
-    seriesHand: ((previous?.seriesHand ?? 0) % 3) + 1,
+    starter: turn,
+    seriesHand: repeat ? previous.seriesHand : ((previous?.seriesHand ?? 0) % 3) + 1,
     laid: names.map(() => []),
     hands,
     stock: bag,
@@ -92,7 +100,7 @@ export function deal(mode: Mode, previous?: Game, random = Math.random): Game {
     openedAt: [-1, -1, -1, -1],
     winner: null,
     reason: '',
-    scores: previous && previous.seriesHand !== 3 ? [...previous.scores] : [0, 0, 0, 0],
+    scores: previous && (repeat || previous.seriesHand !== 3) ? [...previous.scores] : [0, 0, 0, 0],
     pot: mode === 'canak' ? (previous?.pot ?? 0) + 4 : 0,
     penalties: [0, 0, 0, 0],
     moves: 0,
@@ -116,8 +124,19 @@ for (let n = 0; n < 13; n++) {
     }
   }
 }
+// Only the selected melds are copied to a table. Templates are read-only during search.
+const scored = (pattern: Pattern) => ({
+  ...pattern,
+  score: pattern.faces.reduce((sum, f) => sum + rank(f), 0),
+})
+const classicShapes = patterns.map(scored)
+const hundredShapes = classicShapes.filter(
+  ({ kind, faces }) => kind !== 'run' || rank(faces[faces.length - 1]) !== 1,
+)
+const doubleShapes = pairs.map(scored)
+
 // Enumerate legal shapes, then partition by physical tile, so an overlapping set and run
-// cannot both claim a tile. Only the bots and final hand checks search the entire hand.
+// cannot both claim a tile. A finish must cover the hand even if a partial plan scores more.
 export function plan(
   hand: number[],
   wild: number,
@@ -125,52 +144,66 @@ export function plan(
   pair = false,
   keep = false,
   required?: number,
+  cover = false,
 ): Plan {
   // Matching copies are interchangeable. Keep adjacent copies next to each other
   // and leave flexible jokers until last, independent of the player's rack order.
   const key = (t: number) => (isWild(t, wild) ? 52 : faceOf(t, wild))
   hand = [...hand].sort((a, b) => key(a) - key(b) || Number(b === required) - Number(a === required))
-  const byFace: number[][] = Array.from({ length: 52 }, () => [])
-  let joker = 0
-  hand.forEach((v, i) => {
-    if (isWild(v, wild)) joker |= 1 << i
-    else byFace[faceOf(v, wild)].push(i)
-  })
-  const choices = hand.map(() => [] as { mask: number; meld: Meld; weight: number; score: number }[])
+  // A hand has at most 22 tiles. Index physical copies by bit, in the same
+  // order as the sorted hand. Two identical faces still occupy distinct bits.
+  const byFace = Array<number>(52).fill(0)
+  let joker = 0,
+    jokerCount = 0,
+    firstCopies = 0
+  for (let i = 0; i < hand.length; i++) {
+    const v = hand[i]
+    if (i && key(v) === key(hand[i - 1])) firstCopies |= 1 << (i - 1)
+    if (isWild(v, wild)) {
+      joker |= 1 << i
+      jokerCount++
+    } else byFace[faceOf(v, wild)] |= 1 << i
+  }
+  type Choice = {
+    mask: number
+    skipIfAvailable: number
+    shape: (typeof classicShapes)[number]
+    tiles: number[]
+    weight: number
+  }
+  const choices: (Choice[] | undefined)[] = new Array(hand.length)
   const unique = new Map<number, number>()
+  if (required !== undefined && !hand.includes(required)) return { melds: [], used: 0, score: 0 }
   const need = required === undefined ? 0 : 1 << hand.indexOf(required)
-  const candidates = pair ? pairs : patterns
-  for (const { kind, faces } of candidates) {
-    if (mode === '101' && kind === 'run' && rank(faces[faces.length - 1]) === 1) continue
+  const candidates = pair ? doubleShapes : mode === '101' ? hundredShapes : classicShapes
+  const indices: number[] = []
+  shapes: for (const shape of candidates) {
+    const { faces, score } = shape
     let missing = 0
-    for (const f of faces) if (!byFace[f].length) missing++
-    if (missing > (joker ? 2 : 0)) continue
-    const indices: number[] = []
+    for (let i = 0; i < faces.length; i++) if (!byFace[faces[i]] && ++missing > jokerCount) continue shapes
+    if (pair && !joker) {
+      const copies = byFace[faces[0]]
+      if (!(copies & (copies - 1))) continue
+    }
     function match(i: number, mask: number) {
       if (i === faces.length) {
-        const score = faces.reduce((s, f) => s + rank(f), 0)
         if ((unique.get(mask) ?? -1) >= score) return
         unique.set(mask, score)
         const weight =
-          (mode === '101' && !pair ? score * 64 + faces.length : faces.length * 1024 + score) +
+          (mode === '101' && !pair && !cover ? score * 64 + faces.length : faces.length * 1024 + score) +
           (mask & need ? 1000000 : 0)
-        // attach extends melds in place. Never hand a table a reference to the shared templates.
-        const entry = {
-          mask,
-          weight,
-          score,
-          meld: { kind, faces: [...faces], tiles: indices.map((ix) => hand[ix]) },
-        }
-        for (const ix of indices) choices[ix].push(entry)
+        // solve always pivots on the lowest remaining bit. A meld cannot
+        // match any later pivot once its first tile has already been removed.
+        const pivot = 31 - Math.clz32(mask & -mask)
+        // Prefer the earlier physical copy while both are available (the
+        // required tile sorts first). Still allow both copies within a meld.
+        const skipIfAvailable = (mask >>> 1) & firstCopies & ~mask
+        const entry = { mask, skipIfAvailable, weight, shape, tiles: indices.map((ix) => hand[ix]) }
+        ;(choices[pivot] ??= []).push(entry)
         return
       }
-      for (const ix of byFace[faces[i]])
-        if (!(mask & (1 << ix))) {
-          indices.push(ix)
-          match(i + 1, mask | (1 << ix))
-          indices.pop()
-        }
-      let free = joker & ~mask
+      // Jokers are sorted last. Low bits first preserves natural-copy preference.
+      let free = (byFace[faces[i]] | joker) & ~mask
       while (free) {
         const bit = free & -free
         free ^= bit
@@ -181,8 +214,8 @@ export function plan(
     }
     match(0, 0)
   }
-  type Best = Plan & { weight: number }
-  const empty: Best = { weight: 0, used: 0, score: 0, melds: [] }
+  type Best = { weight: number; used: number; score: number; head?: Choice; tail?: Best }
+  const empty: Best = { weight: 0, used: 0, score: 0 }
   const memo = new Map<number, Best>()
   function solve(mask: number): Best {
     if (!mask) return empty
@@ -190,18 +223,21 @@ export function plan(
     if (cached) return cached
     const bit = mask & -mask
     let best = solve(mask ^ bit)
-    for (const c of choices[31 - Math.clz32(bit)]) {
-      if ((c.mask & mask) !== c.mask) continue
-      const other = solve(mask ^ c.mask),
-        weight = other.weight + c.weight
-      if (weight > best.weight)
-        best = {
-          weight,
-          used: c.meld.tiles.length + other.used,
-          score: other.score + c.score,
-          melds: [c.meld, ...other.melds],
-        }
-    }
+    const options = choices[31 - Math.clz32(bit)]
+    if (options)
+      for (const c of options) {
+        if ((c.mask & mask) !== c.mask || c.skipIfAvailable & mask) continue
+        const other = solve(mask ^ c.mask),
+          weight = other.weight + c.weight
+        if (weight > best.weight)
+          best = {
+            weight,
+            used: c.tiles.length + other.used,
+            score: other.score + c.shape.score,
+            head: c,
+            tail: other,
+          }
+      }
     memo.set(mask, best)
     return best
   }
@@ -214,14 +250,48 @@ export function plan(
       if (alt.weight > result.weight) result = alt
     }
   }
-  return need && result.weight < 1000000 ? empty : result
+  if (need && result.weight < 1000000) result = empty
+  const melds: Meld[] = []
+  for (let node: Best | undefined = result; node?.head; node = node.tail) {
+    const { shape, tiles } = node.head
+    // attach() can extend a meld in place, so never leak template faces.
+    melds.push({ kind: shape.kind, faces: [...shape.faces], tiles })
+  }
+  const { weight, used, score } = result
+  const plan = { weight, used, score, melds }
+  return plan
 }
 
 export function remaining(hand: number[], p: Plan) {
   const used = new Set(p.melds.flatMap((m) => m.tiles))
   return hand.filter((t) => !used.has(t))
 }
-export function ready(g: Game, pair = false, hand = g.hands[g.turn], must?: number) {
+// Only inspect the active player's rack and public information. Clients
+// preview these groups; the server always checks the submitted physical IDs.
+function candidate101(g: Game, pair: boolean, hand: number[], must?: number) {
+  const best = plan(hand, g.wild, '101', pair, true, must)
+  if (pair || best.used === hand.length - 1 || !best.used) return best
+  // A joker in a high set can outscore a complete low run.
+  const full = plan(hand, g.wild, '101', false, true, must, true)
+  return full.used === hand.length - 1 ? full : best
+}
+function allows101(g: Game, p: Plan, pair: boolean) {
+  const opened = g.opened[g.turn]
+  if (!p.used) return false
+  if (opened) return pair ? g.opened.includes('pair') : opened === 'run'
+  return pair ? p.used >= 10 : p.score >= 101 || p.used === 21
+}
+export function opening101(g: Game, preferPairs = false) {
+  if (g.mode !== '101' || !g.drawn || g.winner !== null) return null
+  const hand = g.hands[g.turn]
+  const runs = candidate101(g, false, hand, g.pendingSide)
+  const pairs = candidate101(g, true, hand, g.pendingSide)
+  const canRun = allows101(g, runs, false)
+  const canPair = allows101(g, pairs, true)
+  const choice = canPair && (!canRun || preferPairs) ? pairs : canRun ? runs : null
+  return { score: runs.score, pairs: pairs.melds.length, choice, pair: choice === pairs }
+}
+export function ready(g: Game, pair = false, hand = g.hands[g.turn], must = g.pendingSide) {
   const opened = g.opened[g.turn]
   if (
     g.mode !== '101' ||
@@ -229,8 +299,8 @@ export function ready(g: Game, pair = false, hand = g.hands[g.turn], must?: numb
     (pair && opened === 'run' && !g.opened.includes('pair'))
   )
     return null
-  const p = plan(hand, g.wild, g.mode, pair, true, must)
-  return p.used && (opened || (pair ? p.used >= 10 : p.score >= 101 || p.used === 21)) ? p : null
+  const p = candidate101(g, pair, hand, must)
+  return allows101(g, p, pair) ? p : null
 }
 function lay(g: Game, p: Plan) {
   const i = g.turn
@@ -241,6 +311,9 @@ function lay(g: Game, p: Plan) {
   g.hands[i] = remaining(g.hands[i], p)
   g.pile.push(...p.melds)
   g.laid[i].push(...p.melds.flatMap((m) => m.tiles))
+  delete g.pendingSide
+  // With 21 tiles, pair players need at least one open run/set to finish.
+  if (g.opened.every((kind) => kind === 'pair')) voidDeal(g, 'Herkes çift açtı. El tekrarlanacak.')
 }
 export function openHand(g: Game, pair = false) {
   if (g.winner !== null || !g.drawn) return false
@@ -249,7 +322,7 @@ export function openHand(g: Game, pair = false) {
   lay(g, p)
   return true
 }
-// Human 101 players declare their own groups. Never search the rack on their behalf.
+// Validate the explicitly confirmed groups, including the final discard reserve.
 export function declare(g: Game, groups: number[][]) {
   const i = g.turn,
     hand = g.hands[i]
@@ -272,19 +345,31 @@ export function declare(g: Game, groups: number[][]) {
     !tiles.every((t) => hand.includes(t))
   )
     return false
-  if (g.pendingSide !== undefined && !tiles.includes(g.pendingSide)) return false
+  const side = g.pendingSide
+  // Identical physical copies are interchangeable, but a printed joker
+  // must never pay the obligation to use a real joker (or vice versa).
+  if (
+    side !== undefined &&
+    !tiles.some((t) => t >= 104 === side >= 104 && faceOf(t, g.wild) === faceOf(side, g.wild))
+  )
+    return false
   if ((!pair && opened === 'pair') || (pair && opened === 'run' && !g.opened.includes('pair'))) return false
   const melds: Meld[] = []
   let score = 0
   for (const group of groups) {
     if ((group.length === 2) !== pair) return false
-    const p = plan(group, g.wild, '101', pair)
+    const p = plan(group, g.wild, '101', pair, false, undefined, true)
     if (p.used !== group.length) return false
     // A long declared run is one continuous run, not several unrelated sets.
     if (p.melds.length !== 1) {
       const fixed = group.filter((t) => !isWild(t, g.wild)).map((t) => faceOf(t, g.wild))
       const high = Math.min(color(fixed[0]) * 13 + 12, Math.min(...fixed) + group.length - 1)
-      if (new Set(fixed).size !== fixed.length || Math.max(...fixed) > high) return false
+      if (
+        fixed.some((f) => color(f) !== color(fixed[0])) ||
+        new Set(fixed).size !== fixed.length ||
+        Math.max(...fixed) > high
+      )
+        return false
       const faces = Array.from({ length: group.length }, (_, n) => high - group.length + 1 + n)
       const jokers = group.filter((t) => isWild(t, g.wild))
       const ordered = faces.map(
@@ -299,7 +384,6 @@ export function declare(g: Game, groups: number[][]) {
   }
   if (!opened && (pair ? groups.length < 5 : score < 101 && tiles.length !== 21)) return false
   lay(g, { melds, score, used: tiles.length })
-  delete g.pendingSide
   return true
 }
 export function takeTile(g: Game, side = false) {
@@ -342,9 +426,75 @@ function extension(g: Game, tile: number) {
     if (m.kind === 'set' && m.faces.length === 3) {
       const extra = [0, 13, 26, 39].map((x) => x + (first % 13)).find((v) => !m.faces.includes(v))!
       if (wild || f === extra) return { m, f: extra, left: false }
+      // A joker in a three-colour set has no fixed suit until the fourth tile.
+      const index = m.faces.indexOf(f)
+      if (index >= 0 && isWild(m.tiles[index], g.wild))
+        return { m, f, left: false, reassign: { index, extra } }
     }
   }
   return null
+}
+// Only a fixed joker can be exchanged. A three-colour set has two possible
+// missing suits. A four-colour set with two jokers is ambiguous too.
+export function exchangeableJoker(g: Game, tile: number) {
+  const seat = g.turn
+  if (
+    g.mode !== '101' ||
+    g.winner !== null ||
+    !g.drawn ||
+    !g.opened[seat] ||
+    !g.hands[seat].includes(tile) ||
+    isWild(tile, g.wild) ||
+    (g.pendingSide !== undefined && g.pendingSide !== tile)
+  )
+    return null
+  const face = faceOf(tile, g.wild)
+  for (const meld of g.pile) {
+    if (
+      meld.kind === 'pair' ||
+      (meld.kind === 'set' &&
+        (meld.tiles.length !== 4 || meld.tiles.filter((t) => isWild(t, g.wild)).length !== 1))
+    )
+      continue
+    const slot = meld.faces.indexOf(face)
+    if (slot >= 0 && isWild(meld.tiles[slot], g.wild)) return { meld, slot }
+  }
+  return null
+}
+export function exchangeJoker(g: Game, tile: number) {
+  const target = exchangeableJoker(g, tile)
+  if (!target) return false
+  const { meld, slot } = target
+  const joker = meld.tiles[slot]
+  const prior = g.laid.find((tiles) => tiles.includes(joker))
+  if (!prior) return false
+  const hand = g.hands[g.turn]
+  hand[hand.indexOf(tile)] = joker
+  meld.tiles[slot] = tile
+  prior.splice(prior.indexOf(joker), 1)
+  g.laid[g.turn].push(tile)
+  g.last = joker
+  delete g.pendingSide
+  return true
+}
+export function discardPenalty(g: Game, tile: number) {
+  return g.mode === '101' &&
+    g.drawn &&
+    g.winner === null &&
+    g.pendingSide === undefined &&
+    g.hands[g.turn].length > 1 &&
+    g.hands[g.turn].includes(tile) &&
+    (isWild(tile, g.wild) || extension(g, tile))
+    ? 101
+    : 0
+}
+export function suggestedAttachment(g: Game) {
+  if (g.mode !== '101' || !g.drawn || g.winner !== null || !g.opened[g.turn]) return undefined
+  const hand = g.hands[g.turn]
+  if (hand.length < 2) return undefined
+  return hand.find(
+    (t) => (g.pendingSide === undefined || g.pendingSide === t) && !isWild(t, g.wild) && extension(g, t),
+  )
 }
 export function attach(g: Game, tile: number) {
   const hand = g.hands[g.turn]
@@ -356,6 +506,7 @@ export function attach(g: Game, tile: number) {
   delete g.pendingSide
   hand.splice(hand.indexOf(tile), 1)
   g.laid[g.turn].push(tile)
+  if (e.reassign) e.m.faces[e.reassign.index] = e.reassign.extra
   if (e.left) {
     e.m.faces.unshift(e.f)
     e.m.tiles.unshift(tile)
@@ -388,11 +539,20 @@ export function draw(g: Game, side = false) {
   } else h.push(t)
   if (side) g.discards[(g.turn + 3) % 4].pop()
   else g.stock.pop()
+  if (g.winner !== null) return true
   g.drawn = true
   g.last = t
   return true
 }
+function voidDeal(g: Game, reason: string) {
+  g.winner = -1
+  g.redeal = true
+  g.reason = reason
+  g.drawn = false
+}
 function settle(g: Game, winner: number, pair = false, wild = false) {
+  if (g.mode === '101' && winner < 0 && !g.stock.length && g.opened.every((v) => !v))
+    return voidDeal(g, 'Kimse açmadı. El tekrarlanacak.')
   g.winner = winner
   const crack = pair || wild,
     factor = (pair ? 2 : 1) * (wild ? 2 : 1)
@@ -410,7 +570,11 @@ function settle(g: Game, winner: number, pair = false, wild = false) {
           ? 'Çifte bitiş'
           : 'Normal bitiş'
   if (g.mode === '101') {
-    const handFinish = winner >= 0 && g.openedAt[winner] === g.moves - 1
+    const handFinish =
+      winner >= 0 &&
+      g.openedAt[winner] === g.moves - 1 &&
+      g.opened.every((kind, seat) => seat === winner || !kind)
+    if (handFinish) g.reason = wild ? 'Elden okeyle bitiş' : 'Elden bitiş'
     const multiplier = (wild ? 2 : 1) * (handFinish ? 2 : 1) * (pair ? 2 : 1)
     g.scores = g.scores.map((n, i) => {
       const left = g.hands[i].reduce((v, t) => v + (isWild(t, g.wild) ? 101 : rank(faceOf(t, g.wild))), 0)
@@ -429,30 +593,62 @@ function settle(g: Game, winner: number, pair = false, wild = false) {
     }
   }
 }
-// Also used by web quick play before asking for confirmation. Never mutate the hand here.
-export function discardOutcome(g: Game, tile: number, waitForJoker = false) {
+// Prefer breaking the pot. Leave the suggested discard on the rack until
+// the player acts, even when the opening deal already wins.
+export function canakFinish(g: Game) {
+  if (g.mode !== 'canak' || !g.drawn || g.winner !== null) return null
+  const hand = g.hands[g.turn]
+  if (hand.length !== 15) return null
+  const joker = hand.find((t) => isWild(t, g.wild))
+  if (joker !== undefined && discardOutcome(g, joker).finish) return { tile: joker, crack: true }
+  for (const pair of [true, false]) {
+    const p = plan(hand, g.wild, g.mode, pair, true)
+    if (p.used === 14) return { tile: remaining(hand, p)[0], crack: pair }
+  }
+  return null
+}
+
+// A deliberate centre drop can declare an entire 101 hand. It cannot
+// silently extend someone else's meld or consume the chosen last tile.
+function closing101(g: Game, rest: number[]) {
+  if (!rest.length || (g.pendingSide !== undefined && !rest.includes(g.pendingSide))) return null
+  for (const pair of [false, true]) {
+    const p = plan(rest, g.wild, '101', pair, false, undefined, true)
+    if (p.used === rest.length && allows101(g, p, pair)) return p
+  }
+  return null
+}
+
+// Also used by quick play before asking for confirmation. Never mutate the hand here.
+export function discardOutcome(g: Game, tile: number, waitForJoker = false, finishOnly = false) {
   const i = g.turn
   const h = g.hands[i].filter((t) => t !== tile)
   const hundred = g.mode === '101'
   const pairs = hundred ? null : plan(h, g.wild, g.mode, true)
   const pair = hundred ? g.opened[i] === 'pair' : pairs?.used === 14
   const groups = hundred ? null : pair ? pairs : plan(h, g.wild, g.mode)
-  const win = hundred ? h.length === 0 : groups?.used === 14
+  const closing = hundred && finishOnly ? closing101(g, h) : null
+  const win = hundred ? h.length === 0 || !!closing : groups?.used === 14
   const joker = isWild(tile, g.wild)
   // A deliberate one-discard choice. It does not expose a winning hand or
   // change 101, a seven-pair win, a joker finish, or the final stock draw.
   const wait =
     waitForJoker && !hundred && !pair && !joker && g.stock.length > 0 && h.some((t) => isWild(t, g.wild))
-  return { hundred, pair, groups, joker, finish: win && !wait }
+  const legal =
+    g.winner === null && g.drawn && g.hands[i].includes(tile) && (g.pendingSide === undefined || !!closing)
+  return { hundred, pair, groups, joker, closing, finish: legal && win && !wait }
 }
 
 export function discard(g: Game, tile: number, waitForJoker = false, finishOnly = false) {
-  const i = g.turn,
-    h = g.hands[i]
-  if (g.winner !== null || g.pendingSide !== undefined || !g.drawn || !h.includes(tile)) return false
-  const { hundred, pair, groups, joker, finish } = discardOutcome(g, tile, waitForJoker)
+  const i = g.turn
+  if (g.winner !== null || !g.drawn || !g.hands[i].includes(tile)) return false
+  if (g.pendingSide !== undefined && !finishOnly) return false
+  const { hundred, pair, groups, joker, finish, closing } = discardOutcome(g, tile, waitForJoker, finishOnly)
   // A centre drop is an attempt to finish. Never downgrade it to a discard.
   if (finishOnly && !finish) return false
+  if (closing) lay(g, closing)
+  if (!finish && hundred) g.penalties[i] += discardPenalty(g, tile)
+  const h = g.hands[i]
   h.splice(h.indexOf(tile), 1)
   g.discards[i].push(tile)
   g.moves++
@@ -467,7 +663,6 @@ export function discard(g: Game, tile: number, waitForJoker = false, finishOnly 
       : { groups: groups!.melds, last: tile }
     settle(g, i, pair, joker)
   } else {
-    if (hundred && (joker || extension(g, tile))) g.penalties[i] += 101
     if (!g.stock.length || g.moves > 220) settle(g, -1)
     else g.turn = (i + 1) % 4
   }
@@ -478,22 +673,8 @@ function finishWithJoker(g: Game) {
   const h = g.hands[g.turn]
   const joker = h.find((t) => isWild(t, g.wild))
   if (joker === undefined) return false
+  if (g.mode === '101') return discard(g, joker, false, true)
   const rest = h.filter((t) => t !== joker)
-  if (g.mode === '101') {
-    if (!rest.length) return discard(g, joker)
-    for (const pair of [false, true]) {
-      const p = plan(rest, g.wild, g.mode, pair)
-      if (
-        p.used === rest.length &&
-        declare(
-          g,
-          p.melds.map((m) => m.tiles),
-        )
-      )
-        return discard(g, joker)
-    }
-    return false
-  }
   if (plan(rest, g.wild, g.mode).used === 14 || plan(rest, g.wild, g.mode, true).used === 14)
     return discard(g, joker)
   return false
@@ -527,7 +708,17 @@ function chooseDiscard(g: Game, level: BotLevel, h: number[], last: number | nul
         (nextDiscards.some((x) => faceOf(x, g.wild) === faceOf(t, g.wild)) ? 1.5 : 0)
       : 0) +
     rank(faceOf(t, g.wild)) * (g.mode === '101' && !g.opened[i] && g.stock.length > 8 ? 0.14 : -0.04)
-  return { tile: options.sort((a, b) => cost(a) - cost(b))[0], wins }
+  // Only the minimum is needed. Keep the first candidate in case of a tie.
+  let tile = options[0],
+    minimum = Infinity
+  for (const candidate of options) {
+    const value = cost(candidate)
+    if (value < minimum) {
+      tile = candidate
+      minimum = value
+    }
+  }
+  return { tile, wins }
 }
 
 export function autoTurn(g: Game, level: BotLevel = 'normal') {
@@ -570,7 +761,7 @@ export function autoTurn(g: Game, level: BotLevel = 'normal') {
     // A side draw in 101 is legal only when immediately used on the table.
     if (!g.drawn && (g.mode !== '101' || !draw(g, true))) draw(g)
   }
-  if (finishWithJoker(g)) return
+  if (g.winner !== null || finishWithJoker(g)) return
   if (g.mode === '101') {
     while (
       openHand(g) ||
@@ -578,6 +769,7 @@ export function autoTurn(g: Game, level: BotLevel = 'normal') {
       g.hands[i].some((t) => !isWild(t, g.wild) && attach(g, t)) ||
       g.hands[i].some((t) => isWild(t, g.wild) && attach(g, t))
     ) {
+      if (g.winner !== null) return
       // Attach natural tiles first to reserve a possible joker finish.
       if (finishWithJoker(g)) return
     }

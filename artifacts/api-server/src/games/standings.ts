@@ -149,6 +149,29 @@ export async function relations(id: string) {
     fans: r.rows.filter((r) => r.following_id === id).map((r) => String(r.follower_id)),
   }
 }
+type Activity = {
+  hand: string
+  mode: Mode | 'frekans'
+  seats: number
+  guests: number
+  ranked: boolean
+  radio: boolean
+  status: 'playing' | 'left' | 'finished'
+}
+
+async function writeActivity(rows: Activity[]) {
+  await getPostgresPool().query(
+    `INSERT INTO game_activity(hand_id,mode,guest,status,network,seats,guests,ranked,with_radio)
+     SELECT hand,mode,false,status,true,seats,guests,ranked,radio FROM jsonb_to_recordset($1::jsonb)
+       AS a(hand uuid,mode text,status text,seats int,guests int,ranked boolean,radio boolean)
+     ON CONFLICT(hand_id) DO UPDATE SET last_seen=now(),seats=excluded.seats,
+       guests=excluded.guests,status=excluded.status,ranked=excluded.ranked,
+       with_radio=game_activity.with_radio OR excluded.with_radio
+     WHERE game_activity.network AND game_activity.status='playing'`,
+    [JSON.stringify(rows)],
+  )
+}
+
 export async function trackTable(
   hand: string,
   mode: Mode | 'frekans',
@@ -158,11 +181,34 @@ export async function trackTable(
   radio: boolean,
   status: 'playing' | 'left' | 'finished',
 ) {
-  await getPostgresPool().query(
-    `INSERT INTO game_activity(hand_id,mode,guest,status,network,seats,guests,ranked,with_radio)
- VALUES($1,$2,false,$3,true,$4,$5,$6,$7) ON CONFLICT(hand_id) DO UPDATE SET last_seen=now(),seats=excluded.seats,
- guests=excluded.guests,status=excluded.status,ranked=excluded.ranked,with_radio=game_activity.with_radio OR excluded.with_radio
- WHERE game_activity.network AND game_activity.status='playing'`,
-    [hand, mode, status, seats, guests, ranked, radio],
-  )
+  await writeActivity([{ hand, mode, seats, guests, ranked, radio, status }])
+}
+
+// Activity is a current-state row per hand. Joining three seats in one tick
+// should not queue three additional DB connections behind every game move.
+export function tableActivity() {
+  const pending = new Map<string, Activity>()
+  let running: Promise<void> | undefined
+  function record(row: Activity) {
+    const prior = pending.get(row.hand)
+    if (prior && prior.status !== 'playing') return
+    pending.set(row.hand, prior?.radio ? { ...row, radio: true } : row)
+    running ??= new Promise<void>((resolve) => setImmediate(resolve)).then(async () => {
+      while (pending.size) {
+        const batch: Activity[] = []
+        for (const [id, event] of pending) {
+          batch.push(event)
+          pending.delete(id)
+          if (batch.length === 64) break
+        }
+        try {
+          await writeActivity(batch)
+        } catch {
+          console.warn('Game activity write unavailable')
+        }
+      }
+      running = undefined
+    })
+  }
+  return { record, flush: () => running ?? Promise.resolve() }
 }

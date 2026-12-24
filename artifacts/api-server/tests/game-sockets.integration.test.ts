@@ -2,7 +2,7 @@ import test, { mock } from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
-import { randomUUID } from 'node:crypto'
+import { randomUUID, randomInt } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { initializeGameFixture } from './games-fixture'
 import { WebSocket } from 'ws'
@@ -26,9 +26,14 @@ test(
     const runtime = await import('../src/postgres-runtime')
     const pool = runtime.getPostgresPool()
     const pushes: any[] = []
-    const wss = gameSockets(750, async (to, payload) => {
-      pushes.push({ to, ...payload })
-    })
+    let ordered = false
+    const wss = gameSockets(
+      750,
+      async (to, payload) => {
+        pushes.push({ to, ...payload })
+      },
+      () => (ordered ? 0.99999 : randomInt(0x100000000) / 0x100000000),
+    )
     const server = createServer()
     server.on('upgrade', (req, socket, head) =>
       wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req)),
@@ -89,6 +94,16 @@ test(
         await person.wait('lobby')
         people.push(person)
       }
+      // Revoke a live token between heartbeats. Every active registration
+      // must still be revalidated as checks are spread across the interval.
+      await pool.query(
+        "insert into users(id,username,is_public_profile,status) values ('expiring','expiring',true,'active')",
+      )
+      await pool.query("insert into auth_tokens(token,user_id) values ('expiring-token','expiring')")
+      const expiring = await open('expiring-token', true)
+      await expiring.wait('welcome')
+      const expiration = once(expiring.ws, 'close', { signal: AbortSignal.timeout(27_000) })
+      await pool.query("update auth_tokens set is_revoked=true where user_id='expiring'")
       await pool.query("INSERT INTO auth_tokens(token,user_id,is_revoked) VALUES('revoked','member0',true)")
       const revoked = await open('revoked')
       assert.equal((await once(revoked.ws, 'close'))[0], 1008)
@@ -165,7 +180,44 @@ test(
       await guest.wait('left')
       const lateMs = Number(process.env.GAME_TEST_JOIN_DELAY_MS || 40)
       await delay(lateMs)
-      for (const q of people.slice(1)) q.emit('match', { mode: 'classic' })
+      await t.test('two members and two bots allow one speaker with a silent listener', async () => {
+        const previousSecret = process.env.MEGA_TURN_SECRET
+        const previousUrls = process.env.MEGA_TURN_URLS
+        try {
+          process.env.MEGA_TURN_SECRET = randomUUID()
+          process.env.MEGA_TURN_URLS = 'turn:voice.test:3478'
+          const listener = people[1]
+          listener.emit('match', { mode: 'classic' })
+          const pair = await Promise.all(
+            [host, listener].map(
+              async (player) =>
+                (await player.wait('table', (m) => m.table.seated === 2 && m.table.ice?.length)).table,
+            ),
+          )
+          assert.ok(pair.every((v) => v.id === free.id && v.people.filter((p: any) => p.bot).length === 2))
+          assert.notEqual(pair[0].ice[0].username, pair[1].ice[0].username)
+          listener.emit('audio', { table: free.id, ready: true, mic: false })
+          host.emit('audio', { table: free.id, ready: true, mic: true })
+          const view = (
+            await listener.wait(
+              'table',
+              (m) =>
+                m.table.people[0].ready &&
+                m.table.people.some((p: any) => p.id === pair[0].people[0].id && p.mic),
+            )
+          ).table
+          assert.equal(view.people[0].mic, false)
+          for (const player of [host, listener])
+            player.emit('audio', { table: free.id, ready: false, mic: false })
+          await host.wait('table', (m) => m.table.people.every((p: any) => !p.ready))
+        } finally {
+          if (previousSecret === undefined) delete process.env.MEGA_TURN_SECRET
+          else process.env.MEGA_TURN_SECRET = previousSecret
+          if (previousUrls === undefined) delete process.env.MEGA_TURN_URLS
+          else process.env.MEGA_TURN_URLS = previousUrls
+        }
+      })
+      for (const q of people.slice(2)) q.emit('match', { mode: 'classic' })
       const joinedFree = await Promise.all(
         people.map(async (q) => (await q.wait('table', (m) => m.table.seated === 4)).table),
       )
@@ -218,6 +270,8 @@ test(
       }
       assert.equal((await pool.query('SELECT count(*)::int AS n FROM game_league_hands')).rows[0].n, 0)
 
+      // End the 24-message window containing voice setup before the invitation burst.
+      await delay(1050)
       // No reconnect is required on the other device after leaving. Protect the
       // queue too, including concurrent joins that both await profile lookups.
       phone.emit('standings')
@@ -704,6 +758,9 @@ test(
       assert.deepEqual(waitingList.waiting, { classic: 0, '101': 3, canak: 0 })
       host.emit('match', { mode: '101' })
       await host.wait('error', (m) => m.error.includes('lig sırasından'))
+      // A scored stock exhaustion requires a real opening. With this deal
+      // the starter holds 1..22 and can declare two known runs for 111.
+      ordered = true
       people[3].emit('ranked', { mode: '101' })
       const start = await Promise.all(
         people.map(async (p) => (await p.wait('table', (m) => m.table.ranked)).table),
@@ -732,7 +789,16 @@ test(
         const player = states.findIndex((v) => v.state.turn === 0)
         const g = states[player].state
         if (g.winner !== null) break
-        people[player].emit(g.drawn ? 'discard' : 'draw', { table, rev, tile: g.hands[0][0] })
+        if (rev === 0)
+          people[player].emit('open', {
+            table,
+            rev,
+            groups: [
+              [5, 6, 7, 8, 9, 10, 11, 12],
+              [17, 18, 19, 20, 21],
+            ],
+          })
+        else people[player].emit(g.drawn ? 'discard' : 'draw', { table, rev, tile: g.hands[0][0] })
         states = await Promise.all(
           people.map(async (p) => (await p.wait('table', (m) => m.table.rev === rev + 1)).table),
         )
@@ -774,9 +840,43 @@ test(
       assert.equal(rematch.ranked, false)
       assert.equal(rematch.state.seriesHand, 2)
       assert.equal(rematch.votes, 0)
-      host.emit('block', { table, round: 2, id: rematch.people[1].id })
+      // Keep the second high-speed hand in its own per-connection message window.
+      await delay(1050)
+      // Nobody opens this time. The same hand must be replayed and the
+      // previous score must survive without another league appearance.
+      states = await Promise.all(
+        people.map(async (p) =>
+          p === host
+            ? rematch
+            : (await p.wait('table', (m) => m.table.id === table && m.table.state.round === 2)).table,
+        ),
+      )
+      for (let move = 0; move < 41; move++) {
+        const player = states.findIndex((v) => v.state.turn === 0)
+        const { state: g, rev } = states[player]
+        people[player].emit(g.drawn ? 'discard' : 'draw', { table, rev, tile: g.hands[0][0] })
+        states = await Promise.all(
+          people.map(
+            async (p) =>
+              (await p.wait('table', (m) => m.table.id === table && m.table.rev === rev + 1)).table,
+          ),
+        )
+      }
+      assert.ok(states.every((s) => s.state.redeal && s.state.winner === -1 && s.award == null))
+      for (const player of people) player.emit('again', { table, rev: states[0].rev })
+      const repeatedHand = (await host.wait('table', (m) => m.table.state.round === 3)).table
+      assert.equal(repeatedHand.state.turn, rematch.state.turn)
+      assert.equal(repeatedHand.state.seriesHand, 2)
+      assert.deepEqual(repeatedHand.state.scores, rematch.state.scores)
+      assert.equal(
+        (await pool.query("SELECT count(*)::int AS n FROM game_league_totals WHERE games=1 AND mode='101'"))
+          .rows[0].n,
+        4,
+      )
+      host.emit('block', { table, round: 3, id: repeatedHand.people[1].id })
       assert.equal((await host.wait('left')).blocked, true)
       assert.equal((await pool.query("SELECT * FROM direct_chat_blocks WHERE user_id='member0'")).rowCount, 1)
+      assert.equal((await expiration)[0], 1008)
     } finally {
       all.forEach((ws) => ws.terminate())
       for (const ws of wss.clients) ws.terminate()

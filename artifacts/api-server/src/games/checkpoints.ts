@@ -76,12 +76,23 @@ export function checkpoints() {
       writes.push({ id, body, done, fail })
     })
   }
+  // The checkpoint contains the entire state. Coalesce only writes which
+  // have not started yet; all their callers still wait for the newest commit.
+  const queued = new Map<string, { body: string | null }>()
   function save(id: string, data?: Snapshot) {
     const body = data ? JSON.stringify(data) : null
+    const slot = queued.get(id)
+    if (slot) {
+      slot.body = body
+      return pending.get(id)!
+    }
+    const job = { body }
+    queued.set(id, job)
     const next = (pending.get(id) ?? Promise.resolve())
       .then(async () => {
-        if (!body) await getPostgresPool().query('delete from game_checkpoints where room=$1', [id])
-        else await enqueue(id, body)
+        queued.delete(id)
+        if (!job.body) await getPostgresPool().query('delete from game_checkpoints where room=$1', [id])
+        else await enqueue(id, job.body)
       })
       .catch(() => {
         console.warn('Game checkpoint write unavailable')
