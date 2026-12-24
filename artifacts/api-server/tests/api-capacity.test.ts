@@ -6,7 +6,7 @@ import type { Server } from 'node:http';
 import { test } from 'node:test';
 import express from 'express';
 import { createProxyMiddleware } from 'http-proxy-middleware';
-import { apiConnectionSnapshot, createAuthApiLimiter, createGlobalApiLimiter, readApiCapacityConfig } from '../src/lib/api-capacity';
+import { apiConnectionSnapshot, poolSnapshot, createAuthApiLimiter, createGlobalApiLimiter, readApiCapacityConfig } from '../src/lib/api-capacity';
 
 async function fixture(requestsPerMinute = 600) {
   const app = express();
@@ -141,6 +141,7 @@ test('auth keeps ten failed attempts per fifteen minutes, discounts success and 
 test('health reports actual aggregate TCP/WS counts without exposing private peer data', async () => {
   const f = await fixture(), server = Object.assign(f.server, {
     maxConnections: 321,
+    gameWss: { clients: new Set(['private-player']) },
     metadataWss: { clients: new Set(['private-metadata-user']) },
     castWss: { clients: new Set(['private-cast-ticket']) },
     chatWss: { clients: new Set(['private-chat-session', 'private-other-session']) },
@@ -152,12 +153,17 @@ test('health reports actual aggregate TCP/WS counts without exposing private pee
     const result = await apiConnectionSnapshot(server, { maxConnections: 300, requestsPerMinute: 600 });
     assert.equal(result.active, 1);
     assert.equal(result.limit, 321);
-    assert.deepEqual(result.websocket, { metadata: 1, cast: 1, chat: 2 });
+    assert.deepEqual(result.websocket, { metadata: 1, cast: 1, chat: 2, games: 1 });
     assert.doesNotMatch(JSON.stringify(result), /private-/);
     assert.deepEqual(await apiConnectionSnapshot(undefined, { maxConnections: 300, requestsPerMinute: 600 }), {
-      active: null, limit: 300, perIpRequestsPerMinute: 600, websocket: { metadata: 0, cast: 0, chat: 0 },
+      games: undefined, active: null, limit: 300, perIpRequestsPerMinute: 600, websocket: { metadata: 0, cast: 0, chat: 0, games: 0 },
     });
   } finally { socket.destroy(); await f.close(); }
+});
+
+test('pool pressure reports counts only, without configuration, queries or clients', () => {
+  const pool = { totalCount: 9, idleCount: 2, waitingCount: 4, options: { password: 'private-test' } };
+  assert.deepEqual(poolSnapshot(pool), { total: 9, idle: 2, waiting: 4 });
 });
 
 test('connection count errors stay non-sensitive and do not fail the health response', async () => {
@@ -175,4 +181,7 @@ test('the production entrypoint applies the same tested limits and preserves the
   assert.match(source, /server\.maxConnections = apiCapacity\.maxConnections/);
   assert.match(source, /connections: await apiConnectionSnapshot/);
   assert.doesNotMatch(source, /SEARCH_BOT_RE/);
+  const health = source.slice(source.indexOf("app.get(['/healthz'"), source.indexOf("app.get('/readyz'"));
+  assert.match(health, /poolSnapshot/);
+  assert.doesNotMatch(health, /execArgv|postgres\.error|ldPreload:|mallocConf:|activeOperations:/);
 });

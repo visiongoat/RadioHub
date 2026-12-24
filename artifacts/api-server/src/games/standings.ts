@@ -1,5 +1,6 @@
 import { getPostgresPool } from '../postgres-runtime'
 import type { Mode } from './okey'
+import { leagueChanges } from './leagueQueue'
 
 export interface Competitor {
   id: string
@@ -8,19 +9,18 @@ export interface Competitor {
 export const seasonKey = () => new Date().toISOString().slice(0, 7)
 export async function settleHand(
   hand: string,
-  mode: Mode,
-  players: Competitor[],
+  mode: Mode | 'frekans',
+  players: (Competitor | null)[],
   winner: number,
   finish?: { joker: boolean; pot: number },
 ) {
-  if (
-    players.length !== 4 ||
-    new Set(players.map((p) => p.id)).size !== 4 ||
-    !Number.isInteger(winner) ||
-    winner < -1 ||
-    winner > 3
+  const changes = leagueChanges(
+    players.map((p) => (p === null ? null : p.id)),
+    winner,
+    mode,
   )
-    throw new Error('Invalid seats')
+  if (!changes) throw new Error('Invalid seats')
+  const members = [...players.entries()].filter((pair): pair is [number, Competitor] => pair[1] !== null)
   const db = await getPostgresPool().connect()
   const month = seasonKey()
   try {
@@ -33,11 +33,11 @@ export async function settleHand(
       await db.query('ROLLBACK')
       return
     }
-    const awards: number[] = []
-    for (const [seat, player] of [...players.entries()].sort((a, b) => a[1].id.localeCompare(b[1].id))) {
+    const awards: number[] = [0, 0, 0, 0]
+    for (const [seat, player] of members.sort((a, b) => a[1].id.localeCompare(b[1].id))) {
       const keys = [month, mode, player.id]
       const win = seat === winner
-      const change = winner === -1 ? 0 : win ? 12 : -4
+      const change = changes[seat]
       await db.query(
         'INSERT INTO game_league_totals(season,mode,user_id,country) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING',
         [...keys, player.country],
@@ -103,7 +103,7 @@ export async function rankings(month: string) {
       photo: -1,
       stats: {} as Profile['stats'],
     }
-    person.stats[row.mode as Mode] = {
+    person.stats[row.mode as Mode | 'frekans'] = {
       country: row.country,
       wins: row.wins,
       jokerWins: row.joker_wins,
@@ -116,6 +116,7 @@ export async function rankings(month: string) {
   return map
 }
 export type Profile = {
+  premium?: boolean
   id: string
   name: string
   avatar?: string
@@ -126,7 +127,7 @@ export type Profile = {
   private?: boolean
   stats: Partial<
     Record<
-      Mode,
+      Mode | 'frekans',
       {
         country: string | null
         points: number
@@ -148,6 +149,29 @@ export async function relations(id: string) {
     fans: r.rows.filter((r) => r.following_id === id).map((r) => String(r.follower_id)),
   }
 }
+type Activity = {
+  hand: string
+  mode: Mode | 'frekans'
+  seats: number
+  guests: number
+  ranked: boolean
+  radio: boolean
+  status: 'playing' | 'left' | 'finished'
+}
+
+async function writeActivity(rows: Activity[]) {
+  await getPostgresPool().query(
+    `INSERT INTO game_activity(hand_id,mode,guest,status,network,seats,guests,ranked,with_radio)
+     SELECT hand,mode,false,status,true,seats,guests,ranked,radio FROM jsonb_to_recordset($1::jsonb)
+       AS a(hand uuid,mode text,status text,seats int,guests int,ranked boolean,radio boolean)
+     ON CONFLICT(hand_id) DO UPDATE SET last_seen=now(),seats=excluded.seats,
+       guests=excluded.guests,status=excluded.status,ranked=excluded.ranked,
+       with_radio=game_activity.with_radio OR excluded.with_radio
+     WHERE game_activity.network AND game_activity.status='playing'`,
+    [JSON.stringify(rows)],
+  )
+}
+
 export async function trackTable(
   hand: string,
   mode: Mode | 'frekans',
@@ -157,11 +181,34 @@ export async function trackTable(
   radio: boolean,
   status: 'playing' | 'left' | 'finished',
 ) {
-  await getPostgresPool().query(
-    `INSERT INTO game_activity(hand_id,mode,guest,status,network,seats,guests,ranked,with_radio)
- VALUES($1,$2,false,$3,true,$4,$5,$6,$7) ON CONFLICT(hand_id) DO UPDATE SET last_seen=now(),seats=excluded.seats,
- guests=excluded.guests,status=excluded.status,with_radio=game_activity.with_radio OR excluded.with_radio
- WHERE game_activity.network AND game_activity.status='playing'`,
-    [hand, mode, status, seats, guests, ranked, radio],
-  )
+  await writeActivity([{ hand, mode, seats, guests, ranked, radio, status }])
+}
+
+// Activity is a current-state row per hand. Joining three seats in one tick
+// should not queue three additional DB connections behind every game move.
+export function tableActivity() {
+  const pending = new Map<string, Activity>()
+  let running: Promise<void> | undefined
+  function record(row: Activity) {
+    const prior = pending.get(row.hand)
+    if (prior && prior.status !== 'playing') return
+    pending.set(row.hand, prior?.radio ? { ...row, radio: true } : row)
+    running ??= new Promise<void>((resolve) => setImmediate(resolve)).then(async () => {
+      while (pending.size) {
+        const batch: Activity[] = []
+        for (const [id, event] of pending) {
+          batch.push(event)
+          pending.delete(id)
+          if (batch.length === 64) break
+        }
+        try {
+          await writeActivity(batch)
+        } catch {
+          console.warn('Game activity write unavailable')
+        }
+      }
+      running = undefined
+    })
+  }
+  return { record, flush: () => running ?? Promise.resolve() }
 }

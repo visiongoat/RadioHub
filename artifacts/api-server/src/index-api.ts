@@ -13,9 +13,11 @@ EventEmitter.defaultMaxListeners = 30;
 
 import express, { type Request, Response, NextFunction } from "express";
 import session from "express-session";
+import { createGameAdmission } from './games/admission';
+import { registerGameSession } from "./games/webSession";
 import compression from "compression";
 import crypto from "crypto";
-import { apiConnectionSnapshot, createAuthApiLimiter, createGlobalApiLimiter, readApiCapacityConfig } from './lib/api-capacity';
+import { apiConnectionSnapshot, poolSnapshot, createAuthApiLimiter, createGlobalApiLimiter, readApiCapacityConfig } from './lib/api-capacity';
 
 declare module "express-session" {
   interface SessionData {
@@ -170,12 +172,12 @@ app.get(['/healthz', '/health', '/api/health'], async (req, res) => {
     : null;
 
   res.status(postgres.status === 'connected' && startupReady ? 200 : 503).json({
+    connections: await apiConnectionSnapshot((app as any)._httpServer, apiCapacity),
     status: postgres.status === 'connected' && startupReady ? 'ok' : 'degraded',
     service: 'backend-api',
     version: '1.0.0',
     environment: process.env.NODE_ENV || 'development',
     timestamp: new Date().toISOString(),
-    connections: await apiConnectionSnapshot((app as any)._httpServer, apiCapacity),
     memory: {
       heapUsed: `${heapMB}MB`,
       heapTotal: `${heapTotalMB}MB`,
@@ -194,7 +196,9 @@ app.get(['/healthz', '/health', '/api/health'], async (req, res) => {
       engine: 'postgresql',
       status: postgres.status,
       latencyMs: postgres.latencyMs,
-      postgres,
+      // Public probes must never echo raw connection errors or credentials.
+      postgres: { enabled: postgres.enabled, status: postgres.status, latencyMs: postgres.latencyMs },
+      pool: postgres.status === 'connected' ? poolSnapshot(getPostgresPool()) : null,
       migration,
     },
     system: {
@@ -210,11 +214,10 @@ app.get(['/healthz', '/health', '/api/health'], async (req, res) => {
     node: {
       version: process.version,
       maxOldSpaceSize: '4096MB',
-      execArgv: process.execArgv,
       gcAvailable: typeof (globalThis as any).gc === 'function'
     },
     diagnostics: {
-      activeOperations: (() => { try { return getActiveOperations().slice(0, 10); } catch { return []; } })(),
+      activeOperationCount: getActiveOperations().length,
       gcStats: (() => { try { return getGcStats(); } catch { return {}; } })(),
       nativeMemoryMB: rssMB - heapTotalMB,
       activeHandles: (() => {
@@ -225,8 +228,6 @@ app.get(['/healthz', '/health', '/api/health'], async (req, res) => {
           return tc;
         } catch { return {}; }
       })(),
-      ldPreload: process.env.LD_PRELOAD || 'not set',
-      mallocConf: process.env.MALLOC_CONF || 'not set',
       allocator: process.env.LD_PRELOAD?.includes('jemalloc') ? 'jemalloc' : 'glibc'
     }
   });
@@ -478,7 +479,8 @@ logger.log(`🔐 API Session config: secure=${useSecureCookies}, NODE_ENV=${proc
 sessionConfig.store = new PostgresSessionStore(getPostgresPool());
 logger.log('🔐 Using PostgreSQL session store');
 
-app.use(session(sessionConfig));
+const sessionMiddleware = session(sessionConfig);
+app.use(sessionMiddleware);
 
 (async () => {
   initLogCollector();
@@ -492,13 +494,35 @@ app.use(session(sessionConfig));
   server.once('close', () => clearInterval(stationMailTimer));
   startupReady = true;
 
+  const gameAdmission = createGameAdmission(apiCapacity.maxConnections);
+  let pendingGames = 0;
   server.on('upgrade', async (request, socket, head) => {
-    const pathname = new URL(request.url || '', `http://${request.headers.host}`).pathname;
-
-    if (!startupReady || !(await postgresAvailable())) {
-      try { socket.write('HTTP/1.1 503 Service Unavailable\r\nConnection: close\r\n\r\n'); } finally { socket.destroy(); }
-      return;
+    const rejectUpgrade = (status: 400 | 403 | 429 | 503) => {
+      const phrase = { 400: 'Bad Request', 403: 'Forbidden', 429: 'Too Many Requests', 503: 'Service Unavailable' };
+      socket.end('HTTP/1.1 ' + status + ' ' + phrase[status] + '\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+    };
+    socket.once('error', () => socket.destroy());
+    let pathname: string;
+    try {
+      pathname = new URL(request.url || '', 'http://localhost').pathname;
+    } catch { return rejectUpgrade(400); }
+    if (!startupReady) return rejectUpgrade(503);
+    const games = pathname === '/ws/games' ? server.gameWss : undefined;
+    if (games) {
+      const rejection = gameAdmission.check(request, games.clients.size + pendingGames);
+      if (rejection) return rejectUpgrade(rejection);
+      pendingGames++;
     }
+    try {
+      if (!(await postgresAvailable()) || !startupReady) return rejectUpgrade(503);
+    } catch {
+      return rejectUpgrade(503);
+    } finally {
+      if (games) pendingGames--;
+    }
+    if (socket.destroyed) return;
+    // The health check can yield while other upgrades take the last free seats.
+    if (games && games.clients.size >= gameAdmission.limit) return rejectUpgrade(503);
 
     if (pathname === '/ws/metadata') {
       server.metadataWss.handleUpgrade(request, socket, head, (ws) => {
@@ -508,8 +532,8 @@ app.use(session(sessionConfig));
       server.castWss.handleUpgrade(request, socket, head, (ws) => {
         server.castWss.emit('connection', ws, request);
       });
-    } else if (pathname === '/ws/games' && server.gameWss) {
-      const games = server.gameWss;
+    } else if (games) {
+      registerGameSession(request, sessionMiddleware);
       games.handleUpgrade(request, socket, head, ws => games.emit('connection', ws, request));
     } else if (pathname === '/ws/chat') {
       server.chatWss.handleUpgrade(request, socket, head, (ws) => {
@@ -556,6 +580,18 @@ app.use(session(sessionConfig));
     let drainTimeout: ReturnType<typeof setTimeout> | undefined;
 
     try {
+      const gamesClosed = server.gameWss
+        ? new Promise<void>(resolve => server.gameWss!.once('close', resolve))
+        : undefined;
+      // The next deployment may already serve HTTP. Hand over room ownership
+      // as soon as the game sockets drain, independently of slow HTTP streams.
+      const gameDrain = setTimeout(() => {
+        for (const ws of server.gameWss?.clients ?? []) ws.terminate();
+      }, 1600);
+      const handoff = gamesClosed?.then(async () => {
+        clearTimeout(gameDrain);
+        await server.gameWss?.flush();
+      });
       // Close all WebSocket clients first so server.close() can resolve promptly.
       try {
         const wssList = [server.metadataWss, server.castWss, server.chatWss, server.gameWss].filter((w): w is NonNullable<typeof w> => !!w);
@@ -583,6 +619,9 @@ app.use(session(sessionConfig));
         });
       });
 
+      // Socket close handlers journal the last seat state. Finish outstanding
+      // league settlements and checkpoints before tearing down the pool.
+      await handoff;
       await closePostgres();
 
       clearTimeout(shutdownTimeout);

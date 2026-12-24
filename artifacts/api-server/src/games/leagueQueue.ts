@@ -1,18 +1,47 @@
 // Shared by the preview and API (tools/frekans/export-server.cjs).
-// A search owns at most one ticket. Only players who opted in to a casual
-// table share its deadline. A ranked-only player can still be the fourth.
-type Ticket<M> = { mode: M; until: number | null }
+// Keep the four physical seat indices, including null for each bot. The
+// server computes the result. A bot win counts as a hand but costs no points.
+export function leagueChanges(ids: (string | null)[], winner: number, mode: string = 'classic') {
+  const members = ids.filter((id): id is string => id !== null)
+  if (
+    ids.length !== 4 ||
+    members.length < (mode === 'frekans' ? 1 : 2) ||
+    members.some((id) => !id) ||
+    new Set(members).size !== members.length ||
+    !Number.isInteger(winner) ||
+    winner < -1 ||
+    winner > 3
+  )
+    return null
+  return ids.map((id, seat) => {
+    if (!id || !ids[winner]) return 0
+    return seat === winner ? 4 * Math.max(1, members.length - 1) : -4
+  })
+}
+
+// Eligibility follows the completed hand, independently of the matchmaking
+// route. Keep physical indices intact for late joins, guest seats and bot wins.
+export function leagueParticipants<T extends { id: string; private?: boolean; guest?: boolean }>(
+  seats: (T | null)[],
+  acted: ReadonlySet<string>,
+) {
+  return seats.map((p) => (p && !p.guest && !p.private && acted.has(p.id) ? p : null))
+}
+
+// A search owns at most one ticket. Only bot-fill players share its deadline.
+// Older clients were promised a casual fallback and cannot lose league points.
+type Ticket<M> = { mode: M; until: number | null; mixedLeague: boolean }
 type Options<P, M> = {
   eligible: (p: P) => boolean
   blocked: (p: P, q: P) => boolean
   portrait: (p: P) => { name: string; avatar?: string; photo: number }
-  start: (players: P[], mode: M, ranked: boolean) => void
+  start: (players: P[], mode: M, ranked: boolean, unscored?: boolean) => void
   waitMs?: number
 }
 
 export function leagueQueue<P, M>(options: Options<P, M>) {
   const tickets = new Map<P, Ticket<M>>()
-  const waitMs = options.waitMs ?? 15_000
+  const waitMs = options.waitMs ?? 180_000
   let alarm: ReturnType<typeof setTimeout> | undefined
   function groups() {
     const groups: { mode: M; players: P[]; until: number | null }[] = []
@@ -38,12 +67,12 @@ export function leagueQueue<P, M>(options: Options<P, M>) {
   function match() {
     clearTimeout(alarm)
     const now = Date.now()
-    const ready: { players: P[]; mode: M; ranked: boolean }[] = []
+    const ready: { players: P[]; mode: M; ranked: boolean; unscored: boolean }[] = []
     let next = Infinity
     for (const group of groups()) {
       const { players, mode, until } = group
-      const ranked = players.length === 4
-      if (!ranked && (until === null || until > now)) {
+      const full = players.length === 4
+      if (!full && (until === null || until > now)) {
         if (until !== null) {
           // The shared clock must not jump backwards when the first player leaves.
           for (const p of players) {
@@ -54,22 +83,42 @@ export function leagueQueue<P, M>(options: Options<P, M>) {
         }
         continue
       }
-      const seated = ranked ? players : players.filter((p) => tickets.get(p)!.until !== null)
+      const seated = full ? players : players.filter((p) => tickets.get(p)!.until !== null)
+      const ranked = full || (seated.length >= 2 && seated.every((p) => tickets.get(p)!.mixedLeague))
       // Claim all seats before publishing a single lobby or match update.
+      ready.push({
+        players: seated,
+        mode,
+        ranked,
+        unscored: !full && seated.some((p) => !tickets.get(p)!.mixedLeague),
+      })
       for (const p of seated) tickets.delete(p)
-      ready.push({ players: seated, mode, ranked })
     }
     if (Number.isFinite(next)) alarm = setTimeout(match, Math.max(0, next - Date.now()))
-    for (const result of ready) options.start(result.players, result.mode, result.ranked)
+    for (const result of ready) options.start(result.players, result.mode, result.ranked, result.unscored)
   }
   return {
     has: (p: P) => tickets.has(p),
     mode: (p: P) => tickets.get(p)?.mode,
-    join(p: P, mode: M, casual: boolean) {
+    join(p: P, mode: M, casual: boolean, mixedLeague = false) {
       const prior = tickets.get(p)
       const until = casual ? ((prior?.mode === mode ? prior.until : null) ?? Date.now() + waitMs) : null
-      tickets.set(p, { mode, until })
+      tickets.set(p, { mode, until, mixedLeague })
       match()
+    },
+    startNow(p: P, mode: M) {
+      // Only pull players who opted into bot fill in this compatible group.
+      // An old tap cannot create a table after cancellation or a full match.
+      const group = groups().find((g) => g.mode === mode && g.players.includes(p))
+      if (!group) return false
+      const seated = group.players.filter((q) => {
+        const t = tickets.get(q)!
+        return q === p || (t.until !== null && t.mixedLeague)
+      })
+      for (const q of seated) tickets.delete(q)
+      options.start(seated, mode, false, false)
+      match()
+      return true
     },
     remove(p: P) {
       if (tickets.delete(p)) match()
@@ -82,7 +131,12 @@ export function leagueQueue<P, M>(options: Options<P, M>) {
       if (!group) return null
       return {
         mode: ticket.mode,
+        instantStart: true,
         count: group.players.length,
+        mixedLeague: group.players.every((q) => {
+          const t = tickets.get(q)!
+          return t.until === null || t.mixedLeague
+        }),
         until: ticket.until === null ? null : group.until,
         players: group.players.map((member) => ({ ...options.portrait(member), self: member === p })),
       }
