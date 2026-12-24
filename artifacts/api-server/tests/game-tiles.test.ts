@@ -18,6 +18,8 @@ import {
   canakFinish,
   exchangeJoker,
   opening101,
+  rack101,
+  collect101,
   suggestedAttachment,
   discardOutcome,
   discardPenalty,
@@ -72,12 +74,13 @@ for (const mode of ['classic', '101', 'canak'] as const) {
 }
 
 // Make a complete, physically possible deal with exactly the specified first rack.
-function withRack(indicator: number, rack: number[], mode: 'classic' | 'canak' = 'classic') {
+function withRack(indicator: number, rack: number[], mode: 'classic' | 'canak' | '101' = 'classic') {
   const game = deal(mode)
   const rest = Array.from({ length: 106 }, (_, i) => i).filter((i) => i !== indicator && !rack.includes(i))
   game.indicator = indicator
   game.wild = jokerFor(indicator)
-  game.hands = [rack, rest.splice(0, 14), rest.splice(0, 14), rest.splice(0, 14)]
+  const size = mode === '101' ? 21 : 14
+  game.hands = [rack, rest.splice(0, size), rest.splice(0, size), rest.splice(0, size)]
   game.stock = rest
   assert.ok(completeSet(game))
   return game
@@ -252,7 +255,7 @@ test('Çanak distinguishes an ordinary high ace from seven pairs and a real joke
   assert.deepEqual(bad, before)
 })
 
-test('101 previews require confirmation and the server accepts the suggested physical tiles', () => {
+test('101 server validates suggested physical tiles for automatic openings', () => {
   let seed = 9197
   const rand = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
   let played = 0
@@ -280,6 +283,59 @@ test('101 previews require confirmation and the server accepts the suggested phy
   assert.ok(played > 10)
 })
 
+test('101 counts disjoint melds between turns, then remaining tiles, preserving the side draw on undo', () => {
+  // 5–8, 1–3, three 2s, 10–12 and three 13s. The printed joker is a fixed 11.
+  const rack = [4, 5, 6, 7, 12, 26, 27, 28, 14, 1, 40, 48, 49, 50, 41, 23, 25, 64, 51, 34, 104]
+  const g = withRack(9, [...rack, 101], '101')
+  g.discards[3].push(g.hands[0].pop()!)
+  g.drawn = false
+  g.turn = 1
+  assert.equal(rack101(g)?.value, 110)
+  assert.equal(rack101(g)?.opening, null)
+  g.turn = 0
+  assert.ok(takeTile(g, true))
+  const before = structuredClone(g)
+  const meter = rack101(g)!
+  assert.equal(meter.value, 143)
+  const groups = meter.opening!.runs!.melds.map((m) => m.tiles)
+  assert.ok(declare(g, groups))
+  assert.equal(rack101(g)?.value, 25)
+  assert.ok(completeSet(g))
+  assert.ok(collect101(g))
+  assert.deepEqual(g, before)
+  assert.equal(discard(g, 41), false)
+  assert.ok(returnSide(g))
+  assert.equal(rack101(g)?.value, 110)
+  assert.ok(takeTile(g, true))
+  assert.ok(declare(g, groups))
+  assert.ok(discard(g, 41))
+  assert.equal(rack101(g)?.value, 22)
+  assert.equal(collect101(g), false)
+  assert.ok(completeSet(g))
+})
+
+test('101 five pairs open independently of series points and can be collected once', () => {
+  const g = withRack(
+    9,
+    [0, 52, 2, 54, 4, 56, 6, 58, 8, 60, 14, 16, 18, 20, 22, 25, 28, 30, 32, 34, 36, 38],
+    '101',
+  )
+  const meter = rack101(g)!
+  assert.equal(meter.pairs, 5)
+  assert.equal(meter.opening!.runs, null)
+  assert.ok(
+    declare(
+      g,
+      meter.opening!.doubles!.melds.map((m) => m.tiles),
+    ),
+  )
+  assert.equal(g.opened[0], 'pair')
+  assert.ok(collect101(g))
+  assert.equal(collect101(g), false)
+  assert.equal(g.hands[0].length, 22)
+  assert.ok(completeSet(g))
+})
+
 test('101 exchanges only a determined joker after opening, keeping all 106 IDs and contribution records', () => {
   const g = deal('101')
   const used = [50, 0, 51, 2, 1, 25]
@@ -299,12 +355,17 @@ test('101 exchanges only a determined joker after opening, keeping all 106 IDs a
   assert.equal(exchangeJoker(g, 1), false)
   assert.deepEqual(g, prev)
   g.pendingSide = 1
+  const beforeSwap = structuredClone(g)
   assert.ok(exchangeJoker(g, 1))
   assert.equal(g.pendingSide, undefined)
   assert.deepEqual(g.pile[0].tiles, [0, 1, 2])
   assert.deepEqual(g.laid, [[1], [0, 2], [], []])
   assert.ok(g.hands[0].includes(51))
   assert.equal(exchangeJoker(g, 1), false)
+  assert.ok(completeSet(g))
+  assert.ok(attach(g, 3))
+  assert.ok(collect101(g))
+  assert.deepEqual(g, beforeSwap)
   assert.ok(completeSet(g))
   const set = deal('101')
   set.wild = 51

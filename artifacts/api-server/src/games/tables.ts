@@ -32,6 +32,7 @@ import {
   exchangeJoker,
   declare,
   returnSide,
+  collect101,
   takeTile,
   autoTurn,
   expireTurn,
@@ -327,6 +328,8 @@ function publish(r: Room) {
         ? cardView(g, own)
         : {
             ...g,
+            beforeMelds: undefined,
+            canCollect101: own === g.turn && !!g.beforeMelds,
             turn: rel(g.turn),
             starter: g.starter === undefined ? undefined : rel(g.starter),
             winner: g.winner === null || g.winner < 0 ? g.winner : rel(g.winner),
@@ -1494,7 +1497,9 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
                   ? exchangeJoker(g, m.tile)
                   : m.type === 'attach' && typeof m.tile === 'number'
                     ? attach(g, m.tile)
-                    : false
+                    : m.type === 'collect101'
+                      ? collect101(g)
+                      : false
     if (!ok) return fail(p, 'Bu hamle uygun değil.')
     if (!r.active) {
       r.active = true

@@ -789,7 +789,22 @@ test(
         const player = states.findIndex((v) => v.state.turn === 0)
         const g = states[player].state
         if (g.winner !== null) break
-        if (rev === 0)
+        if (rev === 1) {
+          for (const [i, state] of states.entries()) {
+            assert.equal('beforeMelds' in state.state, false)
+            assert.equal(!!state.state.canCollect101, i === player)
+            assert.equal(state.until, start[i].until)
+          }
+          people[waiting].emit('collect101', { table, rev })
+          assert.equal((await people[waiting].wait('error')).error, 'Sıranı bekle.')
+          people[player].emit('collect101', { table, rev })
+        } else if (rev === 0 || rev === 2) {
+          if (rev === 2) {
+            assert.deepEqual(g.hands, start[player].state.hands)
+            assert.equal(g.pile.length, 0)
+            assert.ok(!g.canCollect101)
+            assert.equal(states[player].until, start[player].until)
+          }
           people[player].emit('open', {
             table,
             rev,
@@ -798,7 +813,7 @@ test(
               [17, 18, 19, 20, 21],
             ],
           })
-        else people[player].emit(g.drawn ? 'discard' : 'draw', { table, rev, tile: g.hands[0][0] })
+        } else people[player].emit(g.drawn ? 'discard' : 'draw', { table, rev, tile: g.hands[0][0] })
         states = await Promise.all(
           people.map(async (p) => (await p.wait('table', (m) => m.table.rev === rev + 1)).table),
         )

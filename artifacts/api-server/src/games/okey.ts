@@ -31,6 +31,19 @@ export type Game = {
   pot: number
   penalties: number[]
   pendingSide?: number
+  // Local engine / server only. Public views expose just canCollect101 to the acting seat.
+  beforeMelds?: {
+    seat: number
+    move: number
+    hand: number[]
+    opened: Game['opened'][number]
+    openedAt: number
+    laid: number[][]
+    pile: Meld[]
+    last: number | null
+    side?: number
+  }
+  canCollect101?: boolean
   moves: number
 }
 export const names = ['Sen', 'Ece', 'Deniz', 'Lina']
@@ -267,7 +280,7 @@ export function remaining(hand: number[], p: Plan) {
   return hand.filter((t) => !used.has(t))
 }
 // Only inspect the active player's rack and public information. Clients
-// preview these groups; the server always checks the submitted physical IDs.
+// propose these groups; the server always checks the submitted physical IDs.
 function candidate101(g: Game, pair: boolean, hand: number[], must?: number) {
   const best = plan(hand, g.wild, '101', pair, true, must)
   if (pair || best.used === hand.length - 1 || !best.used) return best
@@ -289,8 +302,72 @@ export function opening101(g: Game, preferPairs = false) {
   const canRun = allows101(g, runs, false)
   const canPair = allows101(g, pairs, true)
   const choice = canPair && (!canRun || preferPairs) ? pairs : canRun ? runs : null
-  return { score: runs.score, pairs: pairs.melds.length, choice, pair: choice === pairs }
+  return {
+    score: runs.score,
+    pairs: pairs.melds.length,
+    choice,
+    pair: choice === pairs,
+    runs: canRun ? runs : null,
+    doubles: canPair ? pairs : null,
+  }
 }
+// A player's own score remains visible between turns. Never evaluate another
+// seat's masked tiles or use another player's side draw as a constraint.
+export function rack101(g: Game, seat = 0) {
+  if (g.mode !== '101' || g.winner !== null) return null
+  const hand = g.hands[seat]
+  const opening = seat === g.turn ? opening101(g) : null
+  const opened = !!g.opened[seat]
+  if (opened) return { opening, opened, value: handPoints101(hand, g.wild), pairs: 0 }
+  // An unplayable side draw disables opening, but does not erase existing melds.
+  const side = g.turn === seat && g.pendingSide !== undefined
+  return {
+    opening,
+    opened,
+    value: opening && (!side || opening.runs) ? opening.score : plan(hand, g.wild, '101').score,
+    pairs:
+      opening && (!side || opening.doubles) ? opening.pairs : plan(hand, g.wild, '101', true).melds.length,
+  }
+}
+function handPoints101(hand: number[], wild: number) {
+  return hand.reduce((sum, t) => sum + (isWild(t, wild) ? 101 : rank(faceOf(t, wild))), 0)
+}
+
+// Save one bounded snapshot per turn, after drawing and before the first
+// successful table edit. A side draw must still be used or returned after undo.
+function remember101(g: Game) {
+  if (g.beforeMelds || g.mode !== '101') return
+  const i = g.turn
+  g.beforeMelds = {
+    seat: i,
+    move: g.moves,
+    hand: [...g.hands[i]],
+    opened: g.opened[i],
+    openedAt: g.openedAt[i],
+    laid: g.laid.map((row) => [...row]),
+    pile: g.pile.map((m) => ({ kind: m.kind, tiles: [...m.tiles], faces: [...m.faces] })),
+    last: g.last,
+    side: g.pendingSide,
+  }
+}
+
+export function collect101(g: Game) {
+  const b = g.beforeMelds,
+    i = g.turn
+  if (g.mode !== '101' || !g.drawn || g.winner !== null || !b || b.seat !== i || b.move !== g.moves)
+    return false
+  g.hands[i] = b.hand
+  g.opened[i] = b.opened
+  g.openedAt[i] = b.openedAt
+  g.laid = b.laid
+  g.pile = b.pile
+  g.last = b.last
+  if (b.side !== undefined) g.pendingSide = b.side
+  else delete g.pendingSide
+  delete g.beforeMelds
+  return true
+}
+
 export function ready(g: Game, pair = false, hand = g.hands[g.turn], must = g.pendingSide) {
   const opened = g.opened[g.turn]
   if (
@@ -319,10 +396,11 @@ export function openHand(g: Game, pair = false) {
   if (g.winner !== null || !g.drawn) return false
   const p = ready(g, pair)
   if (!p) return false
+  remember101(g)
   lay(g, p)
   return true
 }
-// Validate the explicitly confirmed groups, including the final discard reserve.
+// Validate both automatic and hand-picked groups, including the final discard reserve.
 export function declare(g: Game, groups: number[][]) {
   const i = g.turn,
     hand = g.hands[i]
@@ -383,6 +461,7 @@ export function declare(g: Game, groups: number[][]) {
     }
   }
   if (!opened && (pair ? groups.length < 5 : score < 101 && tiles.length !== 21)) return false
+  remember101(g)
   lay(g, { melds, score, used: tiles.length })
   return true
 }
@@ -469,6 +548,7 @@ export function exchangeJoker(g: Game, tile: number) {
   const prior = g.laid.find((tiles) => tiles.includes(joker))
   if (!prior) return false
   const hand = g.hands[g.turn]
+  remember101(g)
   hand[hand.indexOf(tile)] = joker
   meld.tiles[slot] = tile
   prior.splice(prior.indexOf(joker), 1)
@@ -503,6 +583,7 @@ export function attach(g: Game, tile: number) {
   if (g.pendingSide !== undefined && g.pendingSide !== tile) return false
   const e = extension(g, tile)
   if (!e) return false
+  remember101(g)
   delete g.pendingSide
   hand.splice(hand.indexOf(tile), 1)
   g.laid[g.turn].push(tile)
@@ -546,6 +627,7 @@ export function draw(g: Game, side = false) {
 }
 function voidDeal(g: Game, reason: string) {
   g.winner = -1
+  delete g.beforeMelds
   g.redeal = true
   g.reason = reason
   g.drawn = false
@@ -577,7 +659,7 @@ function settle(g: Game, winner: number, pair = false, wild = false) {
     if (handFinish) g.reason = wild ? 'Elden okeyle bitiş' : 'Elden bitiş'
     const multiplier = (wild ? 2 : 1) * (handFinish ? 2 : 1) * (pair ? 2 : 1)
     g.scores = g.scores.map((n, i) => {
-      const left = g.hands[i].reduce((v, t) => v + (isWild(t, g.wild) ? 101 : rank(faceOf(t, g.wild))), 0)
+      const left = handPoints101(g.hands[i], g.wild)
       return (
         n +
         g.penalties[i] +
@@ -646,6 +728,7 @@ export function discard(g: Game, tile: number, waitForJoker = false, finishOnly 
   const { hundred, pair, groups, joker, finish, closing } = discardOutcome(g, tile, waitForJoker, finishOnly)
   // A centre drop is an attempt to finish. Never downgrade it to a discard.
   if (finishOnly && !finish) return false
+  delete g.beforeMelds
   if (closing) lay(g, closing)
   if (!finish && hundred) g.penalties[i] += discardPenalty(g, tile)
   const h = g.hands[i]
