@@ -1,7 +1,9 @@
-import { useState } from 'react'
-import { MegaNote } from './TableArt'
+import { memo, useState } from 'react'
 import { Music2, Radio, UserRound, Disc3, Zap, Headphones, AudioLines, Shuffle } from 'lucide-react'
 import { color, faceOf, isWild, rank } from '../../../api-server/src/games/okey'
+import four from './frekans-four.svg'
+import seven from './frekans-seven.svg'
+import dj from './frekans-dj.svg'
 import type { Card, Kind, Person } from './connection'
 
 export function Portrait({ person: p }: { person: Person }) {
@@ -13,6 +15,14 @@ export function Portrait({ person: p }: { person: Person }) {
       ) : (
         p.name?.[0] || <UserRound size={20} />
       )}
+    </span>
+  )
+}
+export function SeatScore({ score }: { score: number }) {
+  return (
+    <span className="mg-seat-score" title="Masa puanı">
+      <span className="sr-only">Masa puanı </span>
+      {score}
     </span>
   )
 }
@@ -39,32 +49,81 @@ export function Indicator({ id, wild }: { id: number; wild: number }) {
     </button>
   )
 }
-export function Tile({ id, wild = -1 }: { id: number; wild?: number }) {
-  const face = faceOf(id, wild)
-  if (id >= 104)
-    return (
-      <span
-        className={'mg-stone mg-printed stone-' + color(face)}
-        title={tileLabel(id, wild)}
-        role="img"
-        aria-label={tileLabel(id, wild)}
-      >
-        <svg viewBox="0 0 40 52" aria-hidden="true">
-          <path d="M20 1 39 26 20 51 1 26Z" fill="currentColor" />
-          <path d="M20 5 35 26 20 47 5 26Z" fill="none" stroke="#fff4cc" strokeWidth="1.5" />
-          <path d="M20 6 6 26h14Z" fill="white" opacity=".27" />
-          <path d="M20 46 34 26H20Z" opacity=".24" />
-          <path d="M20 16 26 26 20 36 14 26Z" fill="#fff3cd" />
-        </svg>
-      </span>
-    )
+export const Tile = memo(function Tile({
+  id,
+  wild = -1,
+  represented,
+}: {
+  id: number
+  wild?: number
+  represented?: number
+}) {
+  const face = represented ?? faceOf(id, wild)
+  const printed = id >= 104
+  const joker = isWild(id, wild)
+  const kind = printed ? ' mg-printed' : joker ? ' mg-joker' : ''
+  const label =
+    joker && represented !== undefined ? 'Okey · ' + tileLabel(represented, -1) : tileLabel(id, wild)
   return (
-    <span className={'mg-stone stone-' + color(face)} title={tileLabel(id, wild)}>
-      {rank(face)}
-      {isWild(id, wild) ? <MegaNote /> : <i />}
+    <span
+      className={'mg-stone stone-' + color(face) + kind}
+      title={label}
+      role={kind ? 'img' : undefined}
+      aria-label={kind ? label : undefined}
+    >
+      {printed && represented === undefined ? (
+        <svg viewBox="0 0 48 48" aria-hidden="true">
+          <path d="M24 0 45 24 24 48 3 24Z" fill="var(--shade)" />
+          <path d="M24 2 43 24 24 46 5 24Z" fill="currentColor" />
+          <path d="M24 2 5 24H14L24 12Z" fill="white" opacity=".55" />
+          <path d="M24 2 43 24H34L24 12Z" fill="white" opacity=".2" />
+          <path d="M5 24H14L24 36V46Z" fill="white" opacity=".12" />
+          <path d="M43 24H34L24 36V46Z" fill="var(--shade)" />
+          <path d="M24 12 34 24 24 36 14 24Z" fill="none" stroke="#fffbea" strokeWidth="1.6" />
+        </svg>
+      ) : (
+        <span className={rank(face) >= 10 ? 'mg-value two' : 'mg-value'}>{rank(face)}</span>
+      )}
+      {kind ? (
+        <span className="mg-tile-tag" aria-hidden="true">
+          {printed ? 'SAHTE' : 'OKEY'}
+        </span>
+      ) : (
+        <i />
+      )}
+    </span>
+  )
+})
+// The foot stays still while the top sinks. Use the same opening stock
+// and five visible layers as the mobile table, including for spectators.
+export function TileStack({ count, hundred }: { count: number; hundred: boolean }) {
+  const capacity = hundred ? 20 : 48
+  const fraction = Math.max(0, Math.min(1, (count - 1) / (capacity - 1)))
+  const depth = fraction ? 0.16 + 0.84 * fraction : 0
+  const layers = Math.ceil(fraction * 5)
+  return (
+    <span className="mg-stack">
+      {count > 0 ? (
+        <>
+          {Array.from({ length: layers }, (_, i) => (
+            <span
+              key={i}
+              aria-hidden="true"
+              className="mg-layer"
+              style={{ top: `calc((0.25 - ${(depth * i) / layers}) * var(--rise))` }}
+            />
+          ))}
+          <span className="mg-stone" style={{ top: `calc((0.25 - ${depth}) * var(--rise))` }}>
+            <span className="mg-remaining">{count}</span>
+          </span>
+        </>
+      ) : (
+        <span className="mg-stack-empty">0</span>
+      )}
     </span>
   )
 }
+
 const effects = {
   dj: ['DJ', Headphones],
   spin: ['FM', Radio],
@@ -72,24 +131,28 @@ const effects = {
   remix: ['Remix', Shuffle],
   radar: ['Sinyal', Radio],
 } as const
-export function Vinyl({ card }: { card: Card }) {
-  const fx = effects[card.fx as keyof typeof effects]
-  const Symbol = fx?.[1] ?? [Disc3, AudioLines, Music2, Zap][card.c ?? 0]
-  return (
-    <span className={'mg-vinyl tone-' + (card.c ?? 4)}>
-      <small>{fx?.[0] || card.n}</small>
-      <b>{fx ? <Symbol /> : card.n}</b>
-      <Symbol />
-    </span>
-  )
-}
+export const Vinyl = memo(
+  function Vinyl({ card }: { card: Card }) {
+    const fx = effects[card.fx as keyof typeof effects]
+    const Symbol = fx?.[1] ?? [Disc3, AudioLines, Music2, Zap][card.c ?? 0]
+    return (
+      <span className={'mg-vinyl tone-' + (card.c ?? 4)}>
+        <small>{fx?.[0] || card.n}</small>
+        <b>{fx ? <Symbol /> : card.n}</b>
+        <Symbol />
+      </span>
+    )
+  },
+  (prev, next) => prev.card.c === next.card.c && prev.card.n === next.card.n && prev.card.fx === next.card.fx,
+)
 export function Art({ kind }: { kind: Kind }) {
   return (
     <span className={'mg-art art-' + kind} aria-hidden="true">
       {kind === 'frekans' ? (
         <>
-          <Vinyl card={{ n: 4, c: 0, id: 0 }} />
-          <Vinyl card={{ n: 7, c: 1, id: 1 }} />
+          <img src={four} alt="" draggable={false} />
+          <img src={seven} alt="" draggable={false} />
+          <img src={dj} alt="" draggable={false} />
         </>
       ) : (
         (kind === 'classic' ? [6, 7, 8] : kind === '101' ? [11, 24, 37] : [4, 4]).map((id, i) => (
@@ -105,7 +168,7 @@ export function Art({ kind }: { kind: Kind }) {
     </span>
   )
 }
-export function Waves() {
+export const Waves = memo(function Waves() {
   return (
     <svg className="mg-waves" aria-hidden="true" viewBox="0 0 360 180" preserveAspectRatio="none">
       {Array.from({ length: 18 }, (_, i) => (
@@ -119,4 +182,4 @@ export function Waves() {
       ))}
     </svg>
   )
-}
+})

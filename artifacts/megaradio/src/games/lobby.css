@@ -210,6 +210,22 @@
   text-align: center;
   gap: 14px;
 }
+.mg .mg-row.mg-own-score {
+  padding-inline: 10px;
+  color: #ff83bf;
+  background: #fa44991a;
+}
+.mg-match-search button.mg-cancel-search {
+  min-height: 44px;
+  justify-content: center;
+  font-weight: 700;
+  color: #cbc8d4;
+}
+.mg-match-search > button.mg-pill {
+  border-radius: 12px;
+  background: linear-gradient(110deg, #ff50a2, #e72477);
+  gap: 8px;
+}
 .mg-match-search .mg-people {
   margin: 9px 0;
 }
@@ -409,4 +425,67 @@
 }
 .mg-league-country [role='alert'] {
   color: #ffadc9;
+}
+
+.mg-game-sheet > button.mg-play-now {
+  min-height: 56px;
+  padding: 10px 15px;
+  border-radius: 12px;
+  background: linear-gradient(110deg, #ff50a2, #f52f87, #e72477);
+  font-size: clamp(16px, 4vw, 18px);
+}
+.mg-play-now > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 9px;
+  margin-left: auto;
+  border-radius: 8px;
+  background: #53002459;
+  font-size: 13px;
+  font-weight: 500;
+}
+.mg-play-now > span.live::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #80ffca;
+}
+@media (max-width: 360px), (max-height: 460px) {
+  .mg-game-sheet > button.mg-play-now {
+    padding: 5px 9px;
+    min-height: 42px;
+    gap: 6px;
+  }
+  .mg-play-now > span {
+    padding: 5px 7px;
+    font-size: 12px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mg-hero .mg-art > :is(.mg-stone, img) {
+    animation: mg-deal 320ms cubic-bezier(0.25, 0.8, 0.28, 1) 90ms backwards;
+  }
+  .mg-hero .mg-art > :nth-child(2) {
+    animation-delay: 235ms;
+  }
+  .mg-hero .mg-art > :nth-child(3) {
+    animation-delay: 380ms;
+  }
+  .mg-hero :is(.mg-rail, .mg-bowl) {
+    animation: mg-impact 145ms 320ms 2;
+  }
+  .mg-hero .mg-rail {
+    animation-iteration-count: 3;
+  }
+  @keyframes mg-deal {
+    from { opacity: 0; scale: 0.8; translate: 0 -70%; }
+    70% { opacity: 1; scale: 1.02; translate: 0 3%; }
+    to { scale: 1; }
+  }
+  @keyframes mg-impact {
+    30% { translate: 0 1.6px; }
+    65% { translate: 0 -0.8px; }
+  }
 }

@@ -23,8 +23,86 @@ body:has(.mg-stage) .mg.mg-dialog.mg-table-panel {
 }
 .mg.mg-table-panel.mg-help-dialog {
   --panel-width: 504px;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
   gap: 9px;
   padding: 15px 20px 8px;
+}
+.mg-finishes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.mg-finishes button {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 5px;
+  min-height: 42px;
+  border: 1px solid #ffffff25;
+  border-radius: 9px;
+  font-weight: 500;
+  font-size: 13px;
+  background: #ffffff0b;
+}
+.mg-finishes button[aria-pressed='true'] {
+  background: #ff419921;
+  border-color: var(--accent);
+}
+.mg-finishes button:disabled {
+  color: #bfbac6;
+}
+.mg-finishes i {
+  width: 23px;
+  height: 23px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px #ffffff42;
+  background: var(--wood) center bottom / 100% 42% no-repeat, var(--felt);
+}
+.mg-help-dialog > *,
+.mg-help-dialog .mg-joker-guide > div,
+.mg-help-dialog .mg-quick-throw strong {
+  min-width: 0;
+}
+.mg-help-dialog .mg-quick-throw strong,
+.mg-help-dialog .mg-quick-throw small {
+  white-space: normal;
+  overflow: visible;
+}
+.mg-help-dialog .mg-quick-throw small {
+  margin-top: 3px;
+  color: #c8c8cd;
+  line-height: 1.4;
+}
+.mg-help-dialog > p {
+  line-height: 1.45;
+}
+.mg-joker-guide {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.mg-joker-guide > div {
+  display: flex;
+  flex: 1 1 202px;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  background: #171717;
+  border-radius: 6px;
+  color: #c8c8cd;
+  font:
+    500 14px/19px Ubuntu,
+    sans-serif;
+}
+.mg-joker-guide strong {
+  display: block;
+  color: white;
+}
+.mg-joker-guide .mg-stone {
+  flex: none;
+  width: 36px;
+  font-size: 24px;
 }
 .mg-table-panel .mg-quick-throw {
   padding: 10px 12px;

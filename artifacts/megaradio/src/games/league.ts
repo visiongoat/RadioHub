@@ -20,6 +20,7 @@ export type Member = {
   stats: Partial<Record<Mode, Total>>
 }
 export type League = {
+  openLeague?: boolean
   mixedLeague?: boolean
   waiting?: Partial<Record<Mode, number>>
   month: string

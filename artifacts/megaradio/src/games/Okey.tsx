@@ -1,15 +1,26 @@
 import {
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
   type PointerEvent as ReactPointerEvent,
 } from 'react'
-import { ArrowUp, ChevronDown, Layers } from 'lucide-react'
+import { Opening101 } from './Opening101'
+import { ArrowUp, ChevronDown, X } from 'lucide-react'
 import { Dialog, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { GameDialog } from './GameDialog'
-import { discardOutcome, isWild, type Game } from '../../../api-server/src/games/okey'
+import {
+  canakFinish,
+  exchangeableJoker,
+  discardOutcome,
+  discardPenalty,
+  isWild,
+  rack101,
+  suggestedAttachment,
+  type Game,
+} from '../../../api-server/src/games/okey'
 import {
   contiguousGroup,
   dealtOrder,
@@ -22,11 +33,11 @@ import {
   quickDiscard,
   rackTarget,
   reconcile,
-  slotAt,
+  drawSlot,
   tapMs,
 } from './rackOrder'
 import type { Room, Table } from './connection'
-import { Indicator, Tile, tileLabel } from './visuals'
+import { Indicator, Tile, TileStack, tileLabel } from './visuals'
 import { Clock } from './Clock'
 
 type Drag = {
@@ -39,6 +50,7 @@ type Drag = {
   timer: number
   moved: boolean
   bundle: number[]
+  moving: HTMLButtonElement[]
   rotated: boolean
   rect: DOMRect
   to: number
@@ -63,16 +75,23 @@ export function Okey({ game: g, room, table, sound, fast, immersive, extras }: P
   const [order, arrange] = useState(() => dealtOrder(hand))
   const [selection, select] = useState<number[]>([])
   const [groups, mark] = useState<number[][]>([])
+  const beforeLayout = useRef<{ order: number[]; moves: number; round: number } | null>(null)
   const [waitForJoker, wait] = useState(false)
   const [melds, showMelds] = useState(false)
   const [hover, preview] = useState<{ from: number; bundle: number[]; next: number[] }>()
   const drawTo = useRef(-1)
-  const board = useRef<HTMLDivElement>(null)
   const shelf = useRef<HTMLDivElement>(null)
   const pointer = useRef<Drag | null>(null)
   const busy = useRef(false)
   const flight = useRef<{ tile: number; source: DOMRect; rotated: boolean } | null>(null)
   const targetTile = useRef<HTMLSpanElement>(null)
+  const middle = useRef<HTMLDivElement>(null)
+  const [dropHint, hint] = useState('')
+  useEffect(() => {
+    if (!dropHint) return
+    const timer = setTimeout(() => hint(''), 2600)
+    return () => clearTimeout(timer)
+  }, [dropHint])
   const [confirmTile, confirm] = useState<number | null>(null)
   const top = g.discards[0].at(-1)
   useLayoutEffect(() => {
@@ -103,6 +122,14 @@ export function Okey({ game: g, room, table, sound, fast, immersive, extras }: P
   const is101 = g.mode === '101'
   const canThrow = mine && g.drawn && g.pendingSide === undefined
   const canDraw = mine && !g.drawn
+  const rack = useMemo(() => rack101(g), [g])
+  const opening = rack?.opening
+  const canCollect = !!(g.beforeMelds || g.canCollect101)
+  const readyHand = useMemo(() => (mine ? canakFinish(g) : null), [g, mine])
+  const suggested = opening?.choice
+  const untouched = !groups.length && !selection.length
+  const canExchange = mine && !groups.length && selection.length === 1 && !!exchangeableJoker(g, selection[0])
+  const attachment = untouched && mine ? suggestedAttachment(g) : undefined
   const left = g.discards[3].at(-1)
   const cue = (name: string) => {
     if (sound) play(name)
@@ -140,13 +167,18 @@ export function Okey({ game: g, room, table, sound, fast, immersive, extras }: P
     pointer.current = null
     preview(undefined)
     const target = drawTo.current
-    arrange((prev) => reconcile(prev, hand, target))
+    const saved = beforeLayout.current
+    const collected = !canCollect && saved?.round === g.round && saved.moves === g.moves
+    if (!canCollect) beforeLayout.current = null
+    else if (!saved) beforeLayout.current = { order, moves: g.moves, round: g.round }
+    arrange((prev) => reconcile(collected ? saved.order : prev, hand, target))
     drawTo.current = -1
     select([])
     mark([])
     wait(false)
+    hint('')
     confirm(null)
-  }, [signature])
+  }, [signature, canCollect])
   useLayoutEffect(() => {
     function cancelDrag() {
       if (!pointer.current) return
@@ -166,8 +198,18 @@ export function Okey({ game: g, room, table, sound, fast, immersive, extras }: P
     busy.current = true
     room.send(type, data)
   }
-  function throwTile(tile: number) {
-    if (!canThrow || busy.current || !hand.includes(tile)) return
+  function throwTile(tile: number, finishOnly = false) {
+    if (!mine || !g.drawn || busy.current || !hand.includes(tile)) return
+    const wins = finishOnly && discardOutcome(g, tile, waitForJoker, true).finish
+    if (!canThrow && !wins) return hint('Yandan aldığın taşı kullan veya geri bırak.')
+    if (finishOnly && !wins) {
+      if (waitForJoker && discardOutcome(g, tile).finish) return hint('Önce “Okeye dön”den vazgeç.')
+      return hint(
+        isWild(tile, g.wild) && hand.some((t) => t >= 104)
+          ? 'El bitmiyor. Baklavalı taş sahte okey.'
+          : 'El bitmiyor. Taş ıstakada kaldı.',
+      )
+    }
     const source = shelf.current?.querySelector<HTMLElement>(`[data-slot="${order.indexOf(tile)}"] .mg-stone`)
     if (source)
       flight.current = {
@@ -175,10 +217,10 @@ export function Okey({ game: g, room, table, sound, fast, immersive, extras }: P
         source: source.getBoundingClientRect(),
         rotated: !!source.closest('.mg-stage[data-rotated]'),
       }
-    send('discard', { tile, waitForJoker })
+    send('discard', { tile, waitForJoker, ...(finishOnly && { finishOnly }) })
   }
   function draw(side: boolean, to = -1) {
-    if (!canDraw || busy.current || (side && left == null)) return
+    if (!canDraw || busy.current || (side ? left == null : !g.stock.length)) return
     drawTo.current = to
     cue('draw1')
     send('draw', { side })
@@ -192,13 +234,24 @@ export function Okey({ game: g, room, table, sound, fast, immersive, extras }: P
       return throwTile(tile)
     }
     if (groups.flat().includes(tile)) return
-    if (isWild(tile, g.wild)) wait(false)
+    const joker = isWild(tile, g.wild)
+    if (joker) wait(false)
+    hint(
+      selection.includes(tile)
+        ? ''
+        : tile >= 104
+          ? 'Sahte okey · ' + tileLabel(g.wild, -1)
+          : joker
+            ? 'Okey · Her taşın yerine geçer'
+            : '',
+    )
     select((prev) =>
       prev.includes(tile) ? prev.filter((t) => t !== tile) : is101 ? [...prev, tile] : [tile],
     )
   }
   function begin(e: ReactPointerEvent<HTMLButtonElement>, from: number, id: number) {
     if (pointer.current || busy.current || !e.isPrimary || e.button !== 0 || !shelf.current) return
+    hint('')
     e.currentTarget.setPointerCapture(e.pointerId)
     const d: Drag = {
       from,
@@ -210,6 +263,7 @@ export function Okey({ game: g, room, table, sound, fast, immersive, extras }: P
       timer: 0,
       moved: false,
       bundle: [],
+      moving: [e.currentTarget],
       rotated: !!shelf.current.closest('.mg-stage[data-rotated]'),
       rect: shelf.current.getBoundingClientRect(),
       to: from,
@@ -219,15 +273,24 @@ export function Okey({ game: g, room, table, sound, fast, immersive, extras }: P
       d.timer = window.setTimeout(() => {
         if (pointer.current !== d || d.moved) return
         d.bundle = contiguousGroup(order, from)
-        position(0, 0)
+        for (const tile of d.bundle) {
+          if (tile === id) continue
+          const piece = shelf.current?.querySelector<HTMLButtonElement>(
+            `[data-slot="${order.indexOf(tile)}"]`,
+          )
+          if (piece) d.moving.push(piece)
+        }
+        position(d, 0, 0)
         preview({ from, bundle: d.bundle, next: order })
         cue('rack1')
       }, holdMs)
   }
-  function position(x: number, y: number) {
-    const style = board.current?.style
-    style?.setProperty('--drag-x', x + 'px')
-    style?.setProperty('--drag-y', y + 'px')
+  function position(d: Drag, x: number, y: number) {
+    // Limit inherited style changes to the picked pieces, never the entire table.
+    for (const piece of d.moving) {
+      piece.style.setProperty('--drag-x', x + 'px')
+      piece.style.setProperty('--drag-y', y + 'px')
+    }
   }
   function move(e: ReactPointerEvent) {
     const d = pointer.current
@@ -241,18 +304,18 @@ export function Okey({ game: g, room, table, sound, fast, immersive, extras }: P
     clearTimeout(d.timer)
     const first = !d.moved
     d.moved = true
-    position(x, y)
+    position(d, x, y)
     const step = (d.rotated ? d.rect.height : d.rect.width) / 16,
       row = (d.rotated ? d.rect.width : d.rect.height) / 2
     const to =
       d.from >= 0
         ? rackTarget(order, d.from, x, y, step, row, d.bundle.length > 1)
-        : slotAt(
+        : drawSlot(
+            order,
             d.rotated ? e.clientY - d.rect.top : e.clientX - d.rect.x,
             d.rotated ? d.rect.right - e.clientX : e.clientY - d.rect.y,
             step,
             row,
-            order,
           )
     if (first || to !== d.to) {
       d.to = to
@@ -274,8 +337,21 @@ export function Okey({ game: g, room, table, sound, fast, immersive, extras }: P
       if (!d.moved || d.to >= 0) draw(d.from === -2, d.to)
     } else if (!d.moved) {
       if (performance.now() - d.start < tapMs) tap(d.id)
-    } else if (d.to === discardTarget && d.bundle.length < 2 && canThrow) {
-      throwTile(d.id)
+    } else if (d.to === discardTarget && d.bundle.length < 2 && mine && g.drawn) {
+      // Hit-test in viewport coordinates, also when the table is rotated 90°.
+      const pad = (d.rotated ? d.rect.height : d.rect.width) / 24
+      const near = (node: Element | null) => {
+        if (!node) return false
+        const rect = node.getBoundingClientRect()
+        return (
+          e.clientX >= rect.left - pad &&
+          e.clientX <= rect.right + pad &&
+          e.clientY >= rect.top - pad &&
+          e.clientY <= rect.bottom + pad
+        )
+      }
+      const onPile = near(middle.current?.parentElement?.querySelector('.pile-0') ?? null)
+      throwTile(d.id, !onPile && (near(middle.current) || isWild(d.id, g.wild)))
     } else if (d.to >= 0 && d.to !== d.from) {
       arrange(moveSpan(order, d.from, d.to, d.bundle))
       cue(order[d.to] === -1 ? 'rack2' : 'clack1')
@@ -288,19 +364,28 @@ export function Okey({ game: g, room, table, sound, fast, immersive, extras }: P
     onPointerCancel: (e: ReactPointerEvent) => finish(e, true),
     onLostPointerCapture: (e: ReactPointerEvent) => finish(e, true),
   }
-  const helper = waitForJoker
-    ? 'Normal bitişi bu tur ertele'
-    : !mine
-      ? table.people[g.turn].name + ' oynuyor'
-      : !g.drawn
-        ? 'Ortadan ya da soldan taş çek'
-        : g.pendingSide !== undefined
-          ? 'Yandan aldığın taşı kullan veya geri bırak'
-          : g.moves === 0
-            ? 'İlk taşı sen at'
-            : fast && !is101
-              ? 'Atacağın taşa dokun'
-              : 'Atacağın taşı sürükle'
+  const risk = mine && selection.length === 1 && !groups.length ? discardPenalty(g, selection[0]) : 0
+  function turnHint() {
+    if (waitForJoker) return 'Normal bitişi bu tur ertele'
+    if (!mine) return table.people[g.turn].name + ' oynuyor'
+    if (!g.drawn) return is101 && !g.stock.length ? 'Yandan al veya pas geç' : 'Ortadan ya da soldan taş çek'
+    if (risk) return 'Yana atış +' + risk + ' ceza'
+    if (readyHand) {
+      const tile = readyHand.tile
+      const last = isWild(tile, g.wild)
+        ? 'Okeyi ortaya bırak'
+        : 'Son taş ' + (tile >= 104 ? 'sahte okey' : tileLabel(tile, g.wild))
+      return (readyHand.crack ? 'Çanağı kır' : 'El hazır') + ' · ' + last
+    }
+    if (opening && untouched) {
+      if (hand.length === 1) return 'Son taşı at'
+      if (suggested) return suggested.used === hand.length - 1 ? 'El hazır' : 'Açabilirsin'
+      if (attachment !== undefined) return 'İşlenebilir · ' + tileLabel(attachment, g.wild)
+    }
+    if (g.pendingSide !== undefined) return 'Yandan aldığın taşı kullan veya geri bırak'
+    if (g.moves === 0) return 'İlk taşı sen at'
+    return fast && !is101 ? 'Atacağın taşa dokun' : 'Atacağın taşı sürükle'
+  }
   const discard = (seat: number) => {
     const tile = g.discards[seat].at(-1)
     const isLeft = seat === 3
@@ -334,13 +419,19 @@ export function Okey({ game: g, room, table, sound, fast, immersive, extras }: P
       </button>
     )
   }
-  const meldButton = is101 && (
+  const canOpen = mine && g.drawn && !groups.length && selection.length < 2 && !hover
+  function autoOpen(pair: boolean) {
+    const plan = pair ? opening?.doubles : opening?.runs
+    if (!canOpen || !plan) return
+    send('open', { groups: plan.melds.map((m) => m.tiles) })
+  }
+  const meldButton = is101 && melds && (
     <button aria-expanded={melds} className="mg-meld-open" onClick={() => showMelds(!melds)}>
-      <Layers size={16} /> {melds ? 'Kapat' : 'Perler (' + g.pile.length + ')'}
+      <X size={16} /> Kapat
     </button>
   )
   return (
-    <div ref={board} className="mg-okey" {...events}>
+    <div className="mg-okey" {...events}>
       {confirmTile !== null && canThrow && hand.includes(confirmTile) && (
         <Dialog
           open
@@ -377,29 +468,51 @@ export function Okey({ game: g, room, table, sound, fast, immersive, extras }: P
       )}
       <div className="mg-felt">
         {[2, 1, 3, 0].map(discard)}
-        <div className="mg-middle">
-          <button
-            disabled={!canDraw}
-            className={'mg-stock' + (hover?.from === -1 ? ' moving' : '')}
-            aria-label="Ortadan taş çek"
-            onPointerDown={(e) => begin(e, -1, -1)}
-            onClick={(e) => {
-              if (!e.detail) draw(false)
-            }}
-          >
-            <span className="mg-stone">{g.stock.length}</span>
-            {canDraw && <ChevronDown />}
-          </button>
+        <div ref={middle} className="mg-middle">
+          {is101 && canDraw && !g.stock.length ? (
+            <button
+              type="button"
+              className="mg-pass-101"
+              aria-label="Pas geç"
+              onClick={() => send('pass101')}
+            >
+              Pas
+            </button>
+          ) : (
+            <button
+              disabled={!canDraw || !g.stock.length}
+              className={'mg-stock' + (hover?.from === -1 ? ' moving' : '')}
+              aria-label="Ortadan taş çek"
+              onPointerDown={(e) => begin(e, -1, -1)}
+              onClick={(e) => {
+                if (!e.detail) draw(false)
+              }}
+            >
+              <TileStack count={g.stock.length} hundred={is101} />
+              {canDraw && <ChevronDown />}
+            </button>
+          )}
           <Indicator id={g.indicator} wild={g.wild} />
         </div>
+        {rack && !melds && (
+          <Opening101
+            game={g}
+            rack={rack}
+            enabled={canOpen}
+            undo={canCollect && mine && !hover}
+            open={autoOpen}
+            collect={() => send('collect101')}
+            inspect={() => showMelds(true)}
+          />
+        )}
         {!immersive && meldButton}
         {melds && (
           <div className="mg-melds">
             {g.pile.length
               ? g.pile.map((m, i) => (
                   <div key={i}>
-                    {m.tiles.map((t) => (
-                      <Tile key={t} id={t} wild={g.wild} />
+                    {m.tiles.map((t, j) => (
+                      <Tile key={t} id={t} wild={g.wild} represented={m.faces[j]} />
                     ))}
                   </div>
                 ))
@@ -409,47 +522,79 @@ export function Okey({ game: g, room, table, sound, fast, immersive, extras }: P
       </div>
       <div className="mg-turn">
         <span>{hand.length} taş</span>
-        <strong aria-live="polite">{helper}</strong>
+        {mine && !is101 && (
+          <span className="mg-your-turn">
+            <ChevronDown aria-hidden="true" /> Sıra sende
+          </span>
+        )}
+        <strong aria-live="polite" className={dropHint || risk || readyHand ? 'mg-tile-hint' : undefined}>
+          {dropHint && risk ? (
+            <>
+              <span>{dropHint}</span> · +{risk}
+            </>
+          ) : (
+            dropHint || turnHint()
+          )}
+        </strong>
         {table.until && !table.people[g.turn]?.bot && (
           <Clock end={table.until} offset={room.offset} seconds={is101 ? 30 : 20} />
         )}
-        {!is101 && canThrow && g.stock.length > 0 && hand.some((t) => isWild(t, g.wild)) && (
-          <button className="mg-wild" aria-pressed={waitForJoker} onClick={() => wait(!waitForJoker)}>
-            {waitForJoker ? 'Okeye dönmekten vazgeç' : 'Okeye dön'}
-          </button>
-        )}
+        {!is101 &&
+          !(readyHand && isWild(readyHand.tile, g.wild)) &&
+          canThrow &&
+          g.stock.length > 0 &&
+          hand.some((t) => isWild(t, g.wild)) && (
+            <button className="mg-wild" aria-pressed={waitForJoker} onClick={() => wait(!waitForJoker)}>
+              {waitForJoker ? 'Okeye dönmekten vazgeç' : 'Okeye dön'}
+            </button>
+          )}
         {g.mode === 'canak' && <span>Çanak · {g.pot}</span>}
-        {is101 && mine && g.drawn && (
+        {is101 && mine && g.drawn && (hand.length > 1 || canExchange) && (
           <div className="mg-actions">
             {g.pendingSide !== undefined && <button onClick={() => send('return')}>Geri bırak</button>}
-            <button
-              disabled={selection.length < 2}
-              onClick={() => {
-                mark([...groups, selection])
-                select([])
-              }}
-            >
-              Per ekle ({groups.length})
-            </button>
-            <button
-              disabled={!groups.length && !selection.length}
-              onClick={() => {
-                mark([])
-                select([])
-              }}
-            >
-              Temizle
-            </button>
-            <button
-              disabled={!groups.length && selection.length < 2}
-              onClick={() => send('open', { groups: selection.length ? [...groups, selection] : groups })}
-            >
-              Aç
-            </button>
-            {g.opened[0] && (
+            {canExchange && (
+              <button onClick={() => send('exchangeJoker', { tile: selection[0] })}>Okeyi al</button>
+            )}
+            {!untouched && (
+              <>
+                {selection.length >= 2 && (
+                  <button
+                    onClick={() => {
+                      mark([...groups, selection])
+                      select([])
+                    }}
+                  >
+                    Per ekle ({groups.length})
+                  </button>
+                )}
+                <button
+                  onClick={() => {
+                    mark([])
+                    select([])
+                  }}
+                >
+                  Temizle
+                </button>
+                {(groups.length > 0 || selection.length >= 2) && (
+                  <button
+                    disabled={selection.length === 1}
+                    onClick={() =>
+                      send('open', { groups: selection.length ? [...groups, selection] : groups })
+                    }
+                  >
+                    Aç
+                  </button>
+                )}
+              </>
+            )}
+            {g.opened[0] && !groups.length && selection.length <= 1 && (
               <button
-                disabled={selection.length !== 1}
-                onClick={() => send('attach', { tile: selection[0] })}
+                disabled={selection.length !== 1 && attachment === undefined}
+                onClick={() => {
+                  if (attachment === undefined) return send('attach', { tile: selection[0] })
+                  select([attachment])
+                  hint('Seçili taşı işlemek için tekrar dokun.')
+                }}
               >
                 İşle
               </button>
@@ -460,30 +605,26 @@ export function Okey({ game: g, room, table, sound, fast, immersive, extras }: P
       </div>
       <div className="mg-rack">
         {extras}
-        <div className="mg-rack-tools" role="group" aria-label="Istakayı düzenle">
-          {['Seri', 'Çift'].map((name, i) => (
-            <button
-              type="button"
-              key={name}
-              disabled={!!hover || !!groups.length || !!selection.length}
-              title={groups.length || selection.length ? 'Önce taş seçimini kaldır' : name + ' diz'}
-              aria-label={name + ' diz'}
-              onClick={() => {
-                if (pointer.current || busy.current) return
-                arrange(sortedRack(hand, g.wild, g.mode, i === 1))
-                cue('rack2')
-              }}
-            >
-              <span aria-hidden="true">
-                {(i ? [7, 7] : [1, 2, 3]).map((v, n) => (
-                  <i key={n}>{v}</i>
-                ))}
-              </span>
-              {name}
-              <span> diz</span>
-            </button>
-          ))}
-        </div>
+        {(!is101 || hand.length > 1) && (
+          <div className="mg-rack-tools" role="group" aria-label="Istakayı düzenle">
+            {['Seri', 'Çift'].map((name, i) => (
+              <button
+                type="button"
+                key={name}
+                disabled={!!hover || !!groups.length || !!selection.length}
+                title={groups.length || selection.length ? 'Önce taş seçimini kaldır' : name + ' diz'}
+                aria-label={name + ' diz'}
+                onClick={() => {
+                  if (pointer.current || busy.current) return
+                  arrange(sortedRack(hand, g.wild, g.mode, i === 1))
+                  cue('rack2')
+                }}
+              >
+                {name} diz
+              </button>
+            ))}
+          </div>
+        )}
         <div ref={shelf} className={'mg-slots' + (hover ? ' sorting' : '')}>
           {order.map((tile, from) => {
             if (tile < 0) return null

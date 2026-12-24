@@ -1,7 +1,7 @@
 import { LeagueEntry } from '@/games/LeagueEntry'
 import { prepareLandscape, releaseLandscape } from '@/games/landscape'
 import { GameDialog as DialogContent } from '@/games/GameDialog'
-import { useEffect, useState } from 'react'
+import { memo, useEffect, useMemo, useState } from 'react'
 import { Link } from 'wouter'
 import { withAuthReturnTo } from '@/lib/safe-auth-return'
 import {
@@ -46,9 +46,17 @@ function Leagues({ room, choose }: { room: Room; choose?: (mode: Kind) => void }
   const [scores, showScores] = useState(false)
   const showTable = !!view && (scores || playing === 'frekans')
   const [scope, setScope] = useState<Scope>('world')
-  const list = room.league ? leaderboard(room.league, mode, scope) : []
-  const month = new Intl.DateTimeFormat('tr-TR', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(
-    room.league?.month ? new Date(room.league.month + '-01T00:00:00Z') : new Date(),
+  const { league } = room
+  const list = useMemo(
+    () => (league && !showTable ? leaderboard(league, mode, scope) : []),
+    [league, mode, scope, showTable],
+  )
+  const month = useMemo(
+    () =>
+      new Intl.DateTimeFormat('tr-TR', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(
+        league?.month ? new Date(league.month + '-01T00:00:00Z') : new Date(),
+      ),
+    [league?.month],
   )
   return (
     <section className="mg-pane mg-league">
@@ -116,26 +124,12 @@ function Leagues({ room, choose }: { room: Room; choose?: (mode: Kind) => void }
           )}
         </ol>
       ) : list.length ? (
-        <ol>
-          {list.map(({ person, score, rank }) => (
-            <li className="mg-row" key={person.id}>
-              <b>{rank}</b>
-              <Portrait person={person} />
-              <strong>{person.name}</strong>
-              {score.country && (
-                <span title={score.country}>
-                  {[...score.country].map((c) => String.fromCodePoint(c.charCodeAt(0) + 127397)).join('')}
-                </span>
-              )}
-              <b>{score.points} puan</b>
-            </li>
-          ))}
-        </ol>
+        <StandingRows key={mode + scope} list={list} me={league?.me} />
       ) : (
         <div className="mg-center">
           <Crown size={30} color="#f4c161" />
           <b>
-            {!room.online
+            {!room.online || !league
               ? 'Lig bağlantısı bekleniyor'
               : !room.member && scope !== 'world'
                 ? 'Kişisel sıralaman için giriş yap'
@@ -148,7 +142,7 @@ function Leagues({ room, choose }: { room: Room; choose?: (mode: Kind) => void }
           ) : (
             <small>
               {scope === 'world'
-                ? 'İlk dereceli maç tamamlandığında sıralama burada görünecek.'
+                ? 'İlk puanlı el tamamlandığında sıralama burada görünecek.'
                 : 'Bu listede henüz puan yok.'}
             </small>
           )}
@@ -157,6 +151,60 @@ function Leagues({ room, choose }: { room: Room; choose?: (mode: Kind) => void }
     </section>
   )
 }
+
+// The league stays mounted below the table. Deals, chat and mic updates
+// should not rebuild a season's worth of rows or fetch off-screen avatars.
+const pageSize = 10
+const StandingRows = memo(function StandingRows({
+  list,
+  me,
+}: {
+  list: ReturnType<typeof leaderboard>
+  me?: string
+}) {
+  const [limit, setLimit] = useState(pageSize)
+  const personalIndex = me ? list.findIndex(({ person }) => person.id === me) : -1
+  const mine = personalIndex >= pageSize ? list[personalIndex] : undefined
+  return (
+    <>
+      <ol
+        tabIndex={0}
+        aria-label="Lig sıralaması"
+        onScroll={({ currentTarget: node }) => {
+          if (limit < list.length && node.scrollHeight - node.clientHeight - node.scrollTop < 200)
+            setLimit(limit + pageSize)
+        }}
+      >
+        {list.slice(0, limit).map(({ person, score, rank }, index) => (
+          <li
+            className={person.id === me ? 'mg-row mg-own-score' : 'mg-row'}
+            key={person.id}
+            aria-posinset={index + 1}
+            aria-setsize={list.length}
+          >
+            <b>{rank}</b>
+            <Portrait person={person} />
+            <strong>{person.name}</strong>
+            {score.country && (
+              <span title={score.country}>
+                {[...score.country].map((c) => String.fromCodePoint(c.charCodeAt(0) + 127397)).join('')}
+              </span>
+            )}
+            <b>{score.points} puan</b>
+          </li>
+        ))}
+      </ol>
+      {mine && (
+        <div className="mg-row mg-own-score">
+          <b>#{mine.rank}</b>
+          <Portrait person={mine.person} />
+          <strong>Sen</strong>
+          <b>{mine.score.points} puan</b>
+        </div>
+      )}
+    </>
+  )
+})
 
 export default function GamesPage() {
   const { t, language } = useTranslation()
@@ -282,7 +330,7 @@ export default function GamesPage() {
                           disabled={!online}
                           className="mg-pill"
                           onClick={() => {
-                            if (row.mode !== 'frekans') prepareLandscape()
+                            if (row.inProgress && row.mode !== 'frekans') prepareLandscape()
                             send('join', { id: row.id, invitationId: row.invitationId })
                           }}
                         >
@@ -328,9 +376,9 @@ export default function GamesPage() {
         <DialogContent className={'mg mg-dialog mg-game-sheet' + (queue ? ' mg-match-search' : '')}>
           {queue ? (
             <>
-              <DialogTitle>Lig rakiplerin aranıyor</DialogTitle>
+              <DialogTitle>Rakip aranıyor</DialogTitle>
               <DialogDescription>
-                {titles[queue.mode]} · {queue.count}/4 oyuncu
+                {titles[queue.mode]} · {queue.count}/4 oyuncu hazır
               </DialogDescription>
               <div className="mg-people">
                 {[0, 1, 2, 3].map((i) => {
@@ -348,19 +396,29 @@ export default function GamesPage() {
               {queue.until && (
                 <p>
                   <Clock end={queue.until} offset={room.offset} minutes />
-                  {queue.mixedLeague
-                    ? 'Süre dolunca botlar masayı tamamlar. Galibiyet 2 üyeyle +4, 3 üyeyle +8, 4 üyeyle +12. Üyeye yenilirsen −4. Bot kazanırsa veya tek kalırsan puanın değişmez.'
-                    : 'Dört kişi olunca lig maçı başlar. Süre dolarsa botlarla puansız oynarsın.'}
+                  Süre dolunca boş yerlere botlar oturur.
                 </p>
               )}
+              {queue.instantStart && (
+                <button
+                  className="mg-pill"
+                  disabled={!online}
+                  onClick={() => {
+                    prepareLandscape()
+                    send('startNow', { mode: queue.mode })
+                  }}
+                >
+                  <Play fill="currentColor" size={17} /> Botlarla başlat
+                </button>
+              )}
               <button
-                className="mg-pill"
+                className="mg-cancel-search"
                 onClick={() => {
                   releaseLandscape()
                   send('ranked')
                 }}
               >
-                Sıradan ayrıl
+                Aramayı iptal et
               </button>
             </>
           ) : (
@@ -372,8 +430,10 @@ export default function GamesPage() {
                   <DialogTitle>{titles[mode]}</DialogTitle>
                   <DialogDescription>{rules[mode]}</DialogDescription>
                 </div>
-                <button className="mg-pill" disabled={!online} onClick={start(mode, 'match')}>
-                  <Play size={16} fill="currentColor" /> Serbest oyun
+                <button className="mg-pill mg-play-now" disabled={!online} onClick={start(mode, 'match')}>
+                  <img width={32} height={32} src="/icons/playing-section/play.svg" alt="" />
+                  Serbest oyun
+                  <span className={online ? 'live' : ''}>{status}</span>
                 </button>
                 <small>Boş koltukları oyuncular gelene kadar botlar doldurur.</small>
                 {mode !== 'frekans' &&

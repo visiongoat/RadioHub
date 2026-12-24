@@ -1,7 +1,7 @@
 import { PremiumBadge } from './PremiumBadge'
 import { ArrowLeft, Eye } from 'lucide-react'
 import { titles, type Room, type Watch } from './connection'
-import { Indicator, Portrait, Tile, Vinyl } from './visuals'
+import { Indicator, Portrait, SeatScore, Tile, TileStack, Vinyl } from './visuals'
 import { Clock } from './Clock'
 
 export function WatchTable({
@@ -15,6 +15,7 @@ export function WatchTable({
   controls: React.ReactNode
   expanded: boolean
 }) {
+  const showScores = w.mode !== 'frekans' && w.scores.some((score) => score !== 0)
   const board = w.board
   return (
     <section
@@ -44,6 +45,7 @@ export function WatchTable({
             <div key={i} className={w.turn === i && w.winner === null ? 'current' : ''}>
               <div className="mg-face">
                 <Portrait person={p} />
+                {showScores && <SeatScore score={w.scores[i]} />}
                 <PremiumBadge active={p.premium} />
               </div>
               <div>
@@ -81,7 +83,7 @@ export function WatchTable({
           ))}
           <div className="mg-middle">
             <div className="mg-stock">
-              <span className="mg-stone">{board.stock}</span>
+              <TileStack count={board.stock} hundred={w.mode === '101'} />
             </div>
             <Indicator
               id={board.indicator ?? (board.wild % 13 === 0 ? board.wild + 12 : board.wild - 1)}
@@ -93,6 +95,7 @@ export function WatchTable({
       <div className={'mg-watch-seat' + (w.turn === 0 && w.winner === null ? ' current' : '')}>
         <div className="mg-face">
           <Portrait person={w.people[0]} />
+          {showScores && <SeatScore score={w.scores[0]} />}
           <PremiumBadge active={w.people[0].premium} />
         </div>
         <b>

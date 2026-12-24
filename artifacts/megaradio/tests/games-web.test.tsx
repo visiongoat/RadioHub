@@ -1,6 +1,8 @@
 import { OkeyResult } from '../src/games/OkeyResult'
 import { afterEach, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { GameTable } from '../src/games/GameTable'
+import { voiceIndicators } from '../src/games/voiceMeter'
 import { Clock } from '../src/games/Clock'
 import { TableVoice } from '../src/games/TableVoice'
 import { Okey } from '../src/games/Okey'
@@ -18,6 +20,37 @@ import { deal } from '../../api-server/src/games/okey'
 import type { Room, Table, Cards } from '../src/games/connection'
 
 afterEach(cleanup)
+
+it.each(['classic', '101', 'canak'])('renders the %s friend lobby before scores exist', (mode) => {
+  const send = vi.fn()
+  const room = { online: true, subscribe: () => () => {}, friends: [], send } as unknown as Room
+  const table = {
+    id: 'waiting',
+    state: { mode, round: 1, winner: null },
+    waiting: true,
+    host: false,
+    public: false,
+    seated: 2,
+    people: [{ id: 'one', name: 'Ali' }, { id: 'two', name: 'Ada' }, {}, {}],
+  } as unknown as Table
+  const { container } = render(
+    <GameTable
+      table={table}
+      room={room}
+      controls={null}
+      expanded={false}
+      immersive={false}
+      mutedSeats={new Set()}
+      toggleSeat={vi.fn()}
+      indicators={voiceIndicators()}
+    />,
+  )
+  expect(container.querySelector('.mg-rack, .mg-rotate')).toBeNull()
+  expect(screen.queryByText('1. el')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Hazırım' }))
+  expect(send).toHaveBeenCalledWith('prepare', { ready: true })
+})
+
 it('restricts quick discards to the player turn and preserves keyboard selection', () => {
   const g = deal('classic')
   g.wild = 4
@@ -64,6 +97,59 @@ it.each(['classic', 'canak'] as const)('only confirms a winning one-tap discard 
   expect(send).toHaveBeenCalledTimes(1)
   expect(send).toHaveBeenCalledWith('discard', { tile: 36, waitForJoker: false })
 })
+
+it.each([false, true])(
+  'returns an invalid centre drop without sending a discard (rotated: %s)',
+  (rotated) => {
+    const g = deal('classic')
+    g.indicator = 11
+    g.wild = 12
+    g.hands[0] = [104, 27, 14, 40, 30, 4, 43, 39, 51, 50, 49, 48, 47, 46, 12]
+    const send = vi.fn()
+    const room = { online: true, send } as unknown as Room
+    const table = { rev: 4, people: [{ name: 'Ada' }] } as Table
+    const { container } = render(<Okey game={g} room={room} table={table} sound={false} fast />)
+    if (rotated) {
+      container.className = 'mg-stage'
+      container.setAttribute('data-rotated', '')
+    }
+    const rect = (selector: string, x: number, y: number, w: number, h: number) => {
+      container.querySelector(selector)!.getBoundingClientRect = () =>
+        rotated ? new DOMRect(440 - y - h, x, h, w) : new DOMRect(x, y, w, h)
+    }
+    rect('.mg-slots', 0, 300, 800, 140)
+    rect('.mg-middle', 340, 90, 120, 80)
+    rect('.pile-0', 590, 90, 60, 80)
+    function drag(name: RegExp, destination: number) {
+      const tile = screen.getByRole('button', { name })
+      tile.setPointerCapture = vi.fn()
+      const slot = Number(tile.getAttribute('data-slot'))
+      const at = (type: string, x: number, y: number) => {
+        if (rotated) [x, y] = [440 - y, x]
+        const e = new MouseEvent(type, { bubbles: true, clientX: x, clientY: y, button: 0 })
+        Object.defineProperties(e, { pointerId: { value: 1 }, isPrimary: { value: true } })
+        fireEvent(tile, e)
+      }
+      at('pointerdown', (slot % 16) * 50 + 25, slot < 16 ? 335 : 405)
+      at('pointermove', destination, 130)
+      at('pointerup', destination, 130)
+      if (!send.mock.calls.length) expect(tile).not.toHaveClass('moving')
+    }
+    drag(/^Okey kırmızı 13/, 400)
+    expect(screen.getByText('El bitmiyor. Baklavalı taş sahte okey.')).toBeInTheDocument()
+    drag(/^sarı 9$/, 400)
+    expect(screen.getByText('El bitmiyor. Taş ıstakada kaldı.')).toBeInTheDocument()
+    expect(send).not.toHaveBeenCalled()
+    expect(container.querySelectorAll('.mg-piece')).toHaveLength(15)
+    drag(/^Sahte okey/, 400)
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(send).toHaveBeenCalledWith('discard', {
+      tile: 104,
+      waitForJoker: false,
+      finishOnly: true,
+    })
+  },
+)
 
 it('moves only a held group, keeps the adjacent shelf fixed, and distinguishes cancel from throw', () => {
   const order = dealtOrder([1, 2, 3, 4, 5, 6])
@@ -138,6 +224,9 @@ it.each([false, true])('commits dragged tiles without a snap-back (portrait rota
   pointer('pointerdown', 325, 35)
   pointer('pointermove', 325, 105)
   expect(tile).toHaveClass('moving')
+  expect(tile.style.getPropertyValue('--drag-y')).toBe('70px')
+  expect(neighbour.style.getPropertyValue('--drag-y')).toBe('')
+  expect(tile.closest<HTMLElement>('.mg-okey')!.style.getPropertyValue('--drag-y')).toBe('')
   expect(shelf).toHaveClass('sorting')
   expect(neighbour.style.top).toBe('50%')
   expect(neighbour.style.transform).toContain('translate3d')
@@ -242,14 +331,53 @@ it('renders two blue sevens, two distinct printed jokers and only the physical i
       fast
     />,
   )
-  expect(container.querySelectorAll('.mg-printed')).toHaveLength(2)
-  expect(
-    [...container.querySelectorAll('.mg-stone.stone-1')].filter((s) => s.textContent === '7'),
-  ).toHaveLength(2)
+  const printed = container.querySelectorAll('.mg-piece .mg-printed.stone-1')
+  expect(printed).toHaveLength(2)
+  printed.forEach((stone) => {
+    expect(stone).toHaveTextContent(/^SAHTE$/)
+    expect(stone.querySelector('svg')).toBeTruthy()
+  })
+  const real = container.querySelectorAll('.mg-piece .mg-joker.stone-1')
+  expect(real).toHaveLength(2)
+  real.forEach((stone) => expect(stone).toHaveTextContent(/^7OKEY$/))
+  expect(container.querySelectorAll('.mg-middle .mg-tile-tag')).toHaveLength(0)
   expect(container.querySelectorAll('.mg-middle .mg-stone.stone-1')).toHaveLength(1)
   fireEvent.click(screen.getByRole('button', { name: 'Gösterge mavi 6, okey mavi 7' }))
   expect(screen.getByText('Okey · mavi 7')).toBeTruthy()
 })
+
+it.each(['classic', '101', 'canak'] as const)(
+  'explains both joker types on tap without discarding in %s',
+  (mode) => {
+    const game = { ...deal(mode), indicator: 51, wild: 39 }
+    game.hands[0] = [39, 104, 0]
+    const send = vi.fn()
+    const { container } = render(
+      <Okey
+        game={game}
+        room={{ online: true, send } as unknown as Room}
+        table={{ people: [{ name: 'Ada' }] } as Table}
+        sound={false}
+        fast
+      />,
+    )
+    const tap = (name: RegExp) => {
+      const tile = screen.getByRole('button', { name })
+      tile.setPointerCapture = vi.fn()
+      for (const type of ['pointerdown', 'pointerup']) {
+        const e = new MouseEvent(type, { bubbles: true, clientX: 71, clientY: 215, button: 0 })
+        Object.defineProperties(e, { pointerId: { value: 1 }, isPrimary: { value: true } })
+        fireEvent(tile, e)
+      }
+    }
+    tap(/^Sahte okey/)
+    expect(screen.getByText('Sahte okey · sarı 1')).toBeVisible()
+    tap(/^Okey sarı 1/)
+    expect(screen.getByText('Okey · Her taşın yerine geçer')).toBeVisible()
+    expect(container.querySelector('.mg-piece .stone-0')).toHaveTextContent(/^1$/)
+    expect(send).not.toHaveBeenCalled()
+  },
+)
 
 it('uses the server finish and only shows the published winning groups on demand', () => {
   const game = deal('canak')
@@ -307,4 +435,62 @@ it('ranks 101 by lowest score and distinguishes the last hand from the series', 
   expect(screen.getByText('Seri berabere')).toBeVisible()
   fireEvent.click(screen.getByRole('button', { name: 'Yeni seri · 0/4' }))
   expect(send).toHaveBeenCalledWith('again', { ready: true })
+})
+
+it('keeps all the held tiles together without restyling the board on group drag', () => {
+  vi.useFakeTimers()
+  try {
+    const g = deal('classic')
+    g.hands[0] = [5, 18, 31, 2, 3, 4]
+    const room = { online: true, send: vi.fn() } as unknown as Room
+    const table = { rev: 1, people: [{ name: 'Ada' }] } as Table
+    const { container } = render(<Okey game={g} room={room} table={table} sound={false} fast />)
+    const shelf = container.querySelector<HTMLElement>('.mg-slots')!
+    shelf.getBoundingClientRect = () => ({ width: 800, height: 140 }) as DOMRect
+    const tile = shelf.querySelector<HTMLElement>('[data-slot="7"]')!
+    tile.setPointerCapture = vi.fn()
+    const pointer = (type: string, x: number) => {
+      const e = new MouseEvent(type, { bubbles: true, clientX: x, clientY: 35, button: 0 })
+      Object.defineProperties(e, { pointerId: { value: 1 }, isPrimary: { value: true } })
+      fireEvent(tile, e)
+    }
+    pointer('pointerdown', 375)
+    act(() => {
+      vi.advanceTimersByTime(400)
+    })
+    pointer('pointermove', 525)
+    const bundle = shelf.querySelectorAll<HTMLElement>('.moving')
+    expect(bundle).toHaveLength(3)
+    bundle.forEach((piece) => expect(piece.style.getPropertyValue('--drag-x')).toBe('150px'))
+    expect(container.querySelector<HTMLElement>('.mg-okey')!.style.getPropertyValue('--drag-x')).toBe('')
+    pointer('pointerup', 525)
+    expect(shelf.querySelectorAll('.moving')).toHaveLength(0)
+    expect(Array.from(bundle, (piece) => piece.dataset.slot)).toEqual(['9', '10', '11'])
+    expect(room.send).not.toHaveBeenCalled()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('uses the empty 101 pile for passing only before the final side draw', () => {
+  const g = deal('101')
+  g.hands[0] = [9]
+  g.opened[0] = 'run'
+  g.pile = [{ kind: 'run', tiles: [0, 1, 2], faces: [0, 1, 2] }]
+  g.drawn = false
+  g.stock = []
+  g.discards[3] = [3]
+  const send = vi.fn()
+  const room = { online: true, send } as unknown as Room
+  const table = { people: [{ name: 'Ada' }], rev: 12 } as Table
+  const renderGame = () => <Okey game={g} room={room} table={table} sound={false} fast />
+  const view = render(renderGame())
+  expect(screen.queryByLabelText('Ortadan taş çek')).toBeNull()
+  fireEvent.click(screen.getByLabelText('Pas geç'))
+  expect(send.mock.calls[0][0]).toBe('pass101')
+  g.drawn = true
+  g.pendingSide = 3
+  g.hands[0].push(3)
+  view.rerender(renderGame())
+  expect(screen.queryByLabelText('Pas geç')).toBeNull()
 })

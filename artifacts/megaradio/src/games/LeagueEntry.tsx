@@ -42,9 +42,13 @@ export function LeagueEntry({ room, settings, start }: Props) {
     <button className="mg-row" disabled={!ready} onClick={start}>
       {trophy}
       <strong>
-        Lig maçı
+        Lig maçı bul
         <small>
-          {league?.mixedLeague ? '2–4 üye · En çok 3 dk · +4 / +8 / +12' : '4 kişi · En çok 3 dk · +12 / −4'}
+          {league?.openLeague
+            ? 'Serbest oyun ve arkadaş masaları da lige sayılır.'
+            : league?.mixedLeague
+              ? '2–4 üye · En çok 3 dk · +4 / +8 / +12'
+              : '4 kişi · En çok 3 dk · +12 / −4'}
         </small>
       </strong>
       <ChevronRight />

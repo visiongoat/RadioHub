@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { memo, useEffect, useState } from 'react'
 import { Shuffle } from 'lucide-react'
 import type { Card, Cards, Table, Room } from './connection'
 import { Vinyl } from './visuals'
@@ -122,7 +122,7 @@ export function Frekans({ room, table, game: g }: { room: Room; table: Table; ga
     </div>
   )
 }
-function WavesBoard() {
+const WavesBoard = memo(function WavesBoard() {
   return (
     <svg viewBox="0 0 760 180" className="mg-waves" aria-hidden="true">
       {Array.from({ length: 16 }, (_, i) => (
@@ -135,4 +135,4 @@ function WavesBoard() {
       ))}
     </svg>
   )
-}
+})

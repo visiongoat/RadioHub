@@ -1,42 +1,68 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useTableRadioMix } from './useTableRadioMix'
+import { watchVoice, voiceIndicators, type VoiceIndicators } from './voiceMeter'
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { LockKeyhole, Headphones, Mic, MicOff, VolumeX } from 'lucide-react'
 import type { Person, Room, Send, SideEvent, Table, Watch } from './connection'
 
 const AuthModal = lazy(() => import('@/components/auth/auth-modal'))
 
 type Link = {
+  unwatch?: () => void
   pc: RTCPeerConnection
   audio: HTMLAudioElement
   sender?: RTCRtpSender
   offer: boolean
   pending: RTCIceCandidateInit[]
 }
-function audioLinks(send: Send, fail: (message: string) => void, blocked: (value: boolean) => void) {
+type VoiceSignal = Extract<SideEvent, { type: 'rtc' }>
+function audioLinks(
+  send: Send,
+  fail: (message: string) => void,
+  blocked: (ids: ReadonlySet<string>) => void,
+  indicators?: VoiceIndicators,
+) {
   const links = new Map<string, Link>()
+  // A fast peer can answer the socket update before React commits the new
+  // roster. Keep only the short burst for that render, within this table.
+  let early: { event: VoiceSignal; time: number }[] = []
   let stream: MediaStream | undefined
+  let localId = ''
+  let measured: Link | undefined
+  let stopMeter: (() => void) | undefined
+  function meter() {
+    const next = stream && [...links.values()].find((link) => link.sender)
+    if (next === measured) return
+    stopMeter?.()
+    measured = next
+    if (indicators && next?.sender)
+      stopMeter = watchVoice(next.sender, (active) => indicators.set(localId, active), next.pc, true)
+  }
+  let muted: ReadonlySet<string> = new Set()
   // Safari can require a second user gesture after the remote track arrives.
   // Keep the connection and let the listener resume without rejoining the table.
-  const paused = new Set<HTMLAudioElement>()
-  function play(el: HTMLAudioElement) {
+  const paused = new Set<string>()
+  function play(id: string, el: HTMLAudioElement) {
+    const source = el.srcObject
+    if (!source || el.muted) return
     void el
       .play()
       .then(() => {
-        if (paused.delete(el)) blocked(paused.size > 0)
+        if (source === el.srcObject && paused.delete(id)) blocked(new Set(paused))
       })
-      .catch((error) => {
-        if (!el.srcObject) return
-        if (error?.name === 'NotAllowedError') {
-          paused.add(el)
-          blocked(true)
-        } else fail('Ses çalınamadı. Masa sesini yeniden açmayı dene.')
+      .catch(() => {
+        if (source !== el.srcObject || !el.paused || el.muted) return
+        paused.add(id)
+        blocked(new Set(paused))
       })
   }
   function close(id: string) {
     const link = links.get(id)
     if (!link) return
     links.delete(id)
+    link.unwatch?.()
     link.pc.close()
-    if (paused.delete(link.audio)) blocked(paused.size > 0)
+    meter()
+    if (paused.delete(id)) blocked(new Set(paused))
     link.audio.srcObject = null
     link.audio.remove()
   }
@@ -45,6 +71,7 @@ function audioLinks(send: Send, fail: (message: string) => void, blocked: (value
     const pc = new RTCPeerConnection({ iceServers: ice, iceTransportPolicy: 'relay' })
     const audio = document.createElement('audio')
     audio.setAttribute('playsinline', '')
+    audio.muted = muted.has(id)
     document.body.appendChild(audio)
     const link: Link = { pc, audio, offer, pending: [] }
     links.set(id, link)
@@ -52,7 +79,9 @@ function audioLinks(send: Send, fail: (message: string) => void, blocked: (value
       if (links.get(id) === link) send('rtc', { to: id, signal })
     }
     const failed = () => {
-      if (links.get(id) === link) fail('Ses bağlantısı kurulamadı. Tekrar açmayı dene.')
+      if (links.get(id) !== link) return
+      close(id)
+      fail('Bir oyuncunun ses bağlantısı kesildi.')
     }
     pc.onicecandidate = ({ candidate }) => {
       if (candidate) emit({ candidate: candidate.toJSON() })
@@ -60,10 +89,15 @@ function audioLinks(send: Send, fail: (message: string) => void, blocked: (value
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === 'failed') failed()
     }
-    pc.ontrack = ({ track }) => {
+    pc.ontrack = ({ track, receiver }) => {
       if (guest || track.kind !== 'audio' || links.get(id) !== link) return
+      link.unwatch?.()
+      if (indicators) link.unwatch = watchVoice(receiver, (active) => indicators.set(id, active), pc)
+      track.onunmute = () => {
+        if (links.get(id) === link && audio.paused) play(id, audio)
+      }
       audio.srcObject = new MediaStream([track])
-      play(audio)
+      play(id, audio)
     }
     if (offer) {
       link.sender = pc.addTransceiver('audio', { direction: guest ? 'sendonly' : 'sendrecv' }).sender
@@ -75,9 +109,14 @@ function audioLinks(send: Send, fail: (message: string) => void, blocked: (value
         .catch(failed)
     }
   }
-  async function signal({ from, signal }: Extract<SideEvent, { type: 'rtc' }>, listenOnly: boolean) {
+  async function signal(event: VoiceSignal, listenOnly: boolean) {
+    const { from, signal } = event
     const link = links.get(from)
-    if (!link) return
+    if (!link) {
+      if (early.length >= 24) early.shift()
+      early.push({ event, time: performance.now() })
+      return
+    }
     const { pc, pending } = link
     try {
       if ('candidate' in signal) {
@@ -93,13 +132,17 @@ function audioLinks(send: Send, fail: (message: string) => void, blocked: (value
         t.direction = listenOnly ? 'recvonly' : 'sendrecv'
         if (!listenOnly) {
           link.sender = t.sender
+          meter()
           if (stream) await t.sender.replaceTrack(stream.getAudioTracks()[0])
         }
         await pc.setLocalDescription(await pc.createAnswer())
         if (links.get(from) === link) send('rtc', { to: from, signal: pc.localDescription })
       }
     } catch {
-      if (links.get(from) === link) fail('Masa sesi kesildi. Tekrar açmayı dene.')
+      if (links.get(from) === link) {
+        close(from)
+        fail('Bir oyuncunun ses bağlantısı kesildi.')
+      }
     }
   }
   function sync(
@@ -107,8 +150,16 @@ function audioLinks(send: Send, fail: (message: string) => void, blocked: (value
     others: Person[],
     ice: RTCIceServer[],
     listenOnly: boolean,
+    quiet: ReadonlySet<string>,
     next?: MediaStream,
   ) {
+    localId = self
+    muted = quiet
+    for (const [id, { audio }] of links) {
+      const wasMuted = audio.muted
+      audio.muted = muted.has(id)
+      if (wasMuted && !audio.muted) play(id, audio)
+    }
     const wanted = others.filter((p) => p.id && p.id !== self && p.ready && (next || p.mic))
     for (const id of links.keys()) if (!wanted.some((p) => p.id === id)) close(id)
     if (stream !== next) {
@@ -118,25 +169,54 @@ function audioLinks(send: Send, fail: (message: string) => void, blocked: (value
     }
     for (const p of wanted)
       if (p.id && !links.has(p.id)) connect(p.id, ice, !listenOnly && (!!p.guest || self < p.id), !!p.guest)
+    meter()
+    if (early.length) {
+      const now = performance.now()
+      early = early.filter(({ event, time }) => {
+        if (now - time > 2000) return false
+        if (!links.has(event.from)) return true
+        void signal(event, listenOnly)
+        return false
+      })
+    }
   }
   return {
     sync,
-    resume: () => paused.forEach(play),
+    resume: () =>
+      paused.forEach((id) => {
+        const link = links.get(id)
+        if (link) play(id, link.audio)
+      }),
     signal,
     close: () => {
+      early = []
       for (const id of links.keys()) close(id)
     },
   }
 }
 
-export function TableVoice({ room, view }: { room: Room; view: Table | Watch }) {
+const noMutedSeats: ReadonlySet<string> = new Set()
+
+export function TableVoice({
+  room,
+  view,
+  mutedSeats = noMutedSeats,
+  indicators,
+}: {
+  indicators?: VoiceIndicators
+  room: Room
+  view: Table | Watch
+  mutedSeats?: ReadonlySet<string>
+}) {
   const { online, send, subscribe } = room
   const viewer = 'self' in view
   const self = viewer ? view.self : view.people[0].id!
   const ready = viewer ? view.ready : view.people[0].ready
   const listenOnly = viewer || !room.member
   const [auth, showAuth] = useState(false)
-  const [needsPlay, blocked] = useState(false)
+  const [paused, blocked] = useState<ReadonlySet<string>>(() => new Set())
+  const quiet = useMemo(() => new Set([...mutedSeats, ...paused]), [mutedSeats, paused])
+  const needsPlay = [...paused].some((id) => !mutedSeats.has(id))
   const [message, warn] = useState('')
   const problem = !online
     ? 'Bağlantı bekleniyor.'
@@ -148,8 +228,19 @@ export function TableVoice({ room, view }: { room: Room; view: Table | Watch }) 
           ? 'Masa ses sunucusu şu anda kullanılamıyor.'
           : ''
   const available = !problem
+  // Only seated Okey players listen by default. Spectators opt in separately.
+  // Never publish the microphone until the user explicitly enables it.
+  const playing = !viewer && !view.waiting && !!view.state && 'mode' in view.state
+  const hasPartner = view.people.some((p) => p.id && p.id !== self && !p.bot && !p.awayUntil)
+  const optedOut = useRef(false)
+  useEffect(() => {
+    if (available && playing && !optedOut.current) send('audio', { ready: true, mic: false })
+  }, [available, playing, send, view.id])
   const [asking, request] = useState(false)
   const [track, setTrack] = useState<MediaStream>()
+  const [fallbackIndicators] = useState(voiceIndicators)
+  const meters = indicators ?? fallbackIndicators
+  useTableRadioMix(meters, self, view.people, available && !!track, !!(available && ready), quiet)
   const links = useRef<ReturnType<typeof audioLinks> | null>(null)
   const mic = useRef<MediaStream | undefined>(undefined)
   const epoch = useRef(0)
@@ -165,16 +256,7 @@ export function TableVoice({ room, view }: { room: Room; view: Table | Watch }) 
       stop()
       return
     }
-    const channel = audioLinks(
-      send,
-      (error) => {
-        warn(error)
-        stop()
-        send('audio', { ready: false })
-        channel.close()
-      },
-      blocked,
-    )
+    const channel = audioLinks(send, warn, blocked, meters)
     links.current = channel
     const unsubscribe = subscribe((e) => {
       if (e.type === 'rtc' && e.table === view.id) void channel.signal(e, listenOnly)
@@ -194,16 +276,22 @@ export function TableVoice({ room, view }: { room: Room; view: Table | Watch }) 
       links.current = null
       stop()
     }
-  }, [available, send, subscribe, view.id, listenOnly])
+  }, [available, send, subscribe, view.id, listenOnly, meters])
   useLayoutEffect(() => {
     const others = viewer ? view.people : [...view.people, ...(view.listeners ?? [])]
-    links.current?.sync(self, ready ? others : [], view.ice ?? [], listenOnly, track)
-  }, [view, ready, self, listenOnly, track, viewer, available])
+    links.current?.sync(self, ready ? others : [], view.ice ?? [], listenOnly, mutedSeats, track)
+  }, [view, ready, self, listenOnly, track, viewer, available, mutedSeats])
   useEffect(() => {
     if (!message) return
     const timer = setTimeout(() => warn(''), 6000)
     return () => clearTimeout(timer)
   }, [message])
+  useEffect(() => {
+    if (playing && !hasPartner && (asking || mic.current)) {
+      stop()
+      send('audio', { ready: true, mic: false })
+    }
+  }, [playing, hasPartner, asking, track, send])
   async function toggleMic() {
     if (track || asking) {
       stop()
@@ -212,19 +300,21 @@ export function TableVoice({ room, view }: { room: Room; view: Table | Watch }) 
     }
     if (listenOnly) return showAuth(true)
     if (problem) return warn(problem)
+    if (playing && !hasPartner) return warn('Mikrofon için masada en az iki oyuncu olmalı.')
     if (!navigator.mediaDevices?.getUserMedia) return warn('Tarayıcında mikrofon erişimi yok.')
     warn('')
     const token = ++epoch.current
     request(true)
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true },
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
         video: false,
       })
       if (token !== epoch.current || document.hidden) {
         stream.getTracks().forEach((t) => t.stop())
         return
       }
+      optedOut.current = false
       mic.current = stream
       stream.getAudioTracks()[0].onended = () => {
         if (mic.current === stream) {
@@ -258,10 +348,11 @@ export function TableVoice({ room, view }: { room: Room; view: Table | Watch }) 
   return (
     <div className="mg-voice">
       {!viewer && !view.host && view.allowListeners && (
-        <Headphones size={16} aria-label="İzleyici sesi açık" />
+        <Headphones className="mg-audience-control" size={16} aria-label="İzleyici sesi açık" />
       )}
       {!viewer && view.host && view.public && !view.ranked && available && (
         <button
+          className="mg-audience-control"
           aria-pressed={!!view.allowListeners}
           aria-label="İzleyiciler masayı duysun"
           title="İzleyiciler masayı duysun"
@@ -291,6 +382,7 @@ export function TableVoice({ room, view }: { room: Room; view: Table | Watch }) 
           if (problem) return warn(problem)
           warn('')
           stop()
+          optedOut.current = !!ready
           send('audio', { ready: !ready, mic: false })
         }}
       >

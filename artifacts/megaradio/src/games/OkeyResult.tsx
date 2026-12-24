@@ -66,7 +66,7 @@ export function OkeyResult({
   const standings = table.people
     .map((p, i) => ({ p, i, score: g.scores[i] }))
     .sort((a, b) => (g.mode === '101' ? 1 : -1) * (a.score - b.score))
-  const finalHand = g.seriesHand === 3
+  const finalHand = g.seriesHand === 3 && !g.redeal
   const best = standings[0]
   const hint = !finalHand
     ? (g.mode === '101' ? 'En düşük' : 'En yüksek') + ' toplam puan kazanır'
@@ -169,7 +169,6 @@ export function OkeyResult({
         )}
         <footer className="mg-panel-actions">
           <button onClick={() => room.send('leave')}>Masadan kalk</button>
-          {table.ranked && <small>Rövanş lig dışı</small>}
           <button
             className={table.voted ? '' : 'mg-pill'}
             disabled={!room.online}

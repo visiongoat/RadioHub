@@ -1,13 +1,56 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { deal, plan, type Mode } from '../../api-server/src/games/okey'
-import { sortedRack, slots } from '../src/games/rackOrder'
+import { collect101, deal, declare, plan, type Mode } from '../../api-server/src/games/okey'
+import { drawSlot, reconcile, sortedRack, slots } from '../src/games/rackOrder'
+import { Tile, TileStack } from '../src/games/visuals'
 import { seatProfiles } from '../src/games/seatProfiles'
 import { Okey } from '../src/games/Okey'
 import { PremiumBadge, PremiumOffer } from '../src/games/PremiumBadge'
 import type { Room, Table } from '../src/games/connection'
 
 afterEach(cleanup)
+
+it('keeps printed and wild stones distinct in the rack and in represented melds', () => {
+  const { container } = render(
+    <>
+      <Tile id={12} wild={12} />
+      <Tile id={104} wild={12} />
+      <Tile id={104} wild={12} represented={12} />
+      <Tile id={11} wild={12} />
+    </>,
+  )
+  expect(container.querySelector('.mg-joker')).toHaveTextContent('13OKEY')
+  expect(container.querySelector('.mg-printed svg')).toBeInTheDocument()
+  expect(container.querySelectorAll('.mg-printed')[1]).toHaveTextContent('13SAHTE')
+  expect(container.querySelectorAll('.mg-stone > i')).toHaveLength(1)
+})
+
+it.each([20, 48])('lowers the pile from %s stones to a single tile and clears it at zero', (capacity) => {
+  const stack = (count: number) => <TileStack count={count} hundred={capacity === 20} />
+  const { container, rerender } = render(stack(capacity))
+  const layers = () => container.querySelectorAll('.mg-layer').length
+  expect(layers()).toBe(5)
+  rerender(stack(capacity / 2))
+  expect(layers()).toBe(3)
+  rerender(stack(1))
+  expect(layers()).toBe(0)
+  expect(container.querySelector('.mg-remaining')).toHaveTextContent('1')
+  rerender(stack(0))
+  expect(container.querySelector('.mg-stone')).toBeNull()
+})
+
+it('draws near the centre, respects explicit drops and rejects a full destination shelf', () => {
+  const rack = Array<number>(slots * 2).fill(-1)
+  rack[7] = 3
+  rack[9] = 5
+  const tap = reconcile(rack, [3, 5, 4])
+  expect(tap[8]).toBe(-1)
+  expect(tap[slots + 8]).toBe(4)
+  expect(reconcile(rack, [3, 5, 4], 8)[8]).toBe(4)
+  rack.fill(1, 0, slots)
+  expect(drawSlot(rack, 95, 10, 10, 12)).toBe(-1)
+  expect(drawSlot(rack, 95, 16, 10, 12)).toBe(slots + 9)
+})
 
 it.each<Mode>(['classic', '101', 'canak'])(
   'keeps every physical tile and never splits completed groups in %s',
@@ -92,4 +135,133 @@ it('only links a visible badge for non-subscribers, without selecting the chat r
   rerender(badge(null))
   expect(screen.queryByRole('link')).toBeNull()
   expect(screen.getAllByAltText('Premium')).toHaveLength(1)
+})
+
+it('starts classic runs on the left and leaves loose colours on the second shelf', () => {
+  const order = sortedRack([20, 2, 1, 0, 40], 51, 'classic', false)
+  expect(order.slice(0, 4)).toEqual([0, 1, 2, -1])
+  expect(order.slice(slots, slots + 3)).toEqual([20, -1, 40])
+})
+
+it('separates unfinished runs, same ranks and loose tiles in the reported black three hand', () => {
+  const hand = [0, 3, 4, 6, 16, 20, 23, 24, 26, 30, 34, 45, 47, 48]
+  const row = sortedRack(hand, 29, 'classic', false)
+  expect(row.slice(0, 14)).toEqual([3, 4, -1, 23, 24, -1, 47, 48, -1, 0, 26, -1, 6, 45])
+  expect(row.slice(16, 23)).toEqual([16, -1, 20, -1, 30, -1, 34])
+  const pairs = sortedRack(hand, 29, 'classic', true)
+  expect(pairs.slice(0, 9)).toEqual([0, 3, 4, 6, -1, 26, 30, 34, -1])
+  expect(pairs.slice(slots, slots + 9)).toEqual([16, 20, 23, 24, -1, 45, 47, 48, -1])
+})
+
+it.each<Mode>(['classic', 'canak'])('isolates pairs and packs singles by colour in %s', (mode) => {
+  const hand = [7, 59, 3, 10, 13, 14, 16, 18, 19, 23, 24, 28, 41, 47, 48]
+  const row = sortedRack(hand, 39, mode, true)
+  expect(row.slice(0, 10)).toEqual([7, 59, -1, 3, 10, -1, 41, 47, 48, -1])
+  expect(row.slice(slots, slots + 10)).toEqual([13, 14, 16, 18, 19, 23, 24, -1, 28, -1])
+  expect(
+    sortedRack(
+      row.filter((t) => t >= 0),
+      39,
+      mode,
+      true,
+    ),
+  ).toEqual(row)
+})
+
+it('shows own 101 points between turns, opens valid groups in one tap and restores the rack before discarding', () => {
+  const g = deal('101')
+  g.wild = 51
+  g.hands[0] = [10, 11, 12, 23, 24, 25, 36, 37, 38, 1]
+  const send = vi.fn()
+  const room = { online: true, send } as unknown as Room
+  const table = { people: [{ name: 'Ada' }, { name: 'Ece' }], rev: 12 } as Table
+  const view = (rev: number) => (
+    <Okey
+      game={{ ...g, canCollect101: !!g.beforeMelds, beforeMelds: undefined }}
+      room={room}
+      table={{ ...table, rev }}
+      sound={false}
+      fast
+    />
+  )
+  g.turn = 1
+  const { container, rerender } = render(view(10))
+  const meter = () => container.querySelector('.mg-rack-score')
+  const order = () => Array.from(container.querySelectorAll('.mg-piece'), (t) => t.getAttribute('aria-label'))
+  const button = (name: string) => screen.getByRole('button', { name })
+  expect(meter()).toHaveTextContent('108')
+  expect(button('Seri aç')).toBeDisabled()
+  g.turn = 0
+  rerender(view(11))
+  expect(button('Çift aç')).toBeDisabled()
+  expect(screen.queryByRole('button', { name: 'Geri topla' })).toBeNull()
+  fireEvent.click(button('Çift diz'))
+  const sorted = order()
+  expect(send).not.toHaveBeenCalled()
+  fireEvent.click(button('Seri aç'))
+  expect(send).toHaveBeenCalledTimes(1)
+  const [action, payload] = send.mock.calls[0]
+  expect(action).toBe('open')
+  expect(declare(g, payload.groups)).toBe(true)
+  expect(g.hands[0]).toEqual([1])
+  rerender(view(12))
+  expect(meter()).toHaveTextContent(/Kalan\s*2/)
+  expect(screen.queryByRole('button', { name: 'Seri aç' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Çift aç' })).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Seri diz' })).toBeNull()
+  expect(container.querySelectorAll('.mg-mini-per b')).toHaveLength(9)
+  fireEvent.click(button('Perler · 3'))
+  expect(container.querySelectorAll('.mg-melds .mg-stone')).toHaveLength(9)
+  fireEvent.click(button('Kapat'))
+  fireEvent.click(button('Geri topla'))
+  expect(send).toHaveBeenLastCalledWith('collect101', undefined)
+  expect(collect101(g)).toBe(true)
+  rerender(view(13))
+  expect(order()).toEqual(sorted)
+  expect(container.querySelector('.mg-mini-per')).toBeNull()
+  expect(screen.queryByRole('button', { name: 'Geri topla' })).toBeNull()
+})
+
+it('opens five pairs directly even below 101 points', () => {
+  const g = deal('101')
+  g.wild = 51
+  g.hands[0] = [0, 52, 2, 54, 4, 56, 6, 58, 8, 60, 14]
+  const send = vi.fn()
+  const room = { online: true, send } as unknown as Room
+  const table = { people: [{ name: 'Ada' }], rev: 12 } as Table
+  render(<Okey game={g} room={room} table={table} sound={false} fast />)
+  expect(screen.getByRole('button', { name: 'Çift aç' })).toHaveAccessibleDescription('5 / 5 çift')
+  expect(screen.getByRole('button', { name: 'Seri aç' })).toBeDisabled()
+  fireEvent.click(screen.getByRole('button', { name: 'Çift aç' }))
+  expect(send).toHaveBeenCalledTimes(1)
+  expect(declare(g, send.mock.calls[0][1].groups)).toBe(true)
+  expect(g.opened[0]).toBe('pair')
+})
+
+it('offers a joker swap only for the matching tile of a public run', () => {
+  const g = deal('101')
+  g.wild = 51
+  g.hands[0] = [1, 8]
+  g.pile = [{ kind: 'run', faces: [0, 1, 2], tiles: [0, 51, 2] }]
+  g.opened[0] = 'run'
+  const send = vi.fn()
+  const room = { online: true, send } as unknown as Room
+  const table = { people: [{ name: 'Ada' }], rev: 12 } as Table
+  render(<Okey game={g} room={room} table={table} sound={false} fast />)
+  expect(screen.queryByRole('button', { name: 'Okeyi al' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'kırmızı 2' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Okeyi al' }))
+  expect(send).toHaveBeenCalledWith('exchangeJoker', { tile: 1 })
+})
+
+it('shows a real Çanak finish without committing a move', () => {
+  const g = deal('canak')
+  g.wild = 50
+  g.hands[0] = [11, 12, 0, 13, 14, 15, 16, 26, 27, 28, 39, 40, 41, 42, 50]
+  const send = vi.fn()
+  const room = { online: true, send } as unknown as Room
+  const table = { people: [{ name: 'Ada' }], rev: 12 } as Table
+  render(<Okey game={g} room={room} table={table} sound={false} fast />)
+  expect(screen.getByText('Çanağı kır · Okeyi ortaya bırak')).toBeTruthy()
+  expect(send).not.toHaveBeenCalled()
 })

@@ -4,12 +4,26 @@ import { Bubble, ReactionTray, useReactions } from './Reactions'
 import { OkeyResult } from './OkeyResult'
 import { prepareLandscape } from './landscape'
 import { GameDialog as DialogContent } from '@/games/GameDialog'
-import { useEffect, useState, type ReactNode } from 'react'
+import type { VoiceIndicators } from './voiceMeter'
+import { useSyncExternalStore, useEffect, useState, type ReactNode } from 'react'
 import { useGlobalPlayer } from '@/hooks/useGlobalPlayer'
-import { ArrowLeft, Check, CircleHelp, Mic, AudioLines, Play, Pause, Radio } from 'lucide-react'
+import {
+  ArrowLeft,
+  Check,
+  CircleHelp,
+  Eye,
+  Users,
+  LockKeyhole,
+  Mic,
+  VolumeX,
+  AudioLines,
+  Play,
+  Pause,
+  Radio,
+} from 'lucide-react'
 import { Dialog, DialogDescription, DialogTitle } from '@/components/ui/dialog'
-import { Portrait } from './visuals'
-import { titles, type Room, type Table } from './connection'
+import { Portrait, SeatScore, Tile, tileLabel } from './visuals'
+import { titles, type Kind, type Room, type Table } from './connection'
 import { Clock } from './Clock'
 import { Okey } from './Okey'
 import { Frekans } from './Frekans'
@@ -31,7 +45,7 @@ function StationControl() {
   )
 }
 type Props = { room: Room; table: Table }
-function Waiting({ room, table }: Props) {
+function Waiting({ room, table, mode }: Props & { mode: Kind }) {
   const { send, friends } = room
   const [query, search] = useState('')
   useEffect(() => {
@@ -146,7 +160,7 @@ function Waiting({ room, table }: Props) {
               className="mg-pill"
               disabled={!canStart}
               onClick={() => {
-                if ('mode' in table.state) prepareLandscape()
+                if (mode !== 'frekans') prepareLandscape()
                 send('startHand', { bots: 4 - table.seated })
               }}
             >
@@ -164,19 +178,79 @@ function Waiting({ room, table }: Props) {
     </div>
   )
 }
+function VoicePoll({ room, table }: { room: Room; table: Table }) {
+  const vote = table.voicePoll!
+  const target = table.people.find((p) => p.id === vote.target)
+  const [expires] = useState(() => Date.now() + vote.remaining)
+  const [seconds, tick] = useState(() => Math.ceil(vote.remaining / 1000))
+  useEffect(() => {
+    const timer = setInterval(() => tick(Math.max(0, Math.ceil((expires - Date.now()) / 1000))), 1000)
+    return () => clearInterval(timer)
+  }, [expires])
+  return (
+    <div className="mg-voice-poll">
+      <div>
+        <b>
+          {target?.name} · {vote.yes}/3 · {seconds} sn
+        </b>
+        <span>{vote.mute ? 'Masa sesi kapatılsın mı?' : 'Masadan çıkarılsın mı?'}</span>
+      </div>
+      {vote.respond &&
+        [false, true].map((yes) => (
+          <button
+            type="button"
+            disabled={!seconds}
+            key={String(yes)}
+            onClick={() =>
+              room.send('voiceVote', { round: table.state.round, target: vote.target, key: vote.key, yes })
+            }
+          >
+            {yes ? 'Evet' : 'Hayır'}
+          </button>
+        ))}
+    </div>
+  )
+}
+function SpeakerHalo({ id, indicators }: { id: string; indicators: VoiceIndicators }) {
+  const active = useSyncExternalStore(
+    indicators.subscribe,
+    () => indicators.active(id),
+    () => false,
+  )
+  return active ? <span aria-label="Konuşuyor" className="mg-speaking" /> : null
+}
+const finishes = [
+  { id: 'walnut', name: 'Ceviz', premium: false },
+  { id: 'oak', name: 'Meşe', premium: true },
+  { id: 'graphite', name: 'Grafit', premium: false },
+] as const
+
 export function GameTable({
+  indicators,
   room,
   table,
   controls,
   expanded,
   immersive,
-}: Props & { controls: ReactNode; expanded: boolean; immersive: boolean }) {
+  mutedSeats,
+  toggleSeat,
+}: Props & {
+  controls: ReactNode
+  expanded: boolean
+  immersive: boolean
+  indicators: VoiceIndicators
+  mutedSeats: ReadonlySet<string>
+  toggleSeat: (id: string) => void
+}) {
   const { send, online } = room,
     g = table.state,
     mode = 'mode' in g ? g.mode : 'frekans'
-  const over = 'mode' in g ? g.winner !== null : g.winner >= 0
+  const over = !table.waiting && ('mode' in g ? g.winner !== null : g.winner >= 0)
   const reactions = useReactions(room, table)
   const [panel, set] = useState<'leave' | 'help'>()
+  const showScores = !table.waiting && mode !== 'frekans' && g.scores?.some((score) => score !== 0)
+  const [card, inspect] = useState<string>()
+  const subject = card && table.people.find((p) => p.id === card)
   const [notice, showNotice] = useState(room.error)
   useEffect(() => {
     showNotice(room.error)
@@ -185,6 +259,16 @@ export function GameTable({
     return () => clearTimeout(id)
   }, [room.error])
   const [sound, mute] = useState(true)
+  const finishKey = 'mega.okey.finish:' + (room.account || 'guest')
+  const [finish, chooseFinish] = useState(() => {
+    try {
+      return localStorage.getItem(finishKey)
+    } catch {
+      return null
+    }
+  })
+  const premium = table.people[0]?.premium
+  const material = finishes.find((f) => f.id === finish && (!f.premium || premium)) ?? finishes[0]
   const [fast, toggle] = useState(() => {
     try {
       return localStorage.getItem('mega.fastThrow') !== 'off'
@@ -193,33 +277,68 @@ export function GameTable({
     }
   })
   return (
-    <section className={'mg-table game-' + mode + (expanded ? ' mg-full' : '')} data-table={table.id}>
+    <section
+      className={'mg-table game-' + mode + (expanded ? ' mg-full' : '')}
+      data-table={table.id}
+      data-finish={mode !== 'frekans' ? material.id : undefined}
+    >
       <header>
         <button aria-label="Masadan kalk" onClick={() => set('leave')}>
           <ArrowLeft />
         </button>
-        <h2>{titles[mode]}</h2>
-        <small>{g.round}. el</small>
-        <span className="mg-table-info">
-          {mode === 'frekans' && <StationControl />}
-          {table.ranked ? 'Lig' : table.public ? 'Serbest oyun' : 'Arkadaş masası'} · {table.seated}/4
-          {table.public && ' · ' + (table.viewers ?? 0) + ' izleyici'}
-        </span>
-        {mode !== 'frekans' && (
-          <button
-            className="mg-effects"
-            aria-pressed={sound}
-            title={sound ? 'Taş seslerini kapat' : 'Taş seslerini aç'}
-            aria-label={sound ? 'Taş seslerini kapat' : 'Taş seslerini aç'}
-            onClick={() => mute(!sound)}
-          >
-            <AudioLines />
-          </button>
+        {table.voicePoll ? (
+          <VoicePoll key={table.voicePoll.key} table={table} room={room} />
+        ) : (
+          <>
+            <h2>{titles[mode]}</h2>
+            {!table.waiting && (
+              <small>
+                {g.round}. el{showScores && ' · ' + g.scores[0] + ' puan'}
+              </small>
+            )}
+            {immersive && (
+              <span className="mg-table-counts">
+                <Users aria-hidden="true" /> {table.seated}/4
+                {table.public && (
+                  <>
+                    <Eye aria-label="İzleyici" />
+                    {table.viewers ?? 0}
+                  </>
+                )}
+              </span>
+            )}
+            <span className="mg-table-info">
+              {mode === 'frekans' && <StationControl />}
+              {table.scoring || table.ranked
+                ? 'Lig'
+                : table.public
+                  ? 'Serbest oyun'
+                  : 'Arkadaş masası'} · {table.seated}/4
+              {table.public && ' · ' + (table.viewers ?? 0) + ' izleyici'}
+            </span>
+          </>
         )}
-        <button aria-label="Oyun ayarları ve kurallar" onClick={() => set('help')}>
-          <CircleHelp />
-        </button>
-        {controls}
+        <div className="mg-table-tools">
+          {mode !== 'frekans' && (
+            <button
+              className="mg-effects"
+              aria-pressed={sound}
+              title={sound ? 'Taş seslerini kapat' : 'Taş seslerini aç'}
+              aria-label={sound ? 'Taş seslerini kapat' : 'Taş seslerini aç'}
+              onClick={() => mute(!sound)}
+            >
+              <AudioLines />
+            </button>
+          )}
+          <button
+            className="mg-help-control"
+            aria-label="Oyun ayarları ve kurallar"
+            onClick={() => set('help')}
+          >
+            <CircleHelp />
+          </button>
+          {controls}
+        </div>
       </header>
       {!!notice && online && (
         <p role="alert" className="mg-error">
@@ -232,20 +351,86 @@ export function GameTable({
           <button onClick={room.reconnect}>Tekrar bağlan</button>
         </div>
       )}
-      <small className="mg-rotate">Daha büyük taşlar için telefonunu yana çevir.</small>
+      {!table.waiting && mode !== 'frekans' && (
+        <small className="mg-rotate">Daha büyük taşlar için telefonunu yana çevir.</small>
+      )}
+      {subject && card && (
+        <div
+          className="mg-person-layer"
+          onClick={() => inspect(undefined)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') inspect(undefined)
+          }}
+        >
+          <div
+            className="mg-person-voice"
+            role="dialog"
+            aria-label={subject.name}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <Portrait person={subject} />
+            <strong>{subject.name}</strong>
+            <button
+              autoFocus
+              onClick={() => {
+                toggleSeat(card)
+                inspect(undefined)
+              }}
+            >
+              {mutedSeats.has(card) ? 'Sesi aç' : 'Sessize al'}
+            </button>
+            {table.voiceTargets?.includes(card) && (
+              <button
+                className="mg-danger"
+                onClick={() => {
+                  send('voiceVote', { target: card, round: g.round, yes: true })
+                  inspect(undefined)
+                }}
+              >
+                {table.ranked ? 'Masa sesini kapatma oylaması başlat' : 'Masadan çıkarma oylaması başlat'}
+              </button>
+            )}
+            <button onClick={() => inspect(undefined)}>Kapat</button>
+          </div>
+        </div>
+      )}
       {table.waiting ? (
-        <Waiting table={table} room={room} />
+        <Waiting table={table} room={room} mode={mode} />
       ) : (
         <>
           <div className="mg-seats">
             {[3, 2, 1].map((i) => {
               const p = table.people[i]
+              const id = p.id
+              const silent = !!id && mutedSeats.has(id)
+              const micLabel = p.name + (silent ? ' · Sesi aç' : ' · Sessize al')
               return (
                 <div className={g.turn === i && !over ? 'current' : ''} key={i}>
                   <div className="mg-face">
                     <Portrait person={p} />
+                    {id && mode !== 'frekans' && (
+                      <button
+                        type="button"
+                        aria-label={p.name + ' · Oyuncu kartı'}
+                        className="mg-seat-card"
+                        onClick={() => inspect(id)}
+                      />
+                    )}
                     <PremiumBadge active={p.premium} />
-                    {p.mic && <Mic size={14} aria-label="Mikrofon açık" />}
+                    {showScores && <SeatScore score={g.scores[i]} />}
+                    {id && p.mic && !silent && <SpeakerHalo id={id} indicators={indicators} />}
+                    {id && (p.mic || silent) && (
+                      <button
+                        type="button"
+                        className="mg-seat-mic"
+                        aria-label={micLabel}
+                        title={micLabel}
+                        aria-pressed={silent}
+                        onClick={() => toggleSeat(id)}
+                      >
+                        {silent ? <VolumeX size={15} /> : <Mic size={15} />}
+                      </button>
+                    )}
                   </div>
                   <div>
                     <b>
@@ -280,7 +465,12 @@ export function GameTable({
               immersive={immersive}
               key={table.id + g.round}
               game={g}
-              sound={sound}
+              sound={
+                sound &&
+                !table.people.some(
+                  (p, i) => p.mic && !p.awayUntil && (i === 0 || !p.id || !mutedSeats.has(p.id)),
+                )
+              }
               fast={fast}
               room={room}
               table={table}
@@ -331,6 +521,51 @@ export function GameTable({
         >
           {panel === 'leave' && <span className="mg-exit-art" aria-hidden="true" />}
           <DialogTitle>{panel === 'leave' ? 'Masadan kalkılsın mı?' : 'Nasıl oynanır?'}</DialogTitle>
+          {panel === 'help' && mode !== 'frekans' && (
+            <div className="mg-finishes" role="group" aria-label="Masa düzeni">
+              {finishes.map((item) => {
+                const locked = item.premium && !premium
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    data-finish={item.id}
+                    disabled={locked}
+                    aria-pressed={material.id === item.id}
+                    title={locked ? 'Meşe · Premium' : item.name}
+                    onClick={() => {
+                      chooseFinish(item.id)
+                      try {
+                        localStorage.setItem(finishKey, item.id)
+                      } catch {
+                        // A storage restriction should not block the rest of the hand.
+                      }
+                    }}
+                  >
+                    <i aria-hidden="true" />
+                    {item.name}
+                    {locked && <LockKeyhole size={13} aria-label="Premium" />}
+                  </button>
+                )
+              })}
+            </div>
+          )}
+          {panel === 'help' && 'mode' in g && g.wild != null && (
+            <div className="mg-joker-guide">
+              <div>
+                <Tile id={g.wild} wild={g.wild} />
+                <div>
+                  <strong>Gerçek okey · {tileLabel(g.wild, -1)}</strong>Her taşın yerine geçer.
+                </div>
+              </div>
+              <div>
+                <Tile id={104} wild={g.wild} />
+                <div>
+                  <strong>Sahte okey</strong>Sadece {tileLabel(g.wild, -1)} sayılır.
+                </div>
+              </div>
+            </div>
+          )}
           <DialogDescription>
             {panel === 'leave'
               ? table.waiting
@@ -342,19 +577,37 @@ export function GameTable({
                     : 'Yerine bir bot geçebilir. Lig puanın değişmez.'
               : mode === 'frekans'
                 ? 'Aynı renk veya komşu sayıyı seç, ardından frekansa dokun. İki frekansa da uyan kart ek hamle kazandırabilir.'
-                : 'Ortadan veya soldan taş çek. Taşı atmak için ıstakanın dışına sürükle. Göstergenin aynı renkte bir üstü okeydir. 13’ten sonra 1 gelir. Baklavalı taş, okeyin üzerindeki sayı ve renkte oynanır.'}
+                : 'Ortadan veya soldan taş çek. Atmak için sağa, bitirmek için ortaya sürükle. El bitmiyorsa ortaya bıraktığın taş ıstakada kalır. Göstergenin aynı renkte bir üstü okeydir. Gösterge 13 ise okey aynı renkteki 1’dir.'}
           </DialogDescription>
           {panel === 'help' && mode !== 'frekans' && (
             <p>
-              Grubu taşımak için basılı tut. Seri diz ve Çift diz yalnızca ıstakayı düzenler.{' '}
+              Grubu taşımak için basılı tut. Seri diz ve Çift diz yalnızca ıstakayı düzenler. Radyonun
+              solundaki okla paneli gizleyip ıstakayı genişletebilirsin. Yayın devam eder.{' '}
               {immersive && 'Sohbet için boş alanda aşağı kaydır. Süren devam eder.'}
             </p>
           )}
           {panel === 'leave' ? null : mode === '101' ? (
-            <p>
-              El açmak için taşları seçip her gruptan sonra “Per ekle”ye dokun. En az 101 puan veya 5 çift
-              gerekir. Yandan alınan taşı aynı turda kullan.
-            </p>
+            <>
+              <p>
+                Açtığın taşları herkes görür. “Perler”e dokunarak tümünü büyütebilirsin. “Seri aç” birlikte
+                açılabilen perlerin toplamı en az 101 puansa, “Çift aç” en az 5 çiftle otomatik açar. Elle
+                açmak için taşları seçip “Per ekle” ve “Aç”ı kullan. 101’de seriler 13’te biter.
+              </p>
+              <p>
+                Taş atmadan önce “Geri topla” ile bu turda açtığın ve işlediğin taşları geri alabilirsin.
+                Açtıktan sonra kalan taşların toplamını görürsün. Yandan aldığın taşı aynı turda kullan veya
+                geri bırak. Açtıktan sonra uygun taşı seçip “İşle”ye dokun. Bir seride veya dörtlü grupta yeri
+                belli olan okeyi kendi taşıyla değiştirmek için “Okeyi al”ı seç. Son taşı atmak için sakla.
+              </p>
+              <p>
+                21 taşı kendi perlerinle tek seferde açıp bitirebiliyorsan 101 puan gerekmez. Son taşı ortaya
+                sürükleyebilirsin. Senden önce kimse açmadıysa bu bitiş iki kat sayılır.
+              </p>
+              <p>
+                Ortada taş kalmazsa son atılan taşı hemen kullanabiliyorsan alabilir veya pas geçebilirsin.
+                Pas geçersen ya da süre biterse el kapanır. Kimse açmadıysa el tekrarlanır.
+              </p>
+            </>
           ) : (
             mode !== 'frekans' && (
               <>
@@ -362,7 +615,7 @@ export function GameTable({
                   <strong>
                     Tek dokunuşla at
                     <small>
-                      Eli bitiren dokunuşta onay istenir. Okey ve baklava taşlarını sürükleyerek atabilirsin.
+                      Eli bitiren dokunuşta onay istenir. Gerçek ve sahte okeyi sürükleyerek atabilirsin.
                     </small>
                   </strong>
                   <input
@@ -378,7 +631,9 @@ export function GameTable({
                 </label>
                 <p>
                   Seçtiğin taşı sağdaki alana dokunarak da atabilirsin. Aynı renk sıralar, farklı renk
-                  grupları veya yedi çiftle bitir.
+                  grupları veya yedi çiftle bitir. 12-13-1 geçerli, 13-1-2 geçersiz.
+                  {mode === 'canak' &&
+                    ' Normal bitiş de kazandırır. Yedi çiftle bitirir veya son taş olarak gerçek okeyi atarsan çanağı da alırsın.'}
                 </p>
               </>
             )

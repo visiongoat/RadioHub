@@ -56,7 +56,14 @@ type LobbyRow = {
   watch?: boolean
   join?: boolean
 }
-type Queue = { mixedLeague?: boolean; mode: Mode; count: number; players: Person[]; until: number | null }
+type Queue = {
+  instantStart?: boolean
+  mixedLeague?: boolean
+  mode: Mode
+  count: number
+  players: Person[]
+  until: number | null
+}
 export type Card = { id: number; n?: number; c?: number; fx?: string }
 export type Cards = {
   hands: Card[][]
@@ -93,6 +100,9 @@ export type Watch = Audience & {
     | { indicator?: number; wild: number; stock: number; discards: (number | null)[]; pile: number[][] }
 }
 export type Table = Audience & {
+  voiceLocked?: boolean
+  voiceTargets?: string[]
+  voicePoll?: { key: string; target: string; mute: boolean; yes: number; respond: boolean; remaining: number }
   listeners?: Person[]
   rev: number
   resume: string
@@ -108,6 +118,7 @@ export type Table = Audience & {
   award?: number
   station?: { id: string; name: string } | null
   ranked: boolean
+  scoring?: boolean
   voted: boolean
   votes: number
   state: Game | Cards

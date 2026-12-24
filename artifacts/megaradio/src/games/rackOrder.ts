@@ -1,4 +1,4 @@
-import { faceOf, isWild, plan, remaining, type Mode } from '../../../api-server/src/games/okey'
+import { color, faceOf, isWild, plan, remaining, type Mode } from '../../../api-server/src/games/okey'
 
 export const slots = 16
 
@@ -11,6 +11,77 @@ export function sortedRack(hand: number[], wild: number, mode: Mode, pairs: bool
   const singles = remaining(hand, best).sort((a, b) => value(a) - value(b))
   const units = [...melds, ...singles.map((t) => [t])]
   const rows = Array<number>(slots * 2).fill(-1)
+  if (mode !== '101') {
+    const groups = [...best.melds].sort((a, b) => a.faces[0] - b.faces[0]).map((m) => m.tiles)
+    if (pairs) {
+      // Keep every completed pair separate. Pack the remaining tiles by colour,
+      // putting the longest colours on the shorter shelf first.
+      const perShelf = Math.floor((slots + 1) / 3)
+      const shelves = [groups.slice(0, perShelf), groups.slice(perShelf)]
+      const byColor: number[][] = []
+      for (const tile of singles) {
+        const suit = color(value(tile))
+        if (!byColor[suit]) byColor[suit] = []
+        byColor[suit].push(tile)
+      }
+      const used = shelves.map((shelf) => shelf.length * 3)
+      const loose: number[][][] = [[], []]
+      for (const block of byColor.filter(Boolean).sort((a, b) => b.length - a.length)) {
+        const row = used[0] <= used[1] ? 0 : 1
+        loose[row].push(block)
+        used[row] += block.length + 1
+      }
+      shelves.forEach((shelf, row) => {
+        let pos = row * slots
+        loose[row].sort((a, b) => value(a[0]) - value(b[0]))
+        for (const block of [...shelf, ...loose[row]]) {
+          for (const tile of block) rows[pos++] = tile
+          pos++
+        }
+      })
+      return rows
+    }
+    // Series mode also keeps near-melds together, but separates unrelated tiles.
+    const waiting: number[][] = []
+    const loose = [...singles]
+    function match(compatible: (a: number, b: number) => boolean, wrap = false) {
+      for (let i = 0; i < loose.length; i++) {
+        const a = value(loose[i])
+        if (a === 52) continue
+        const j = loose.findIndex((t, n) => n > i && value(t) !== 52 && compatible(a, value(t)))
+        if (j === -1) continue
+        const [second] = loose.splice(j, 1)
+        const [first] = loose.splice(i--, 1)
+        waiting.push(wrap ? [second, first] : [first, second])
+      }
+    }
+    match((a, b) => a % 13 !== 12 && b === a + 1)
+    match((a, b) => a % 13 === 0 && b === a + 12, true)
+    match((a, b) => a !== b && a % 13 === b % 13)
+    const blocks = [...groups, ...waiting, ...loose.map((t) => [t])]
+    // Prefer a new shelf for unfinished tiles. If it would overflow, move
+    // whole blocks, preserving one empty slot at every boundary.
+    const preferred = groups.length || waiting.length || Math.ceil(blocks.length / 2)
+    const length = hand.length + blocks.length
+    let used = 0
+    let boundary = -1
+    for (let i = 0; i <= blocks.length; i++) {
+      if (used - 1 > slots) break
+      if (
+        length - used - 1 <= slots &&
+        (boundary < 0 || Math.abs(i - preferred) < Math.abs(boundary - preferred))
+      )
+        boundary = i
+      if (i < blocks.length) used += blocks[i].length + 1
+    }
+    let pos = 0
+    for (const [i, block] of blocks.entries()) {
+      if (i === boundary) pos = slots
+      for (const tile of block) rows[pos++] = tile
+      pos++
+    }
+    return rows
+  }
   let split = 0,
     count = 0,
     distance = Infinity
@@ -59,14 +130,35 @@ export function dealtOrder(hand: number[]) {
   }
   return order
 }
+// A tap uses free space near the middle without moving a single tile or
+// filling a one-slot separator between two groups. A manual drop always wins.
+export function tapDrawSlot(order: readonly number[]) {
+  let best = -1,
+    cost = Infinity
+  for (let i = 0; i < order.length; i++) {
+    if (order[i] !== -1) continue
+    const col = i % slots
+    const left = col > 0 && order[i - 1] >= 0
+    const right = col < slots - 1 && order[i + 1] >= 0
+    const rank =
+      Math.abs(col - (slots - 1) / 2) +
+      (left && right ? slots : left || right ? 1.25 : 0) +
+      (i >= slots ? 0.1 : 0) +
+      (col < slots / 2 ? 0.01 : 0)
+    if (rank < cost) {
+      cost = rank
+      best = i
+    }
+  }
+  return best
+}
 export function reconcile(old: number[], hand: number[], target = -1) {
   const next = old.map((t) => (hand.includes(t) ? t : -1))
   for (const tile of hand) {
     if (next.includes(tile)) continue
     if (target < 0 || target >= next.length) {
-      let last = next.length - 1
-      while (last >= 0 && next[last] === -1) last--
-      target = last < next.length - 1 ? last + 1 : next.lastIndexOf(-1)
+      target = tapDrawSlot(next)
+      if (target < 0) throw new Error('Istakada yer kalmadı')
     }
     if (!insert(next, tile, target)) {
       // A new draw must never disappear, even if the whole destination shelf is full.
@@ -239,4 +331,14 @@ export function quickDiscard(
   return (
     enabled && tile >= 0 && tile < 104 && tile % 52 !== wild && mode !== '101' && drawn && ownTurn && !busy
   )
+}
+
+// Reject a full destination shelf before a draw is requested. The user can
+// choose another spot instead of having the tile jump to the opposite shelf.
+export function drawSlot(order: number[], x: number, y: number, step: number, row: number) {
+  const slot = slotAt(x, y, step, row, order)
+  if (slot < 0) return -1
+  const base = slot - (slot % slots)
+  for (let i = base; i < base + slots; i++) if (order[i] < 0) return slot
+  return -1
 }

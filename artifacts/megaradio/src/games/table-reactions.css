@@ -1,28 +1,23 @@
 .mg-reactions {
   position: absolute;
-  bottom: calc(100% - 1px);
-  left: 3.9%;
+  bottom: calc(100% - 0.86cqw);
+  left: 13.8%;
   z-index: 5;
 }
-.mg .mg-expression {
-  display: grid;
-  place-items: center;
-  width: clamp(36px, 4.7cqw, 56px);
-  height: clamp(31px, 4cqw, 44px);
-  background: linear-gradient(#583622, #211311 82%);
-  border: 2px solid #aa7348;
-  border-bottom: 0;
-  border-radius: 12px 12px 0 0;
-  box-shadow:
-    0 -1px #fac18c,
-    inset 0 2px #200f09;
+.mg-rack:has(.mg-tuner[hidden]) .mg-reactions {
+  left: 3.2%;
+}
+.mg .mg-rack .mg-expression {
+  width: clamp(30px, 4.2cqw, 47px);
+  padding-inline: 0;
+}
+.mg-expression img {
+  width: clamp(15px, 2cqw, 24px);
+  height: auto;
 }
 .mg-expression img,
 .mg-tray > button img {
   filter: brightness(0) invert(92%) sepia(24%) saturate(728%) hue-rotate(326deg);
-}
-.mg-expression[aria-expanded='true'] {
-  background: #72432a;
 }
 .mg-tray {
   position: absolute;

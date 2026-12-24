@@ -213,63 +213,145 @@
     background: #ffffff12;
   }
 }
+/* Each stone scales with its own face, from a meld to the draw pile. */
 .mg-stone {
   position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  aspect-ratio: 0.774;
-  font-size: var(--number, 21cqw);
-  font-weight: 700;
-  letter-spacing: -0.06em;
-  line-height: 1;
-  padding: 0 0.06em 0.36em 0;
-  box-sizing: border-box;
-  border-radius: 12% / 9%;
-  background: linear-gradient(#fffefa, #fff9e9 73%, #f0e2c6);
-  box-shadow:
-    inset 0 2px 1px white,
-    inset 0 -2px 2px #cba975,
-    0 0.085em #b79976,
-    0 0.13em #755035,
-    0 0.19em 0.16em #130b0580;
-  text-shadow:
-    0 -1px 0 #0005,
-    0 1px white;
+  isolation: isolate;
+  container-type: inline-size;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 100 / 131;
+  flex: none;
+  border-radius: 12.5% / 9.54%;
+  background: linear-gradient(#ead5ac, #c3a781 87%, #decaa5 92%, #a58966 98%, #705033);
+  box-shadow: 0 2px 3px #0d08028c;
   user-select: none;
-  font-variant-numeric: tabular-nums;
+  font: 700 1em/1 Ubuntu, sans-serif;
+  letter-spacing: normal;
+  text-shadow: none;
+}
+.mg-stone::before,
+.mg-stone::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  border-radius: inherit;
+  inset: 0 0 6.34%;
+  border: 0.6px solid #fffdf0;
+  background: linear-gradient(158deg, #fffffc, #fffae9, #d4c3a4, #f2e5c7);
+}
+.mg-stone::after {
+  inset: 4.7% 5.6% 10.8%;
+  border-radius: 10.4% / 8.4%;
+  border: none;
+  background: linear-gradient(#f5edd9, #fffdf4, #fff9ec, #f5e9d1);
 }
 .stone-0 {
-  color: #c92037;
+  color: #c52233;
+  --shade: #791524;
 }
 .stone-1 {
-  color: #1054b7;
+  color: #1052ad;
+  --shade: #092855;
 }
 .stone-2 {
-  color: #202337;
+  color: #20212d;
+  --shade: #070914;
 }
 .stone-3 {
-  color: #bb7400;
+  color: #c07603;
+  --shade: #764206;
 }
-.mg-stone > i,
-.mg-stone > svg {
+.mg-value {
   position: absolute;
-  width: 18%;
-  height: auto;
-  aspect-ratio: 1;
-  bottom: 12%;
-  left: 41%;
+  inset: 0 0 22%;
+  display: grid;
+  place-items: center;
+  font-size: 79cqw;
+  text-shadow: 0 -1.8cqw 0.65px var(--shade);
+}
+.mg-value.two {
+  font-size: 69cqw;
+  letter-spacing: -4.6cqw;
+  padding-right: 4.6cqw;
 }
 .mg-stone > i {
-  background: currentColor;
+  position: absolute;
+  width: 19.7%;
+  aspect-ratio: 1;
+  bottom: 13%;
+  left: 40.15%;
+  background: linear-gradient(var(--shade), currentColor 62%);
   border-radius: 50%;
-  box-shadow:
-    inset 0 2px 1px #0007,
-    0 1px white;
+  box-shadow: 0 1px #fffdf1;
 }
-.mg-stone > i.mg-diamond {
-  transform: rotate(45deg);
-  border-radius: 8%;
+.mg-stone > i::after {
+  content: '';
+  position: absolute;
+  inset: 65% 27% 20%;
+  border-radius: 20px;
+  background: #fff7;
+}
+.mg-stone.mg-joker::before {
+  background: linear-gradient(158deg, #fff8c6, #efae36, #ac5e0d, #f5cb6b);
+}
+.mg-stone.mg-joker::after {
+  background: linear-gradient(#ffe3a2, #fffdf2, #fff3ce, #ffcd68);
+}
+.mg-printed > svg {
+  position: absolute;
+  width: 72%;
+  height: 55%;
+  top: 7%;
+}
+.mg-stone .mg-tile-tag {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  inset: 66% 6% 10.4%;
+  font-size: 25cqw;
+  border-radius: 6.8cqw;
+  color: #422104;
+  background: linear-gradient(#ffdb73, #ffa81c);
+}
+.mg-printed .mg-tile-tag {
+  color: white;
+  font-size: 22.1cqw;
+  background: linear-gradient(#38384b, #171824);
+}
+.mg-stack {
+  position: relative;
+  display: block;
+  width: var(--block);
+  aspect-ratio: 100 / 131;
+  --rise: min(calc(var(--block) * 0.37), 4.6cqh);
+}
+.mg-stack .mg-stone,
+.mg-stack .mg-layer {
+  position: absolute;
+  inset-inline: 0;
+  height: 100%;
+}
+.mg-layer {
+  border-radius: 12.5% / 9.54%;
+  background: linear-gradient(#ead5ac, #ceb38c 89%, #e0c599 95%, #85664a);
+  box-shadow: 0 2px 2px #190c055c;
+}
+.mg-remaining {
+  color: #958971;
+  font-size: 48cqw;
+  padding-bottom: 8cqw;
+}
+.mg-stack-empty {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  border-radius: 12%;
+  color: #fff9;
+  box-shadow: inset 0 1px 3px #0007, 0 1px #ffffff38;
+}
+.mg-stock.moving .mg-layer {
+  visibility: hidden;
 }
 .mg-art .mg-stone {
   width: 31%;
@@ -416,14 +498,20 @@
   width: 0.9em;
   height: 0.9em;
 }
-.mg-art .mg-vinyl {
-  width: 43%;
+.art-frekans img {
+  position: absolute;
+  width: 35%;
+  filter: drop-shadow(0 3px 3px #0f0320ba);
 }
-.mg-art .mg-vinyl:first-child {
-  transform: translate(10%, 2%) rotate(-19deg);
+.art-frekans img:first-child {
+  transform: translate(-72%, 5%) rotate(-21deg);
 }
-.mg-art .mg-vinyl:nth-child(2) {
-  transform: translate(-7%, -4%) rotate(10deg);
+.art-frekans img:nth-child(2) {
+  transform: translate(74%, 5%) rotate(17deg);
+}
+.art-frekans img:last-child {
+  width: 39%;
+  transform: translateY(-5%) rotate(-4deg);
 }
 .mg-pane {
   position: relative;
@@ -784,19 +872,6 @@
   font-weight: 600;
 }
 
-.mg-stock .mg-stone {
-  color: #958971;
-  font-size: calc(var(--number) * 0.75);
-  padding: 0;
-  box-shadow:
-    inset 0 -3px 1px #c7b497,
-    0 0.09em #956f54,
-    0 0.19em #d5bd98,
-    0 0.27em #856949,
-    0 0.38em #d5bd98,
-    0 0.49em #876644,
-    0 0.63em 0.2em #0005;
-}
 .mg-discard {
   width: var(--block);
   aspect-ratio: 0.774;
@@ -911,24 +986,56 @@
 .mg-actions button:disabled {
   opacity: 0.5;
 }
+/* The felt and both wooden shelves share the same finish as the tabs. */
+.mg-table,
+.mg-finishes [data-finish] {
+  --frame: linear-gradient(#bb885d, #79513a 7%, #241717 47%, #68432f 55%, #251618);
+  --wood: linear-gradient(#533423, #674530, #68422d, #281813);
+  --lip: linear-gradient(#cb9161, #884e2d 26%, #593222 70%, #281714);
+  --grain: url('./rack-grain.webp');
+  --tab: linear-gradient(#815239, #553422 23%, #704831 68%, #372116);
+  --edge: #d5a77c;
+  --letter: #ffe6c6;
+  --felt: radial-gradient(ellipse at 50% 43%, #229678 0%, #106451 38%, #073834 66%, #04161b 90%, #041215);
+}
+.mg [data-finish='oak'] {
+  --felt: radial-gradient(ellipse at 50% 43%, #3c88a7, #205378 39%, #174463 58%, #081e35 90%);
+  --frame: linear-gradient(#f2c488, #a06034 7%, #693419 47%, #b87341 55%, #512511);
+  --wood: linear-gradient(#5c2d15, #96542b, #a46035, #693819);
+  --lip: linear-gradient(#ffda9d, #ca8951 26%, #95562a 70%, #5b2b16);
+  --tab: linear-gradient(#b87341, #7d411c 20%, #8e4924 70%, #53280e);
+  --edge: #f2c488;
+}
+.mg [data-finish='graphite'] {
+  --felt: radial-gradient(ellipse at 50% 43%, #654e83, #493764 39%, #3b3051 58%, #201a35 90%);
+  --frame: linear-gradient(#adb2c2, #464355 7%, #20212d 47%, #474760 55%, #202032);
+  --wood: linear-gradient(#171825, #333346, #37384d, #1b1924);
+  --lip: linear-gradient(#b9bdcc, #757789 26%, #484a60 70%, #202131);
+  --tab: linear-gradient(#696979, #353649 23%, #343448 68%, #202131);
+  --edge: #a8adbf;
+  --letter: #f3edff;
+  --grain: linear-gradient(#8881, transparent);
+}
+.mg .mg-table[data-finish] {
+  background: var(--felt);
+}
 .mg-rack {
   position: relative;
-  background: linear-gradient(to bottom, #edb47b, #9d5a31 5%, #63331f 48%, #402119);
-  box-shadow:
-    0 8px 0 #361e16,
-    0 11px 15px #0008,
-    inset 0 1px #ffdaa8;
-  border-radius: 1cqw;
-  padding: 0.9cqw 1cqw 0;
+  background: var(--frame);
+  box-shadow: 0 5px 9px #0007, inset 0 0 0 1px #ffffff40;
+  border-radius: 0.85cqw;
+  padding: 0.85cqw 1cqw 0.45cqw;
   margin-top: 8px;
 }
 .mg-slots {
   position: relative;
-  height: 16.5cqw;
+  height: 15.6cqw;
   background:
-    repeating-linear-gradient(178deg, #ffe4b313 0 1px, transparent 1px 5px),
-    repeating-linear-gradient(182deg, transparent 0 3px, #240f0c29 3px 5px, transparent 6px 9px),
-    linear-gradient(#2c120e, #84482b 60%, #391907 99%) top / 100% 50%;
+    linear-gradient(90deg, #12050197, #20120705 3%, #fff1 24%, #16080013 72%, #f9d69707 95%, #12050184),
+    linear-gradient(#10050190, #13080625 18%, #ffffff03 55%, #f3c38512 81%, #18090155) top / 100% 50%,
+    var(--grain) center / 100% 100%,
+    var(--wood) top / 100% 50%;
+  background-blend-mode: normal, normal, overlay, normal;
 }
 .mg-slots:before,
 .mg-slots:after {
@@ -939,7 +1046,8 @@
   bottom: 0;
   width: 100%;
   border-radius: 3px;
-  background: linear-gradient(#fac58a, #bc7449 26%, #6a361c 70%, #2c140c);
+  background: var(--lip);
+  border-top: 1px solid #ffe1ae70;
   box-shadow: 0 4px 8px #170e0761;
 }
 .mg-slots:before {
@@ -949,6 +1057,7 @@
   position: absolute;
   width: 6.25%;
   height: 50%;
+  container-type: size;
   display: flex;
   align-items: flex-start;
   justify-content: center;
@@ -957,23 +1066,27 @@
 .mg-slots.sorting .mg-piece:not(.moving) {
   transition: transform 75ms ease-out;
 }
-.mg-piece .mg-stone {
-  width: 96%;
-  font-size: 3.6cqw;
-  height: 89%;
-  transition: box-shadow 0.12s;
+@media (pointer: coarse) {
+  /* Keep the rack off the repaint path only while a touch drag is active. */
+  .mg-slots.sorting .mg-piece {
+    will-change: transform;
+  }
 }
-.mg-piece.fresh .mg-stone {
-  outline: 2px solid #64edbc;
-  outline-offset: -2px;
+.mg-piece .mg-stone {
+  width: min(96%, 71cqh);
+  height: auto;
+  margin-top: auto;
+  margin-bottom: 5.5cqh;
+}
+.mg-piece.fresh:not(.moving) .mg-stone::before {
+  border: 1.65px solid #62f0c2;
 }
 .mg-piece[aria-pressed='true']:not(.moving) {
   translate: 0 -0.55cqw;
   z-index: 1;
 }
-.mg-piece[aria-pressed='true'] .mg-stone {
-  outline: 3px solid #ffc96e;
-  outline-offset: -3px;
+.mg-piece[aria-pressed='true'] .mg-stone::before {
+  border: 1.65px solid #edb75d;
 }
 @media (hover: hover) {
   .mg-piece:hover:not(.moving) {
@@ -1364,6 +1477,10 @@
   .mg-cards .mg-turn {
     margin: 4px 0 9px;
   }
+  :where(.mg-session:not(.mg-stage)) .mg-turn:has(.mg-actions) {
+    margin-top: 8px;
+  }
+  :where(.mg-session:not(.mg-stage)) .mg-turn:has(+ .mg-rack),
   .mg-rack {
     max-width: 190dvh;
     margin: 0 auto;
@@ -1371,9 +1488,6 @@
   }
   .mg-slots {
     height: min(16.5cqw, 31.5dvh);
-  }
-  .mg-piece .mg-stone {
-    font-size: min(3.6cqw, 7dvh);
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1454,15 +1568,17 @@
   :where(.mg-session:not(.mg-stage)) .mg-table:not(.mg-full) .mg-turn {
     min-height: 34px;
   }
-  :where(.mg-session:not(.mg-stage)) .mg-table:not(.mg-full) .mg-rack {
+  /* The sort buttons sit above the rack, inside the turn strip. */
+  :where(.mg-session:not(.mg-stage)) .mg-table:not(.mg-full) :is(.mg-rack, .mg-turn:has(+ .mg-rack)) {
+    width: 100%;
     max-width: 140dvh;
-    margin: 4px auto;
+    margin-inline: auto;
+  }
+  :where(.mg-session:not(.mg-stage)) .mg-table:not(.mg-full) .mg-rack {
+    margin-block: 4px;
   }
   :where(.mg-session:not(.mg-stage)) .mg-table:not(.mg-full) .mg-slots {
     height: min(16.5cqw, 23.2dvh);
-  }
-  :where(.mg-session:not(.mg-stage)) .mg-table:not(.mg-full) .mg-piece .mg-stone {
-    font-size: min(3.6cqw, 5dvh);
   }
   :where(.mg-session:not(.mg-stage)) .mg-table:not(.mg-full) .mg-lanes .mg-vinyl {
     width: min(10cqw, 13dvh);
@@ -1747,6 +1863,22 @@
 .mg-chat-log article button {
   align-self: center;
   color: #bbbcc8;
+}
+.mg-chat-log article .mg-message-heart {
+  display: inline-flex;
+  gap: 4px;
+  min-width: 32px;
+  min-height: 32px;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+}
+.mg-chat-log article .mg-message-heart[aria-pressed='true'] {
+  color: #ff63aa;
+}
+.mg-chat-log .mg-table-gif img {
+  max-width: min(100%, 168px);
+  max-height: 116px;
 }
 .mg-chat-log article .mg-quote {
   border-left: 2px solid #ff7ab6;

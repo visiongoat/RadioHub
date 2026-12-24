@@ -1,8 +1,20 @@
 import { PremiumBadge } from './PremiumBadge'
 import { GameDialog as DialogContent } from '@/games/GameDialog'
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowDown, CheckSquare, Copy, MoreHorizontal, Pin, PinOff, Reply, Trash2, X } from 'lucide-react'
-import { ChatMediaPicker } from '@/components/chat-media-picker'
+import {
+  Heart,
+  ArrowDown,
+  CheckSquare,
+  Copy,
+  MoreHorizontal,
+  Pin,
+  PinOff,
+  Reply,
+  Trash2,
+  X,
+} from 'lucide-react'
+import { gifReference, gifSlug, recordGifShare, type ChatGif } from '@/lib/chat-gifs'
+import { ChatMediaPicker, MessageGif } from '@/components/chat-media-picker'
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -35,6 +47,27 @@ export function updateChat(list: TableMessage[], e: ChatEvent): TableMessage[] {
       return list
   }
 }
+// A heart reply is also readable by earlier builds. The existing message
+// audience, removal permissions and 48-hour lifetime apply to reactions.
+export const tableHeart = '♥️'
+export function isTableLike(m: TableMessage) {
+  return !!m.reply && m.body === tableHeart && !m.pinned
+}
+export function tableMessages(rows: TableMessage[], self?: string) {
+  const likes = new Map<string, { authors: Set<string>; own: string[] }>()
+  const messages = rows.filter((m) => {
+    if (!isTableLike(m)) return true
+    const id = m.reply!
+    const entry = likes.get(id) ?? { authors: new Set<string>(), own: [] as string[] }
+    entry.authors.add(m.author)
+    if (m.author === self) entry.own.push(m.id)
+    likes.set(id, entry)
+    return false
+  })
+  return { messages, likes }
+}
+
+const summary = (m: TableMessage) => (gifSlug(m.body) ? 'GIF' : m.body)
 const AuthModal = lazy(() => import('@/components/auth/auth-modal'))
 const time = new Intl.DateTimeFormat('tr-TR', { hour: '2-digit', minute: '2-digit' })
 export function TableChat({ room, view }: { room: Room; view: Table | Watch }) {
@@ -43,7 +76,9 @@ export function TableChat({ room, view }: { room: Room; view: Table | Watch }) {
   const self = viewer ? view.self : view.people[0].id
   const key = 'mega.game.draft.' + view.id + '.' + self
   const [auth, showAuth] = useState(false)
-  const [list, setList] = useState<TableMessage[]>([])
+  const [rows, setList] = useState<TableMessage[]>([])
+  const { messages: list, likes } = tableMessages(rows, self)
+  const pendingGif = useRef<ChatGif | undefined>(undefined)
   const [draft, write] = useState(() => {
     try {
       return sessionStorage.getItem(key) ?? ''
@@ -83,21 +118,28 @@ export function TableChat({ room, view }: { room: Room; view: Table | Watch }) {
   }, [notice])
   useEffect(() => {
     busy(false)
+    pendingGif.current = undefined
     if (!online) return
     const unsubscribe = subscribe((m) => {
       if (m.type !== 'tableChat' || m.table !== view.id) return
       const e = m.event
       if (e.action === 'error') {
+        pendingGif.current = undefined
         feedback(e.error)
         busy(false)
         return
       }
       if (e.action === 'post' && e.message.author === self) {
-        write('')
-        setReply(undefined)
+        const gif = pendingGif.current
+        pendingGif.current = undefined
+        if (!isTableLike(e.message)) {
+          if (gif && e.message.body === gifReference(gif.slug)) void recordGifShare(gif)
+          else write('')
+          setReply(undefined)
+          following.current = true
+          setJump(false)
+        }
         busy(false)
-        following.current = true
-        setJump(false)
       }
       if (e.action === 'remove') {
         setReply((prev) => (prev && e.ids.includes(prev) ? undefined : prev))
@@ -114,7 +156,7 @@ export function TableChat({ room, view }: { room: Room; view: Table | Watch }) {
   useLayoutEffect(() => {
     const box = history.current
     if (box && following.current) box.scrollTop = box.scrollHeight
-  }, [list, pinned, quote, picker])
+  }, [rows, pinned, quote, picker])
   function mark(id: string) {
     select((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
   }
@@ -218,7 +260,15 @@ export function TableChat({ room, view }: { room: Room; view: Table | Watch }) {
       {picker && (
         <ChatMediaPicker
           language="tr"
-          disabled={sending}
+          disabled={sending || !online}
+          onGif={(gif) => {
+            if (sending || !online || !member) return
+            pendingGif.current = gif
+            busy(true)
+            showEmoji(false)
+            send('tableChat', { action: 'post', body: gifReference(gif.slug), reply: quote?.id })
+            focus()
+          }}
           onClose={() => {
             showEmoji(false)
             focus()
@@ -234,7 +284,7 @@ export function TableChat({ room, view }: { room: Room; view: Table | Watch }) {
         <div className="mg-strip">
           <Reply size={16} />
           <span>
-            {quote.name} · {quote.body}
+            {quote.name} · {summary(quote)}
           </span>
           <button aria-label="Yanıtı iptal et" onClick={() => setReply(undefined)}>
             <X size={18} />
@@ -246,7 +296,7 @@ export function TableChat({ room, view }: { room: Room; view: Table | Watch }) {
             <Pin size={16} />
             <button onClick={() => locate(pinned.id)}>
               <span>
-                {pinned.name} · {pinned.body}
+                {pinned.name} · {summary(pinned)}
               </span>
             </button>
             {!viewer && member && (
@@ -285,6 +335,8 @@ export function TableChat({ room, view }: { room: Room; view: Table | Watch }) {
           </div>
         )}
         {list.map((m) => {
+          const reaction = likes.get(m.id)
+          const liked = !!reaction?.own.length
           const mine = m.author === self
           const src = m.reply ? byId.get(m.reply) : undefined
           return (
@@ -323,7 +375,7 @@ export function TableChat({ room, view }: { room: Room; view: Table | Watch }) {
                 {m.reply &&
                   (src ? (
                     <button className="mg-quote" onClick={() => locate(src.id)}>
-                      {src.name} · {src.body}
+                      {src.name} · {summary(src)}
                     </button>
                   ) : (
                     <small>Mesaj kaldırıldı</small>
@@ -331,8 +383,38 @@ export function TableChat({ room, view }: { room: Room; view: Table | Watch }) {
                 <b className={mine ? 'mine' : ''}>{mine ? 'Sen' : m.name}</b>
                 <PremiumBadge active={m.premium} />
                 {m.spectator && <small className="mg-viewer-label">İzleyici</small>}{' '}
-                <span dir="auto">{m.body}</span>
+                {gifSlug(m.body) ? (
+                  <div className="mg-table-gif">
+                    <MessageGif reference={m.body} language="tr" />
+                  </div>
+                ) : (
+                  <span dir="auto">{m.body}</span>
+                )}
               </div>
+              {!ids.length && (
+                <button
+                  type="button"
+                  className="mg-message-heart"
+                  aria-pressed={liked}
+                  aria-label={
+                    (liked ? 'Beğeniyi geri al' : 'Mesajı beğen') +
+                    (reaction ? ' · ' + reaction.authors.size : '')
+                  }
+                  disabled={sending || !online}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={() => {
+                    if (!member) return showAuth(true)
+                    if (liked) send('tableChat', { action: 'remove', ids: reaction!.own, everyone: true })
+                    else {
+                      busy(true)
+                      send('tableChat', { action: 'post', body: tableHeart, reply: m.id })
+                    }
+                  }}
+                >
+                  <Heart size={16} fill={liked ? 'currentColor' : 'none'} />
+                  {reaction?.authors.size}
+                </button>
+              )}
               <time dateTime={m.sent}>{time.format(new Date(m.sent))}</time>
               {member && !ids.length && (
                 <DropdownMenu

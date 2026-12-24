@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Touc
 import { Eye, Maximize2, Minimize2, Trophy } from 'lucide-react'
 import type { Room, Table, Watch } from './connection'
 import { TableChat } from './TableChat'
+import { voiceIndicators } from './voiceMeter'
 import { TableVoice } from './TableVoice'
 import { GameTable } from './GameTable'
 import { WatchTable } from './WatchTable'
@@ -19,6 +20,15 @@ export function TableStage({ room, view, league }: { room: Room; view: Table | W
   const full = okey && (override ?? mobile)
   const [panel, show] = useState<Panel>()
   const [expanded, setExpanded] = useState(false)
+  const [indicators] = useState(voiceIndicators)
+  const [mutedSeats, setMutedSeats] = useState<ReadonlySet<string>>(() => new Set())
+  function toggleSeat(id: string) {
+    setMutedSeats((current) => {
+      const next = new Set(current)
+      if (!next.delete(id)) next.add(id)
+      return next
+    })
+  }
   const close = useRef<HTMLButtonElement>(null)
   const opener = useRef<HTMLButtonElement | null>(null)
   const frame = useRef<HTMLDivElement>(null)
@@ -137,7 +147,13 @@ export function TableStage({ room, view, league }: { room: Room; view: Table | W
   }, [panel])
   const controls = (
     <>
-      <TableVoice room={room} view={view} />
+      {!spectator && view.voiceLocked ? (
+        <span className="mg-voice-locked" title="Bu masada sesin oylamayla kapatıldı.">
+          Ses kapalı
+        </span>
+      ) : (
+        <TableVoice indicators={indicators} room={room} view={view} mutedSeats={mutedSeats} />
+      )}
       {full && (
         <>
           <button
@@ -172,6 +188,7 @@ export function TableStage({ room, view, league }: { room: Room; view: Table | W
         </>
       )}
       <button
+        className="mg-resize"
         aria-label={full || expanded ? 'Küçült' : 'Büyüt'}
         onClick={() => {
           if (!okey) return setExpanded(!expanded)
@@ -197,6 +214,9 @@ export function TableStage({ room, view, league }: { room: Room; view: Table | W
         <WatchTable room={room} watch={view} controls={controls} expanded={expanded} />
       ) : (
         <GameTable
+          indicators={indicators}
+          mutedSeats={mutedSeats}
+          toggleSeat={toggleSeat}
           immersive={full}
           room={room}
           table={view}

@@ -45,7 +45,7 @@ export function gameMeasurement(emit: AnalyticsSink) {
         finished = true
         emit('game_end', {
           ...params,
-          game_result: state.winner === 0 ? 'win' : state.winner === -1 ? 'draw' : 'loss',
+          game_result: 'redeal' in state && state.redeal ? 'redeal' : state.winner === 0 ? 'win' : state.winner === -1 ? 'draw' : 'loss',
           ...(started ? { duration_seconds: Math.max(0, Math.floor((Date.now() - started) / 1000)) } : {}),
         })
       } else if (!multiplayer && humans >= 2) {
