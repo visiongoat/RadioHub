@@ -173,3 +173,10 @@ test('web SSR uses the tested matchers and unknown SSO probes reach a real404', 
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test('games have a localized SPA shell without claiming arbitrary subpaths', () => {
+  for (const pathname of ['/tr/oyunlar', '/en/games', '/de/spiele', '/games']) {
+    assert.equal(isKnownSpaShellRoute(pathname), true, pathname);
+    assert.equal(isKnownSpaShellRoute(pathname + '/unknown'), false, pathname);
+  }
+});

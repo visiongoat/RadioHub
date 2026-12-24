@@ -26,11 +26,11 @@ export function MessageGif({ reference, language }: { reference: string; languag
 }
 
 export function ChatMediaPicker({ language, disabled, onEmoji, onGif, onClose }: {
-  language: string; disabled: boolean; onEmoji?: (emoji: string) => void; onGif: (gif: ChatGif) => void; onClose: () => void;
+  language: string; disabled: boolean; onEmoji?: (emoji: string) => void; onGif?: (gif: ChatGif) => void; onClose: () => void;
 }) {
   const copy = getChatMediaCopy(language);
   const id = useId();
-  const gifsAvailable = gifConfigured();
+  const gifsAvailable = !!onGif && gifConfigured();
   const gifOnly = !onEmoji;
   const [tab, setTab] = useState<'emoji' | 'gif'>(gifOnly ? 'gif' : 'emoji');
   const [query, setQuery] = useState('');
@@ -93,7 +93,7 @@ export function ChatMediaPicker({ language, disabled, onEmoji, onGif, onClose }:
       <div className="chat-gif-search"><Search size={17} aria-hidden="true" /><input ref={searchRef} type="search" placeholder={language === 'tr' ? 'KLIPY’de GIF ara' : 'Search KLIPY'} aria-label="Search KLIPY" maxLength={100} value={query} onChange={event => { setQuery(event.target.value); }} /></div>
       <div ref={resultsRef} className="chat-gif-results" aria-busy={isSearching}>
         {!isSearching && !error && items.length === 0 && <p className="chat-gif-status" role="status">{copy.empty}</p>}
-        {query.trim() === search && <div className="chat-gif-grid">{items.map((gif, index) => <button key={`${gif.slug}-${index}`} type="button" disabled={disabled || isSearching} aria-label={`${copy.preview}: ${gif.title}`} onClick={() => onGif({ ...gif, query: search })}><GifPicture gif={gif} /></button>)}</div>}
+        {query.trim() === search && <div className="chat-gif-grid">{items.map((gif, index) => <button key={`${gif.slug}-${index}`} type="button" disabled={disabled || isSearching} aria-label={`${copy.preview}: ${gif.title}`} onClick={() => onGif?.({ ...gif, query: search })}><GifPicture gif={gif} /></button>)}</div>}
         {isSearching && <p className="chat-gif-status" role="status">{copy.loading}</p>}
         {!isSearching && error && <div className="chat-gif-status" role="status"><span>{copy.unavailable}</span><button type="button" onClick={() => setAttempt(n => n + 1)}>{copy.retry}</button></div>}
         {!isSearching && !error && hasNext && <button type="button" className="chat-gif-more" onClick={() => setPage(n => n + 1)}>{copy.more}</button>}

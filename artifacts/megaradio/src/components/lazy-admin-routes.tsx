@@ -53,3 +53,4 @@ export const AdminAppLogs = lazy(() => import("@/pages/admin/app-logs"));
 export const AdminApiKeys = lazy(() => import("@/pages/admin/api-keys"));
 
 export const TvDiagnostics = lazy(() => import("@/pages/admin/tv-diagnostics"));
+export const AdminGames = lazy(() => import("@/pages/admin/admin-games"));

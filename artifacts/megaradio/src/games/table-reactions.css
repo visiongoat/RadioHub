@@ -1,0 +1,126 @@
+.mg-reactions {
+  position: absolute;
+  bottom: calc(100% - 0.86cqw);
+  left: 13.8%;
+  z-index: 5;
+}
+.mg-rack:has(.mg-tuner[hidden]) .mg-reactions {
+  left: 3.2%;
+}
+.mg .mg-rack .mg-expression {
+  width: clamp(30px, 4.2cqw, 47px);
+  padding-inline: 0;
+}
+.mg-expression img {
+  width: clamp(15px, 2cqw, 24px);
+  height: auto;
+}
+.mg-expression img,
+.mg-tray > button img {
+  filter: brightness(0) invert(92%) sepia(24%) saturate(728%) hue-rotate(326deg);
+}
+.mg-tray {
+  position: absolute;
+  left: calc(100% - 1px);
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 7px;
+  background: linear-gradient(#53301f, #24130e);
+  border: 2px solid #b77c50;
+  border-bottom: none;
+  border-radius: 13px 13px 0 0;
+  box-shadow: 0 -2px 12px #0004;
+}
+.mg-responses {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(2px, 0.55cqw, 9px);
+}
+.mg-responses button,
+.mg-tray > button {
+  min-width: clamp(30px, 5.25cqw, 50px);
+  height: clamp(32px, 5.25cqw, 48px);
+  display: grid;
+  place-items: center;
+  color: #ffebc9;
+  font-weight: 600;
+  white-space: nowrap;
+  font-size: clamp(10px, 1.52cqw, 15px);
+  border-radius: 8px;
+}
+.mg-tray .mg-responses button:not(:has(svg)) {
+  padding: 0 1cqw;
+  background: #ffffff13;
+}
+.mg-responses button:hover,
+.mg-tray > button:hover {
+  background: #fff2;
+}
+.mg-responses button:disabled {
+  opacity: 0.55;
+}
+.mg-responses svg {
+  width: clamp(26px, 4.85cqw, 44px);
+  height: auto;
+}
+.mg-bubble {
+  pointer-events: none;
+  position: absolute;
+  z-index: 6;
+  left: 50%;
+  top: 0;
+  transform: translate(-50%, -75%);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: max-content;
+  font-size: clamp(11px, 1.4cqw, 16px);
+  font-weight: bold;
+  white-space: nowrap;
+  color: #fff1d2;
+  background: #160e0bf2;
+  border: 1px solid #e8ad73;
+  border-radius: 20px;
+  box-shadow: 0 4px 12px #0005;
+  padding: 3px 10px;
+}
+.mg-bubble svg {
+  width: clamp(26px, 3.8cqw, 42px);
+  height: auto;
+}
+.mg-seats > div:nth-child(2) .mg-bubble {
+  left: -24%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+.mg-reactions > .mg-bubble {
+  left: 100%;
+  top: 100%;
+  transform: translateY(-100%);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mg-responses svg,
+  .mg-bubble svg {
+    animation: mg-cheer 0.58s cubic-bezier(0.21, 0.76, 0.32, 1);
+  }
+  .mg-responses button:hover svg {
+    transform: translateY(-3px);
+  }
+  @keyframes mg-cheer {
+    0% {
+      transform: scale(0.62) rotate(-17deg);
+    }
+    38% {
+      transform: scale(1.16) rotate(11deg);
+    }
+    62% {
+      transform: scale(0.95) rotate(-8deg);
+    }
+    80% {
+      transform: rotate(5deg);
+    }
+  }
+}

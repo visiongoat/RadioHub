@@ -94,6 +94,7 @@ const RESERVED_TOP_LEVEL = new Set([
   'admin',
   'admin-login',
   'search',
+  'games',
   'favorites',
   'discover',
   'trending',
@@ -140,6 +141,9 @@ export function bareSlugRedirectMiddleware(
 
   const rawPath = req.path;
   if (!rawPath || rawPath === '/') return next();
+  // The static /games directory would redirect to /games/, which the
+  // canonical URL middleware strips back to /games. Use the localized lobby.
+  if (/^\/games\/?$/i.test(rawPath)) return send301(req, res, '/en/games');
   if (ASSET_RE.test(rawPath)) return next();
   for (const p of SKIP_PREFIXES) {
     if (rawPath === p || rawPath.startsWith(p + '/')) return next();
@@ -181,7 +185,9 @@ export function bareSlugRedirectMiddleware(
   }
 
   if (!SAFE_SLUG_RE.test(slug)) return next();
-  if (RESERVED_TOP_LEVEL.has(slug)) return next();
+  // The catalog also has a "games" genre. Keep localized lobby names
+  // available after genre slugs have loaded, including database aliases.
+  if (RESERVED_TOP_LEVEL.has(slug) || slug === translateUrlSegment('games', lang)) return next();
 
   // Country match takes priority over genre — country pages have the
   // higher SEO value, and any localized country alias (turkiye, holland,

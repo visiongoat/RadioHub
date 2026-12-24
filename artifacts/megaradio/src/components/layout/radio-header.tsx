@@ -959,12 +959,10 @@ export default function RadioHeader({
 
             <div className="ms-auto hidden min-w-0 items-center gap-4 xl:flex min-[1400px]:gap-[30px] [&>.nav-item]:min-w-0 [&>.nav-item]:truncate [&>.nav-item]:px-0 [&>.nav-item]:text-sm min-[1400px]:[&>.nav-item]:text-[15px]">
               <Link href={getLocalizedUrl("/genres")} title={t('nav_genres', 'Genres')} className="nav-item" aria-current={genresActive ? 'page' : undefined}>{t('nav_genres', 'Genres')}</Link>
+              <Link href={getLocalizedUrl("/games")} className="nav-item" aria-current={currentPath === '/games' ? 'page' : undefined}>{t('nav_games', currentLanguage === 'tr' ? 'Oyunlar' : 'Games')}</Link>
               <button type="button" className="nav-item" aria-haspopup="dialog" aria-expanded={stationRequestOpen}
                 onClick={event => openStationRequest(event.currentTarget)}>
                 {t('modal_request_station_title', currentLanguage === 'tr' ? 'İstasyon Talep Et' : 'Request a Station')}
-              </button>
-              <button type="button" className="nav-item" aria-haspopup="dialog" aria-expanded={Boolean(addStationTrigger)} onClick={event => setAddStationTrigger(event.currentTarget)}>
-                {t('nav_add_your_station', currentLanguage === 'tr' ? 'Radyonu Ekle' : 'Add Your Radio')}
               </button>
               {isAuthenticated && (
                 <Link href={getLocalizedUrl('/profile/favorites')} className="nav-item" aria-current={currentPath === '/profile/favorites' ? 'page' : undefined}>

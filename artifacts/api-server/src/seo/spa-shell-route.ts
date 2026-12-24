@@ -11,7 +11,7 @@ const routeRoots = new Set([
 ]);
 
 const singlePageRoutes = new Set([
-  'applications', 'about', 'contact', 'feedback', 'privacy-policy', 'terms-and-conditions',
+  'games', 'applications', 'about', 'contact', 'feedback', 'privacy-policy', 'terms-and-conditions',
 ]);
 
 export function isKnownSpaShellRoute(pathname: string): boolean {

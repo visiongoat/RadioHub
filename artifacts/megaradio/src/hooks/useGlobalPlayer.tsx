@@ -1,3 +1,4 @@
+import { tableRadioMix } from '../games/tableRadioMix';
 import { createContext, useContext, useState, useRef, useEffect, ReactNode } from 'react';
 import type { StationWithCountry as Station } from '@workspace/db-shared/schema';
 import { toast } from '@/hooks/use-toast';
@@ -48,6 +49,11 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
   
   // Simplified state management - minimal refs
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const preferredVolume = useRef(0.7);
+  useEffect(() => tableRadioMix.subscribe(gain => {
+    const audio = audioRef.current;
+    if (audio) audio.volume = gain * preferredVolume.current;
+  }), []);
   const hlsRef = useRef<any>(null);
   const reconnectTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const [reconnectAttempts, setReconnectAttempts] = useState(0);
@@ -103,7 +109,7 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
     player.setAttribute('x-webkit-airplay', 'allow');
     player.setAttribute('airplay', 'allow');
     player.style.display = 'none';
-    player.volume = 0.7;
+    player.volume = preferredVolume.current * tableRadioMix.gain();
     
     logger.log('🎵 SAFARI iOS APPROACH: Simple Audio() element created with AirPlay support');
     
@@ -544,9 +550,14 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
     };
 
     const handleVolumeChange = () => {
-      setVolumeState(audio.volume);
-      setIsMuted(audio.muted || audio.volume === 0);
-      if (audio.volume > 0) lastAudibleVolume.current = audio.volume;
+      // volumechange also fires during the temporary table fade.
+      const level = Math.min(1, audio.volume / tableRadioMix.gain());
+      if (Math.abs(level - preferredVolume.current) > 0.0001) {
+        preferredVolume.current = level;
+        setVolumeState(level);
+        if (level > 0) lastAudibleVolume.current = level;
+      }
+      setIsMuted(audio.muted || level === 0);
     };
 
     // COMPREHENSIVE ERROR DETECTION AND LOGGING
@@ -1166,7 +1177,8 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
     if (!audio || !Number.isFinite(value)) return;
     const level = Math.min(1, Math.max(0, value));
     if (level > 0) lastAudibleVolume.current = level;
-    audio.volume = level;
+    preferredVolume.current = level;
+    audio.volume = level * tableRadioMix.gain();
     audio.muted = level === 0;
     setVolumeState(level);
     setIsMuted(audio.muted);
@@ -1176,7 +1188,7 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
     const audio = audioRef.current;
     if (!audio) return;
     if (audio.muted || audio.volume === 0) {
-      setVolume(audio.volume || lastAudibleVolume.current);
+      setVolume(preferredVolume.current || lastAudibleVolume.current);
       return;
     }
     audio.muted = true;
