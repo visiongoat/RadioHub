@@ -583,6 +583,15 @@ app.use(sessionMiddleware);
       const gamesClosed = server.gameWss
         ? new Promise<void>(resolve => server.gameWss!.once('close', resolve))
         : undefined;
+      // The next deployment may already serve HTTP. Hand over room ownership
+      // as soon as the game sockets drain, independently of slow HTTP streams.
+      const gameDrain = setTimeout(() => {
+        for (const ws of server.gameWss?.clients ?? []) ws.terminate();
+      }, 1600);
+      const handoff = gamesClosed?.then(async () => {
+        clearTimeout(gameDrain);
+        await server.gameWss?.flush();
+      });
       // Close all WebSocket clients first so server.close() can resolve promptly.
       try {
         const wssList = [server.metadataWss, server.castWss, server.chatWss, server.gameWss].filter((w): w is NonNullable<typeof w> => !!w);
@@ -612,8 +621,7 @@ app.use(sessionMiddleware);
 
       // Socket close handlers journal the last seat state. Finish outstanding
       // league settlements and checkpoints before tearing down the pool.
-      await gamesClosed;
-      await server.gameWss?.flush();
+      await handoff;
       await closePostgres();
 
       clearTimeout(shutdownTimeout);

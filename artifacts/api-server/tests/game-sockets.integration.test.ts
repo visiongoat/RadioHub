@@ -33,6 +33,7 @@ test(
         pushes.push({ to, ...payload })
       },
       () => (ordered ? 0.99999 : randomInt(0x100000000) / 0x100000000),
+      950,
     )
     const server = createServer()
     server.on('upgrade', (req, socket, head) =>
@@ -878,17 +879,32 @@ test(
         )
       }
       assert.ok(states.every((s) => s.state.redeal && s.state.winner === -1 && s.award == null))
-      for (const player of people) player.emit('again', { table, rev: states[0].rev })
+      const vote = { table, rev: states[0].rev, ready: true }
+      for (const player of people.slice(0, 3)) player.emit('again', vote)
+      host.emit('again', vote)
+      const pendingVotes = (await host.wait('table', (m) => m.table.votes === 3 && m.table.state.round === 2))
+        .table
+      assert.equal(pendingVotes.people.filter((p: any) => p.rematchReady).length, 3)
+      assert.ok(pendingVotes.rematchUntil - pendingVotes.serverNow <= 950)
+      assert.equal((await people[3].wait('left')).rematchId, table)
       const repeatedHand = (await host.wait('table', (m) => m.table.state.round === 3)).table
-      assert.equal(repeatedHand.state.turn, rematch.state.turn)
+      assert.equal(repeatedHand.seated, 3)
+      assert.equal(repeatedHand.votes, 0)
+      people[3].emit('join', { id: table })
+      const returnedSeat = (
+        await host.wait('table', (m) => m.table.seated === 4 && m.table.state.round === 3)
+      ).table
+      assert.equal(returnedSeat.people.filter((p: any) => p.bot).length, 0)
+      assert.equal(returnedSeat.state.turn, rematch.state.turn)
+      assert.deepEqual(returnedSeat.state.scores, rematch.state.scores)
       assert.equal(repeatedHand.state.seriesHand, 2)
-      assert.deepEqual(repeatedHand.state.scores, rematch.state.scores)
+      assert.equal(returnedSeat.totals.hands, 1)
       assert.equal(
         (await pool.query("SELECT count(*)::int AS n FROM game_league_totals WHERE games=1 AND mode='101'"))
           .rows[0].n,
         4,
       )
-      host.emit('block', { table, round: 3, id: repeatedHand.people[1].id })
+      host.emit('block', { table, round: 3, id: returnedSeat.people[1].id })
       assert.equal((await host.wait('left')).blocked, true)
       assert.equal((await pool.query("SELECT * FROM direct_chat_blocks WHERE user_id='member0'")).rowCount, 1)
       assert.equal((await expiration)[0], 1008)

@@ -1,3 +1,5 @@
+import { acquireGameWriter } from './ownership'
+import { switchScore, completeHand, beginHand, standings, type TableHistory } from './tableResults'
 import { removed, locked, voiceSafety, voiceVote } from './voiceVote'
 import { subscriptionAccess } from '@workspace/db-shared/subscription-access'
 import { clearChat, tableChat } from './tableChat'
@@ -51,6 +53,7 @@ type Station = { id: string; name: string }
 type Peer = {
   ws: Pick<WebSocket, 'readyState' | 'bufferedAmount' | 'send' | 'terminate' | 'ping' | 'close'>
   savedKey?: string
+  lateSeat?: { table: string; round: number; seat: number }
   ready?: boolean
   mic?: boolean
   id: string
@@ -108,7 +111,9 @@ type Room = {
   settling: boolean
   acted: Set<string>
   votes?: Set<Peer>
-  changedSeats?: boolean
+  history?: TableHistory
+  rematchUntil?: number
+  rematchTimer?: NodeJS.Timeout
   unscored?: boolean
   quickLeague?: boolean
 }
@@ -318,6 +323,7 @@ function publish(r: Room) {
   publishWatch(r)
   const g = r.game
   const scoring = scoringSeats(r)
+  const totals = standings(r)
   for (const p of online(r)) {
     const own = r.seats.indexOf(p)
     const rotate = <T>(a: T[]) => a.slice(own).concat(a.slice(0, own))
@@ -351,6 +357,8 @@ function publish(r: Room) {
         resume: (p.resume ??= randomUUID()),
         votes: r.votes?.size ?? 0,
         voted: !!r.votes?.has(p),
+        rematchUntil: r.rematchUntil,
+        totals: totals && { hands: r.history!.hands, seats: rotate(totals) },
         ...voiceSafety(r, p.id),
         host: r.host === p,
         ranked: r.ranked,
@@ -390,6 +398,7 @@ function publish(r: Room) {
                   awayUntil: q.awayUntil,
                   owner: r.host === q,
                   prepared: q === r.host || !!q.prepared,
+                  rematchReady: r.votes?.has(q),
                   ready: !!q.ready,
                   mic: !!q.mic,
                   ...listeningAtSeat(q, r),
@@ -406,9 +415,17 @@ function publish(r: Room) {
 
 // One stateful game service per game origin. Only this process holds live hands.
 // Season results and activity are durable, and never reconstructed from client claims.
-export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pushOffer, shuffle = secureShuffle) {
+export function gameSockets(
+  queueWaitMs?: number,
+  notify: typeof pushOffer = pushOffer,
+  shuffle = secureShuffle,
+  rematchMs = 12_000,
+) {
   const wss = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: 16384 })
   const away = new Map<string, Peer>()
+  // A socket may drop while the results screen is open. An expired seat is
+  // only an invitation to rejoin, never an entitlement to a live rack.
+  const returns = new Map<string, { seat: NonNullable<Peer['lateSeat']>; user: string; guest?: boolean }>()
   // One group per 100ms, same 25s revalidation interval. Keep the heartbeat
   // separate so a slow database check cannot make a live socket miss a ping.
   const groups = 250
@@ -444,8 +461,21 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
   const activity = tableActivity()
   const settlements = new Set<Promise<void>>()
   let restored: Promise<void> | undefined
+  let releaseWriter: (() => void) | undefined
+  let closed = false
+  async function restoreOnce() {
+    if (process.env.RAILWAY_DEPLOYMENT_ID && !releaseWriter) {
+      releaseWriter = await acquireGameWriter(() => {
+        // Fail closed on loss of the dedicated session. Railway restarts the
+        // process and the last durable hands can be resumed by their owners.
+        console.error('Game writer lost its database session')
+        process.exit(1)
+      })
+    }
+    if (!closed) await recover()
+  }
   function save(r: Room) {
-    if (r.game.winner !== null || !rooms.has(r.id)) return journal.save(r.id)
+    if (!rooms.has(r.id)) return journal.save(r.id)
     return journal.save(r.id, {
       id: r.id,
       hand: r.hand,
@@ -461,7 +491,10 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
       station: r.station,
       until: r.until,
       clock: r.clock,
-      changedSeats: r.changedSeats,
+      history: r.history,
+      readySeats: r.votes && [...r.votes].map((q) => r.seats.indexOf(q)),
+      rematchUntil: r.rematchUntil,
+      awards: r.awards,
       unscored: r.unscored,
       quickLeague: r.quickLeague,
       acted: [...r.acted],
@@ -494,7 +527,7 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
   async function recover() {
     void clearChat().catch(() => console.warn('Game chat cleanup unavailable'))
     for (const { payload: x, expires_at } of await journal.restore()) {
-      if (rooms.has(x.id) || x.game.winner !== null) continue
+      if (rooms.has(x.id)) continue
       if (x.game.mode !== 'frekans' && !completeSet(x.game)) {
         console.error('Ignoring invalid Okey checkpoint', x.id)
         continue
@@ -538,6 +571,8 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
         invitations: new Set(),
         settling: false,
         acted: new Set(x.acted),
+        votes: new Set(seats.filter((q, i): q is Peer => !!q && !!x.readySeats?.includes(i))),
+        rematchUntil: undefined,
       }
       rooms.set(r.id, r)
       for (const q of online(r)) {
@@ -713,7 +748,6 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
       }
       r.game = r.game.mode === 'frekans' ? dealCards() : deal(r.game.mode, undefined, shuffle)
       r.active = true
-      r.changedSeats = false
       r.rev++
       track(r, 'playing')
       advance(r)
@@ -785,6 +819,10 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
     updateWaiting(r)
     void notify(member, payload).catch(() => console.warn('Game invite push unavailable'))
   }
+  function returningSeat(p: Peer, r: Room) {
+    const late = p.lateSeat
+    return late?.table === r.id && late.round === r.game.round ? late.seat : undefined
+  }
   function canJoin(p: Peer, r: Room) {
     return (
       !removed(r, p.user.id) &&
@@ -793,7 +831,11 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
       r.seats.some(
         (q, i) => !q && !(r.offers ?? r.lateOffers)?.some((o) => o.seat === i && o.member !== p.user.id),
       ) &&
-      (r.public || (r.ranked && r.quickLeague) || r.invitations.has(p) || !!offerFor(p, r)) &&
+      (r.public ||
+        (r.ranked && r.quickLeague) ||
+        r.invitations.has(p) ||
+        returningSeat(p, r) !== undefined ||
+        !!offerFor(p, r)) &&
       online(r).every(
         (q) =>
           !blocked(p, q) &&
@@ -868,14 +910,23 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
   }
   function sit(p: Peer, table: Room) {
     const offer = offerFor(p, table)
+    const returning = returningSeat(p, table)
     const seat =
       offer?.seat ??
+      (returning !== undefined &&
+      !table.seats[returning] &&
+      !table.lateOffers?.some((o) => o.seat === returning)
+        ? returning
+        : undefined) ??
       table.seats.findIndex((q, i) => !q && !(table.offers ?? table.lateOffers)?.some((o) => o.seat === i))
     if (seat < 0 || table.seats[seat] !== null) return fail(p, 'Bu koltuk artık boş değil.')
     if (offer) removeOffer(table, offer)
     table.invitations.delete(p)
     p.prepared = false
+    p.lateSeat = undefined
     table.seats[seat] = p
+    if (table.game.mode !== 'frekans') switchScore(table, seat)
+    else table.game.scores[seat] = 0
     if (table.host.user.guest && !p.user.guest) {
       table.host = p
       closeAudience(table)
@@ -992,6 +1043,7 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
     }
     if (g.winner !== null) {
       for (const offer of [...(r.lateOffers ?? [])]) removeOffer(r, offer)
+      completeHand(r)
       // A brief outage must not cancel a result after every member has played.
       r.until = null
       track(r, 'finished')
@@ -1018,7 +1070,7 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
           .finally(() => {
             settlements.delete(settlement)
             r.settling = false
-            sync(r)
+            if (rooms.has(r.id)) checkRematch(r)
           })
         settlements.add(settlement)
       } else sync(r)
@@ -1092,7 +1144,59 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
     advance(r)
     changed()
   }
-  function leave(p: Peer, didBlock = false) {
+  function stopCountdown(r: Room) {
+    clearTimeout(r.rematchTimer)
+    r.rematchTimer = undefined
+    r.rematchUntil = undefined
+  }
+
+  function checkRematch(r: Room) {
+    if (closed || !rooms.has(r.id) || r.game.winner === null) return
+    const players = online(r)
+    const ready = players.filter((q) => r.votes?.has(q) && !q.awayUntil && q.ws.readyState === 1)
+    if (!ready.length) {
+      stopCountdown(r)
+      return sync(r)
+    }
+    const waiting = players.filter((q) => !ready.includes(q))
+    if (waiting.length && r.game.mode !== 'frekans' && !r.rematchUntil) {
+      const hand = r.hand
+      r.rematchUntil = Date.now() + rematchMs
+      r.rematchTimer = setTimeout(() => {
+        if (r.hand !== hand) return
+        r.rematchUntil = Date.now()
+        checkRematch(r)
+      }, rematchMs)
+    }
+    if (r.settling || (waiting.length && (!r.rematchUntil || Date.now() < r.rematchUntil))) return sync(r)
+    stopCountdown(r)
+    r.votes?.clear()
+    // Never start a game on an idle phone. Late players can reclaim a bot
+    // through the normal permission and capacity checks for this hand.
+    for (const q of waiting) {
+      q.lateSeat = { table: r.id, round: r.game.round + 1, seat: r.seats.indexOf(q) }
+      const token = q.savedKey ?? (q.resume && seatKey(q.resume))
+      if (token && q.awayUntil) {
+        returns.set(token, { seat: q.lateSeat, user: q.user.id, guest: q.user.guest })
+        setTimeout(() => returns.delete(token), 30_000).unref()
+      }
+      leave(q, false, true)
+    }
+    const g = r.game
+    r.ranked = false
+    r.unscored = false
+    r.awards = undefined
+    r.acted.clear()
+    r.hand = randomUUID()
+    r.game = g.mode === 'frekans' ? dealCards(g) : deal(g.mode, g, shuffle)
+    if (g.mode !== 'frekans') beginHand(r, !g.redeal && g.seriesHand === 3)
+    r.active = true
+    r.rev++
+    track(r, 'playing')
+    advance(r)
+    changed()
+  }
+  function leave(p: Peer, didBlock = false, late = false) {
     if (p.watching) return stopWatching(p)
     const r = p.room
     matchmaking.remove(p)
@@ -1111,12 +1215,14 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
       p.ready = p.mic = false
       p.resume = undefined
       p.awayUntil = undefined
-      r.changedSeats = true
       r.acted.delete(p.user.id)
-      r.votes?.clear()
+      r.votes?.delete(p)
       p.room = undefined
       p.listening = undefined
-      r.seats[r.seats.indexOf(p)] = null
+      const chair = r.seats.indexOf(p)
+      r.seats[chair] = null
+      if (r.game.mode !== 'frekans') switchScore(r, chair)
+      else r.game.scores[chair] = 0
       if (r.ranked && r.game.winner === null) {
         r.unscored = true
         r.ranked = false
@@ -1125,6 +1231,7 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
       const remain = online(r)
       if (!remain.length) {
         clearTimeout(r.timer)
+        stopCountdown(r)
         track(r, 'left')
         rooms.delete(r.id)
         for (const v of r.viewers) stopWatching(v, false)
@@ -1139,11 +1246,12 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
           r.host = remain.find((q) => !q.user.guest) ?? remain[0]
           r.invitations.clear()
         }
-        track(r, 'playing')
-        if (r.game.winner === null) advance(r)
-        else sync(r)
+        if (r.game.winner === null) {
+          track(r, 'playing')
+          advance(r)
+        } else if (!late) checkRematch(r)
       }
-      send(p, { type: 'left', blocked: didBlock })
+      send(p, { type: 'left', blocked: didBlock, rematchId: late ? r.id : undefined })
     }
     changed()
   }
@@ -1449,29 +1557,11 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
     }
     const g = r.game
     if (m.rev !== r.rev) return fail(p, 'Masa güncellendi. Yeniden dene.')
-    if (m.type === 'again' && g.winner !== null && !r.settling) {
+    if (m.type === 'again' && g.winner !== null) {
       r.votes ??= new Set()
       if (m.ready === false) r.votes.delete(p)
       else r.votes.add(p)
-      if (online(r).some((q) => q.awayUntil || !r.votes!.has(q))) return sync(r)
-      r.votes.clear()
-      r.ranked = false
-      r.unscored = false
-      r.awards = undefined
-      r.acted.clear()
-      r.hand = randomUUID()
-      r.game = g.mode === 'frekans' ? dealCards(g) : deal(g.mode, g, shuffle)
-      if (r.changedSeats) {
-        r.game.seriesHand = 1
-        r.game.scores.fill(0)
-        r.changedSeats = false
-      }
-      r.active = true
-      r.rev++
-      track(r, 'playing')
-      advance(r)
-      changed()
-      return
+      return checkRematch(r)
     }
     if (g.winner !== null || r.seats[g.turn] !== p || (r.until && Date.now() >= r.until))
       return fail(p, 'Sıranı bekle.')
@@ -1552,10 +1642,15 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
             if (m.type !== 'auth') return ws.close(1008)
             const token = m.webSession === true ? gameSessionReader(request) : m.token
             const account = await identity(token)
-            await (restored ??= recover().catch((e) => {
-              restored = undefined
-              throw e
-            }))
+            try {
+              await (restored ??= restoreOnce().catch((e) => {
+                restored = undefined
+                throw e
+              }))
+            } catch {
+              return ws.close(1013, 'games-retrying')
+            }
+            if (closed || ws.readyState !== 1) return
             const discovery = m.discovery === true
             // Mobile authenticates with discovery even when restoring a seat. A recovered
             // seat receives standings immediately, before it can request them itself.
@@ -1618,15 +1713,24 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
               nextGroup = (nextGroup + 1) % groups
             }
             peers.add(p)
-            if (m.resume && !p.room) send(p, { type: 'left' })
+            if (typeof m.resume === 'string' && m.resume && !p.room) {
+              const key = seatKey(m.resume)
+              const offer = returns.get(key)
+              if (offer && (offer.guest ? p.user.guest : offer.user === p.user.id)) {
+                returns.delete(key)
+                p.lateSeat = offer.seat
+              }
+              send(p, { type: 'left', rematchId: p.lateSeat?.table })
+            }
             if (p.discovery) send(p, { type: 'welcome' })
             else leaders(p)
             if (p.room) {
               if (online(p.room).some((q) => blocked(p!, q))) leave(p)
               else {
                 if (!p.room.timer && p.room.game.winner === null) advance(p.room)
+                else if (p.room.game.winner !== null) checkRematch(p.room)
                 else sync(p.room)
-                track(p.room, 'playing')
+                if (p.room.game.winner === null) track(p.room, 'playing')
               }
             }
             lobby(p)
@@ -1655,13 +1759,15 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
           p.prepared = false
           p.room.rev++
         }
-        p.room.votes?.delete(p)
         p.awayUntil = Date.now() + 30000
         p.ready = p.mic = false
         away.set(seatKey(p.resume), p)
         p.expiry = setTimeout(() => leave(seat), 30000)
-        sync(p.room)
-        track(p.room, 'playing')
+        if (p.room.game.winner !== null) checkRematch(p.room)
+        else {
+          sync(p.room)
+          track(p.room, 'playing')
+        }
       } else leave(p)
     })
   })
@@ -1730,7 +1836,7 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
     }
     for (const r of rooms.values()) {
       if (r.active) track(r, 'playing')
-      if (r.game.winner === null && online(r).some((q) => !q.awayUntil)) void save(r)
+      if (online(r).some((q) => !q.awayUntil)) void save(r)
       if (online(r).some((p) => p.listening && Date.now() - (p.lastListen ?? 0) > 34000)) {
         for (const p of online(r)) if (Date.now() - (p.lastListen ?? 0) > 34000) p.listening = undefined
         sync(r)
@@ -1753,13 +1859,18 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
   }, 25000)
   pulse.unref()
   wss.once('close', () => {
+    closed = true
     clearInterval(expireInvites)
     clearInterval(pulse)
     clearInterval(revalidate)
     matchmaking.close()
-    for (const r of rooms.values()) clearTimeout(r.timer)
+    for (const r of rooms.values()) {
+      clearTimeout(r.timer)
+      stopCountdown(r)
+    }
     for (const p of away.values()) clearTimeout(p.expiry)
     away.clear()
+    returns.clear()
     clearTimeout(broadcast)
   })
   function playing(ids: Set<string>) {
@@ -1783,8 +1894,13 @@ export function gameSockets(queueWaitMs?: number, notify: typeof pushOffer = pus
     return live
   }
   async function flush() {
+    if (closed) await restored?.catch(() => {})
     await Promise.allSettled([...settlements])
     await Promise.all([journal.flush(), activity.flush()])
+    if (closed && releaseWriter) {
+      releaseWriter()
+      releaseWriter = undefined
+    }
   }
   function capacity() {
     let players = 0,

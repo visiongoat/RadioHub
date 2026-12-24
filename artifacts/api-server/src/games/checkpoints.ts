@@ -17,7 +17,10 @@ export type Snapshot = {
   lateOffers?: import('./friendInvites').Offer[]
   botsAfter?: number
   active: boolean
-  changedSeats?: boolean
+  readySeats?: number[]
+  rematchUntil?: number
+  awards?: number[]
+  history?: import('./tableResults').TableHistory
   unscored?: boolean
   quickLeague?: boolean
   acted: string[]
