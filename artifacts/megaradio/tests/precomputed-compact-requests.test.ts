@@ -41,6 +41,6 @@ it('station details delegates compact related-list requests to its scoped hook w
   expect(source).not.toMatch(/\/api\/stations\/(?:precomputed|nearby)\?/);
   const hook = readFileSync(resolve(process.cwd(), 'src/hooks/useStationRelatedStations.ts'), 'utf8');
   const requests = hook.match(/\/api\/stations\/precomputed\?[^`'"\n]+/g) || [];
-  expect(requests).toHaveLength(3); // country30, global200, country60
+  expect(requests).toHaveLength(2); // shared local/global genre reader, independent country list
   for (const request of requests) expect(request).toContain('slim=1');
 });

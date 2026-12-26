@@ -14,7 +14,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 const response = (request: Request, prefix: string) => act(async () => {
   request.resolve({ ok: true, json: async () => ({
-    data: Array.from({ length: 12 }, (_, i) => ({ _id: `${prefix}-${i}`, tags: 'rock' })), pagination: { total: 800 },
+    data: Array.from({ length: 12 }, (_, i) => ({ _id: `${prefix}-${i}`, name: `${prefix} ${i}`, url: `https://test.example/${prefix}/${i}`, tags: 'rock' })), pagination: { total: 800 },
   }) });
 });
 const seed = { _id: 'same', country: 'Austria', countryCode: 'AT', tags: 'rock' };

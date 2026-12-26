@@ -14,7 +14,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 const a = { _id: 'A', country: 'Austria', tags: 'rock' };
 const b = { _id: 'B', country: 'Germany', tags: 'jazz' };
-const rows = (prefix: string, count: number, tags = 'rock') => Array.from({ length: count }, (_, n) => ({ _id: `${prefix}${n}`, tags, name: `${prefix} station ${n}` }));
+const rows = (prefix: string, count: number, tags = 'rock') => Array.from({ length: count }, (_, n) => ({ _id: `${prefix}${n}`, tags, name: `${prefix}${n} station`, url: `https://radio.example/${prefix}${n}` }));
 const request = (country: string, limit: number) => requests.find(r => r.url.searchParams.get('countryName') === country && r.url.searchParams.get('limit') === String(limit))!;
 const respond = async (r: Request, data: any[], total = data.length) => {
   await act(async () => { r.resolve({ ok: true, json: async () => ({ data, pagination: { total } }) }); });
@@ -30,7 +30,7 @@ it('aborts both old requests and ignores late A results without launching an obs
   await respond(request('Germany', 60), rows('B-country-', 30), 800);
   await respond(aRequests[0], rows('A-late-', 2));
   await respond(aRequests[1], rows('A-late-country-', 20), 900);
-  expect(requests).toHaveLength(4); // Stale A must not start global limit=200.
+  expect(requests).toHaveLength(4); // Stale A must not start a global genre request.
   expect(view.result.current.allSimilarStations.map(s => s._id)).toEqual(rows('B-similar-', 12).map(s => s._id));
   expect(view.result.current.allCountryStations).toHaveLength(30);
   expect(view.result.current.countryStationsTotal).toBe(800);
@@ -52,6 +52,8 @@ it('never exposes completed A lists during B first render, pending fetch, or fai
     request('Germany', 30).reject(new Error('network failure'));
     request('Germany', 60).resolve({ ok: false });
   });
+  expect(request('global', 30).url.searchParams.get('genre')).toBe('jazz');
+  await act(async () => request('global', 30).reject(new Error('offline')));
   expect(view.result.current).toMatchObject({ allSimilarStations: [], allCountryStations: [], countryStationsTotal: 0, loadingSimilar: false, loadingCountry: false });
   expect(renders.filter(render => render.id === 'B').every(render => render.similar.length === 0 && render.country.length === 0 && render.total === 0)).toBe(true);
 });
@@ -79,17 +81,27 @@ it('checks identity again after an already-started response body resolves', asyn
   expect(view.result.current.loadingSimilar).toBe(true);
 });
 
-it('retains country-first ranking, <6 tag-match fallback, global tag dedup and max12 with exact slim URLs', async () => {
-  const view = renderHook(() => useStationRelatedStations(a, 'Austria'));
-  const local = [a, { _id: 'local-first', tags: 'news' }, { _id: 'local-second', tags: 'ROCK' }];
-  await respond(request('Austria', 30), local);
-  expect(request('global', 200)).toBeDefined();
-  await respond(request('global', 200), [a, local[2], { _id: 'wrong-tag', tags: 'jazz' }, ...rows('global-', 20)]);
-  const country = [a, ...rows('country-', 40)];
-  await respond(request('Austria', 60), country, 5410);
-  expect(view.result.current.allSimilarStations.map(s => s._id)).toEqual(['local-first', 'local-second', ...rows('global-', 10).map(s => s._id)]);
-  expect(view.result.current.allCountryStations.map(s => s._id)).toEqual(country.slice(1).map(s => s._id));
-  expect(view.result.current.countryStationsTotal).toBe(5410);
+it('ranks domestic sports matches before global sports, never filling with general hits or talk', async () => {
+  const lig = { _id: 'lig', name: 'Lig Radyo', country: 'Türkiye', genres: ['sports','talk'], tags: 'sports,talk' };
+  const view = renderHook(() => useStationRelatedStations(lig, 'Türkiye'));
+  const local = request('Türkiye', 30);
+  expect(local.url.searchParams.get('genre')).toBe('sports');
+  expect(request('Türkiye', 60).url.searchParams.has('genre')).toBe(false);
+  const hits = { _id: 'hits', name: 'Top Hits', url: 'https://hits.example', tags: 'pop' };
+  const sport = { _id: 'spor', name: 'Radyo Spor', url: 'https://spor.example', tags: 'Sports,Talk' };
+  const mixed = { _id: 'mixed', name: 'Mixed', url: 'https://mixed.example', tags: 'news,talk,sports' };
+  const talk = { _id: 'talk', name: 'Talk', url: 'https://talk.example', tags: 'news,talk' };
+  const gol = { _id: 'gol', name: 'Radyo Gol', url: 'https://gol.example', genres: ['sports', 'talk'] };
+  await respond(local, [lig, hits, mixed, sport, talk, gol]);
+  const ids = () => view.result.current.allSimilarStations.map(s => s._id);
+  expect(ids()).toEqual(['spor', 'gol', 'mixed']);
+  const global = request('global', 30);
+  expect(global.url.searchParams.get('genre')).toBe('sports');
+  await respond(global, [lig, sport, hits, talk, ...rows('global-', 20, 'sports,talk')]);
+  await respond(request('Türkiye', 60), [lig, hits, talk], 730);
+  expect(ids()).toEqual(['spor', 'gol', 'mixed', ...rows('global-', 9).map(s => s._id)]);
+  expect(view.result.current.allCountryStations).toEqual([hits, talk]);
+  expect(view.result.current.countryStationsTotal).toBe(730);
   for (const r of requests) {
     expect(r.url.pathname).toBe('/api/stations/precomputed');
     expect(r.url.searchParams.get('page')).toBe('1');
@@ -97,13 +109,42 @@ it('retains country-first ranking, <6 tag-match fallback, global tag dedup and m
   }
 });
 
-it('uses matching tags when at least six local matches exist and keeps the all→global country alias', async () => {
+it('uses one bounded request in global scope and rejects substring-only matches', async () => {
   const station = { ...a, country: undefined };
   const view = renderHook(() => useStationRelatedStations(station, 'all'));
-  await respond(request('global', 30), [{ _id: 'wrong-local', tags: 'news' }, ...rows('tagged-', 8)]);
-  await respond(request('global', 200), rows('additional-', 10));
-  expect(view.result.current.allSimilarStations.map(s => s._id)).toEqual([...rows('tagged-', 8), ...rows('additional-', 4)].map(s => s._id));
+  await respond(request('global', 30), [...rows('wrong-', 2, 'classic-rock'), ...rows('tagged-', 8)]);
+  expect(view.result.current.allSimilarStations.map(s => s._id)).toEqual(rows('tagged-', 8).map(s => s._id));
   expect(view.result.current.loadingCountry).toBe(false);
+  expect(requests).toHaveLength(1);
+});
+
+it('retains local results on global failure and cancels stale fallback after genre change', async () => {
+  const view = renderHook(({genres}) => useStationRelatedStations({...a, genres}, 'Austria'),
+    { initialProps: { genres: ['jazz'] } });
+  await respond(requests[0], rows('local-', 2, 'jazz'));
+  expect(requests[2].url.searchParams.get('genre')).toBe('jazz');
+  await act(async () => requests[2].reject(new Error('offline')));
+  expect(view.result.current.allSimilarStations).toHaveLength(2);
+  view.rerender({ genres: ['blues'] });
+  expect(view.result.current.allSimilarStations).toEqual([]);
+  await respond(requests[3], rows('blues-', 1, 'blues'));
+  const late = requests[4];
+  view.rerender({ genres: ['rock'] });
+  expect(late.signal.aborted).toBe(true);
+  await respond(late, rows('old-', 10, 'blues'));
+  expect(view.result.current.allSimilarStations).toEqual([]);
+  await respond(requests[5], rows('rock-', 12));
+  expect(view.result.current.allSimilarStations).toHaveLength(12);
+  expect(requests).toHaveLength(6);
+});
+
+it('keeps country discovery separate when no usable genre is available', async () => {
+  const view = renderHook(() => useStationRelatedStations({ ...a, tags: 'FM, Music, MP3' }, 'Austria'));
+  expect(requests).toHaveLength(1);
+  await respond(request('Austria', 60), rows('general-', 15));
+  expect(view.result.current.allSimilarStations).toEqual([]);
+  expect(view.result.current.loadingSimilar).toBe(false);
+  expect(view.result.current.allCountryStations).toHaveLength(15);
 });
 
 it('aborts on unmount and never starts a late request or changes another mounted consumer', async () => {
