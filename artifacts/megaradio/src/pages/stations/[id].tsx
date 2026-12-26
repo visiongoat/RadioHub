@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogTrigger } from '@/components/ui/dialog';
 import ownerIcon from '@/components/stations/assets/owner.svg';
 import { useToast } from "@/hooks/use-toast";
+import { stationBaseName } from '@/lib/similar-stations';
 import { useStationRelatedStations, useStationDetailExpansion } from '@/hooks/useStationRelatedStations';
 import { usePremiumStatus } from "@/hooks/usePremiumStatus";
 import { getAdSensePageType } from '@/lib/adsense-runtime';
@@ -86,11 +87,7 @@ function filterSimilarNames(stations: any[], excludeBaseNames: Set<string> = new
   const usedBaseNames = new Set(excludeBaseNames);
   
   for (const station of stations) {
-    // Normalize name: lowercase, remove special chars, take first 2 words as base
-    const name = (station.name || '').toLowerCase();
-    const words = name.replace(/[^a-z0-9\s]/gi, '').split(/\s+/).filter(Boolean);
-    const baseName = words.slice(0, 2).join(' ');
-    
+    const baseName = stationBaseName(station.name);
     if (baseName && !usedBaseNames.has(baseName)) {
       result.push(station);
       usedBaseNames.add(baseName);
@@ -367,9 +364,7 @@ export default function StationDetails() {
     // Add current station's base name to exclusion set
     const currentStationBaseName = new Set<string>();
     if (station?.name) {
-      const name = station.name.toLowerCase();
-      const words = name.replace(/[^a-z0-9\s]/gi, '').split(/\s+/).filter(Boolean);
-      const baseName = words.slice(0, 2).join(' ');
+      const baseName = stationBaseName(station.name);
       if (baseName) currentStationBaseName.add(baseName);
     }
     
@@ -377,28 +372,15 @@ export default function StationDetails() {
     return { filteredSimilarStations: filtered.slice(0, 12), similarBaseNames: usedBaseNames };
   }, [allSimilarStations, station?.name]);
   
-  // Step 2: Filter Country Stations - exclude current station and similar names, ALWAYS show 12 or 24
-  // Country stations are loaded independently with random selection from top 50
+  // Country suggestions are separate. Never pad a short list with the current
+  // station or one of the visible similar stations.
   const filteredCountryStations = useMemo(() => {
-    // Exclude current station (already excluded on backend, but double-check)
-    const filtered = allCountryStations.filter(s => s._id !== station?._id);
-    
-    // Filter by similar names for variety
+    const excluded = new Set(filteredSimilarStations.map(row => row._id));
+    const filtered = allCountryStations.filter(s => s._id !== station?._id && !excluded.has(s._id));
     const { filtered: nameFiltered } = filterSimilarNames(filtered, similarBaseNames);
-    
-    // Determine how many to show based on "See More" clicks: 0 clicks = 12, 1 click = 24
     const displayCount = showMoreCountryCount === 0 ? 12 : 24;
-    const result = nameFiltered.slice(0, Math.min(displayCount, nameFiltered.length));
-    
-    // If we have less than displayCount after filtering, pad with remaining unfiltered stations
-    if (result.length < displayCount) {
-      const alreadyUsedIds = new Set(result.map(s => s._id));
-      const remaining = filtered.filter(s => !alreadyUsedIds.has(s._id));
-      result.push(...remaining.slice(0, displayCount - result.length));
-    }
-    
-    return result;
-  }, [allCountryStations, similarBaseNames, station?._id, showMoreCountryCount]);
+    return nameFiltered.slice(0, displayCount);
+  }, [allCountryStations, filteredSimilarStations, similarBaseNames, station?._id, showMoreCountryCount]);
 
   // Helper function for country flags - matching original
   const getCountryImage = (countrycode: string) => {

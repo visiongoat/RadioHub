@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type SetStateAction } from 'react';
 import { getStationCountryQuery } from '@workspace/seo-shared/seo-config';
+import { similarStations, stationGenres, SIMILAR_LIMIT, type RelatedStation } from '@/lib/similar-stations';
 
-interface RelatedStation { _id: string; country?: string; countryCode?: string; tags?: string; [key: string]: any }
 interface ListState { scope: string; stations: RelatedStation[]; loading: boolean; total: number }
 const emptyStations: RelatedStation[] = [];
 
@@ -11,60 +11,46 @@ export function useStationRelatedStations(station: RelatedStation | undefined, t
   const countryCode = station?.countryCode;
   const selectedCountry = targetCountry === 'all' || targetCountry === 'global' ? 'global'
     : getStationCountryQuery({ country: targetCountry });
-  const tags = station?.tags;
-  const similarScope = JSON.stringify([routeIdentity, id, selectedCountry, countryCode, tags]);
+  const { name, url, urlResolved } = station ?? {};
+  const genreKey = stationGenres(station).join(',');
+  const similarScope = JSON.stringify([routeIdentity, id, selectedCountry, countryCode, genreKey, name, url, urlResolved]);
   const countryScope = JSON.stringify([routeIdentity, id, country, countryCode]);
   const [similar, setSimilar] = useState<ListState>({ scope: '', stations: [], loading: false, total: 0 });
   const [countryList, setCountryList] = useState<ListState>({ scope: '', stations: [], loading: false, total: 0 });
 
   useEffect(() => {
     const controller = new AbortController();
-    let active = true;
-    setSimilar({ scope: similarScope, stations: [], loading: !!id, total: 0 });
-    if (!id) return () => { active = false; controller.abort(); };
-
+    const { signal } = controller;
+    setSimilar({ scope: similarScope, stations: [], loading: !!id && !!genreKey, total: 0 });
+    if (!id || !genreKey) return;
+    const source = { _id: id, name, url, urlResolved };
+    const genres = genreKey.split(',');
+    const fetchGenre = async (countryName: string): Promise<RelatedStation[]> => {
+      // Filter the full catalogue before pagination, including for niche genres.
+      const params = new URLSearchParams({ countryName, genre: genres[0], page: '1', limit: '30' });
+      const response = await fetch(`/api/stations/precomputed?${params}&slim=1`, { signal });
+      if (signal.aborted || !response.ok) return [];
+      const result = await response.json();
+      return Array.isArray(result?.data) ? result.data : [];
+    };
     const load = async () => {
-      try {
-        const currentTags = (tags || '').split(',').map(tag => tag.trim().toLowerCase()).filter(Boolean);
-        const filterByTags = (stations: RelatedStation[]) => stations.filter(candidate => {
-          if (candidate._id === id) return false;
-          const stationTags = (candidate.tags || '').split(',').map(tag => tag.trim().toLowerCase());
-          return currentTags.some(tag => stationTags.includes(tag));
-        });
-        let stations: RelatedStation[] = [];
-        if (selectedCountry) {
-          const params = new URLSearchParams({ countryName: selectedCountry, page: '1', limit: '30' });
-          const response = await fetch(`/api/stations/precomputed?${params}&slim=1`, { signal: controller.signal });
-          if (!active) return;
-          if (response.ok) {
-            const result = await response.json();
-            if (!active) return;
-            const countryStations = result.data || [];
-            stations = filterByTags(countryStations);
-            // Keep the original country-first ranking and <6-match fallback.
-            if (stations.length < 6) stations = countryStations.filter((candidate: RelatedStation) => candidate._id !== id);
-          }
-        }
-        if (stations.length < 12 && currentTags.length > 0) {
-          const params = new URLSearchParams({ countryName: 'global', page: '1', limit: '200' });
-          const response = await fetch(`/api/stations/precomputed?${params}&slim=1`, { signal: controller.signal });
-          if (!active) return;
-          if (response.ok) {
-            const result = await response.json();
-            if (!active) return;
-            const existingIds = new Set(stations.map(candidate => candidate._id));
-            const additional = filterByTags(result.data || []).filter(candidate => !existingIds.has(candidate._id));
-            stations = [...stations, ...additional].slice(0, 12);
-          }
-        }
-        if (active) setSimilar({ scope: similarScope, stations: stations.slice(0, 12), loading: false, total: 0 });
-      } catch {
-        if (active) setSimilar({ scope: similarScope, stations: [], loading: false, total: 0 });
-      }
+      const isLocal = !!selectedCountry && selectedCountry !== 'global';
+      const first = await fetchGenre(selectedCountry || 'global').catch(() => []);
+      if (signal.aborted) return;
+      const stations = similarStations(source, genres, [first]);
+      const needsMore = isLocal && stations.length < SIMILAR_LIMIT;
+      setSimilar({ scope: similarScope, stations, loading: needsMore && !stations.length, total: stations.length });
+      if (!needsMore) return;
+
+      // Show local matches immediately, even when the optional request fails.
+      const global = await fetchGenre('global').catch(() => []);
+      if (signal.aborted) return;
+      const combined = similarStations(source, genres, [first, global]);
+      setSimilar({ scope: similarScope, stations: combined, loading: false, total: combined.length });
     };
     void load();
-    return () => { active = false; controller.abort(); };
-  }, [similarScope, id, selectedCountry, tags]);
+    return () => controller.abort();
+  }, [similarScope, id, selectedCountry, genreKey, name, url, urlResolved]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -94,7 +80,7 @@ export function useStationRelatedStations(station: RelatedStation | undefined, t
   // for the first paint of the next station, country, or tag selection.
   return {
     allSimilarStations: similar.scope === similarScope ? similar.stations : emptyStations,
-    loadingSimilar: similar.scope === similarScope ? similar.loading : !!id,
+    loadingSimilar: similar.scope === similarScope ? similar.loading : !!id && !!genreKey,
     allCountryStations: countryList.scope === countryScope ? countryList.stations : emptyStations,
     loadingCountry: countryList.scope === countryScope ? countryList.loading : !!id && !!country,
     countryStationsTotal: countryList.scope === countryScope ? countryList.total : 0,
