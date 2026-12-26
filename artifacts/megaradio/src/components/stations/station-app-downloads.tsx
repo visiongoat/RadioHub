@@ -24,12 +24,18 @@ export function StationAppDownloads() {
           <a key={name} href={href} target="_blank" rel="noopener noreferrer">
             {icon === 'apple' ? (
               <span className="station-about__store-icon" aria-hidden="true">
-                <img src="/icons/playing-section/store-apple.svg" alt="" />
+                <picture>
+                  <source media="(min-width: 768px)" srcSet="/icons/playing-section/store-apple-desktop.svg" />
+                  <img src="/icons/playing-section/store-apple.svg" alt="" />
+                </picture>
               </span>
             ) : (
               <span className="station-about__store-icon station-about__google-icon" aria-hidden="true">
                 {playIconParts.map((position, index) => (
-                  <img key={position.left} src={`/icons/playing-section/store-play-${index + 1}.svg`} alt="" style={position} />
+                  <picture key={position.left} style={position}>
+                    <source media="(min-width: 768px)" srcSet={`/icons/playing-section/store-play-${index + 1}-desktop.svg`} />
+                    <img src={`/icons/playing-section/store-play-${index + 1}.svg`} alt="" />
+                  </picture>
                 ))}
               </span>
             )}

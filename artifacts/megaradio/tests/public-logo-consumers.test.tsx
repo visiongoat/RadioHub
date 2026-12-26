@@ -1,3 +1,4 @@
+// @vitest-environment-options {"url": "https://themegaradio.com/"}
 import React from 'react';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -10,14 +11,14 @@ import { memoryLocation } from 'wouter/memory-location';
 const state = vi.hoisted(() => ({
   currentStation: {} as Record<string, any>,
   searchStations: [] as Array<Record<string, any>>,
-  loadMedia: vi.fn(), requestSession: vi.fn(), playStation: vi.fn(), stopStation: vi.fn(),
+  sendStation: vi.fn(), playStation: vi.fn(), stopStation: vi.fn(),
 }));
 vi.mock('@/hooks/useGlobalPlayer', () => ({ useGlobalPlayer: () => ({
   currentStation: state.currentStation, stationMeta: { title: 'Live fixture track', artist: 'Fixture artist' },
   playStation: state.playStation, stopStation: state.stopStation,
 }) }));
 vi.mock('@/hooks/useChromecast', () => ({ useChromecast: () => ({
-  isAvailable: true, isConnected: false, requestSession: state.requestSession, loadMedia: state.loadMedia,
+  isAvailable: true, station: null, sendStation: state.sendStation,
 }) }));
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
 vi.mock('@/hooks/useSeoRouting', () => ({ useSeoRouting: () => ({
@@ -51,8 +52,7 @@ beforeEach(() => {
   state.currentStation = { _id: 'fixture', name: 'Fixture Radio', url: 'https://audio.example.invalid/live',
     logoAssets: { webp256: s3 + rootPath }, favicon: s3 + nestedPath };
   state.searchStations = [];
-  state.requestSession.mockResolvedValue(undefined);
-  state.loadMedia.mockResolvedValue(undefined);
+  state.sendStation.mockResolvedValue(undefined);
   vi.stubGlobal('fetch', vi.fn(() => { throw new Error('No network expected in logo consumer tests'); }));
 });
 afterEach(() => {
@@ -117,14 +117,17 @@ it.each(['optimized', 'favicon', 'external', 'fallback'])('Cast resolves %s artw
   if (kind === 'fallback') delete state.currentStation.favicon;
   render(<MetaActionsButtonGroup />);
   fireEvent.click(screen.getByTestId('chromecast-button'));
-  await waitFor(() => expect(state.loadMedia).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(state.sendStation).toHaveBeenCalledTimes(1));
   const expected = kind === 'optimized' ? location.origin + rootPath
     : kind === 'favicon' ? location.origin + nestedPath
     : kind === 'external' ? state.currentStation.favicon : `${location.origin}/images/logo-icon.webp`;
-  expect(state.loadMedia).toHaveBeenCalledWith('https://audio.example.invalid/live', {
-    title: 'Live fixture track', artist: 'Fixture artist', stationName: 'Fixture Radio', imageUrl: expected,
+  expect(state.sendStation).toHaveBeenCalledWith(state.currentStation, 'en', {
+    title: 'Live fixture track', artist: 'Fixture artist',
+  }, undefined);
+  const { castMedia } = await import('../src/lib/cast-media');
+  expect(castMedia(state.sendStation.mock.calls[0][0], 'en')).toMatchObject({
+    url: 'https://audio.example.invalid/live', imageUrl: expected,
   });
-  expect(state.requestSession).toHaveBeenCalledTimes(1);
   expect(state.playStation).not.toHaveBeenCalled();
   expect(state.stopStation).not.toHaveBeenCalled();
   expect(fetch).not.toHaveBeenCalled();

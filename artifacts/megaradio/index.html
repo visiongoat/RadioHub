@@ -298,6 +298,9 @@
     <script>
       (function () {
         function loadDeferredScripts() {
+          window.__onGCastApiAvailable = function (available) {
+            if (available) window.dispatchEvent(new Event("mega:cast-ready"));
+          };
           var cast = document.createElement('script');
           cast.async = true;
           cast.src = 'https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1';

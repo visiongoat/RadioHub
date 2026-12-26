@@ -56,16 +56,10 @@ test('compressed station glow retains every original RGBA pixel and saves at lea
   assert.ok(optimized.length < original.length * 0.75);
 });
 
-test('station glow stays decorative and preserves the exported canvas proportions', async () => {
+test('station glow uses the full Figma export without applying a second blur', async () => {
   const source = await readFile(path.resolve(import.meta.dirname, '../src/pages/stations/[id].tsx'), 'utf8');
-  assert.match(source, /import bgGradient from "@assets\/bg-gradient\.lossless\.png"/);
-  const decoration = source.match(/<div\s+aria-hidden="true"\s+className="hidden md:block absolute pointer-events-none w-\[704px\] h-\[351px\]"\s+style=\{\{([\s\S]*?)\}\}\s*\/>/);
-  assert.ok(decoration);
-  assert.match(decoration[1], /top: 0/);
-  assert.match(decoration[1], /left: 0/);
-  assert.match(decoration[1], /opacity: 1/);
-  assert.match(decoration[1], /backgroundImage: `url\(\$\{bgGradient\}\)`/);
-  assert.match(decoration[1], /backgroundSize: '100% 100%'/);
-  assert.match(decoration[1], /backgroundRepeat: 'no-repeat'/);
-  assert.doesNotMatch(source, /src=\{bgGradient\}/);
+  const css = await readFile(path.resolve(import.meta.dirname, '../src/components/stations/station-playing-section.css'), 'utf8');
+  assert.match(source, /aria-hidden="true" className=\{`station-playing-glow hidden md:block absolute pointer-events-none/);
+  assert.ok(css.includes("url('./assets/station-glow.svg') -310.095px -287.095px no-repeat"));
+  assert.match(css, /\.station-playing-row \{ min-height: 351px/);
 });

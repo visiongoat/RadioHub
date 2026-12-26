@@ -23,8 +23,8 @@ beforeEach(() => {
     return style;
   });
   vi.stubGlobal('ResizeObserver', class {
-    constructor(callback: () => void) { resized = callback; }
-    observe() {}
+    constructor(private callback: () => void) {}
+    observe(target: HTMLElement) { if (target.tagName === "P") resized = this.callback; }
     disconnect = disconnect;
   });
 });
@@ -48,7 +48,10 @@ it('keeps the complete tail in a single CSS-clamped paragraph before More is cli
   const button = screen.getByRole('button', { name: 'more', expanded: false });
   expect(document.getElementById(button.getAttribute('aria-controls')!)).toBe(article);
   expect(button).toHaveAttribute('type', 'button');
-  expect(button).toHaveClass('text-[#FF4199]', 'hover:underline', 'font-medium');
+  expect(button).toHaveClass('station-article__toggle', 'hover:underline', 'font-medium');
+  expect(button).not.toHaveClass('text-[#FF4199]');
+  expect(button.parentElement).toBe(article.parentElement);
+  expect(article.style.getPropertyValue('--more-width')).toBe('4px');
 });
 
 it('expands and collapses repeatedly without replacing, duplicating or slicing the article', () => {
@@ -111,8 +114,8 @@ it('uses a resize-event fallback without ResizeObserver and cleans up its subscr
   expect(remove).toHaveBeenCalledWith('resize', expect.any(Function));
 });
 
-it('disconnects the paragraph observer on unmount', () => {
+it('disconnects the paragraph and label observers on unmount', () => {
   const view = render(<Fixture />);
   view.unmount();
-  expect(disconnect).toHaveBeenCalledTimes(1);
+  expect(disconnect).toHaveBeenCalledTimes(2);
 });

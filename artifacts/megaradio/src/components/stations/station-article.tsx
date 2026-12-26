@@ -11,6 +11,7 @@ interface StationArticleProps {
 export function StationArticle({ text, expanded, onExpandedChange, moreLabel, lessLabel }: StationArticleProps) {
   const articleId = useId();
   const articleRef = useRef<HTMLParagraphElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
   const [hasOverflow, setHasOverflow] = useState(false);
 
   useLayoutEffect(() => {
@@ -36,20 +37,32 @@ export function StationArticle({ text, expanded, onExpandedChange, moreLabel, le
     };
   }, [text, expanded]);
 
+  // Reserve only the end of the last preview line, including translated labels.
+  useLayoutEffect(() => {
+    const toggle = toggleRef.current;
+    const article = articleRef.current;
+    if (!toggle || !article || expanded) return;
+    const update = () => article.style.setProperty('--more-width', `${toggle.offsetWidth + 4}px`);
+    update();
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(update) : null;
+    observer?.observe(toggle);
+    return () => observer?.disconnect();
+  }, [hasOverflow, moreLabel, expanded]);
+
   return (
-    <>
+    <div className="station-article" data-overflow={hasOverflow || undefined}>
       <p id={articleId} ref={articleRef} className={expanded ? 'leading-normal' : 'leading-normal line-clamp-3 station-article-preview'}>{text}</p>
       {hasOverflow && (
-        <button
+        <button ref={toggleRef}
           type="button"
           aria-expanded={expanded}
           aria-controls={articleId}
           onClick={() => onExpandedChange(!expanded)}
-          className="min-h-8 rounded-sm text-[#FF4199] hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#FF4199] font-medium"
+          className="station-article__toggle rounded-sm hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 font-medium"
         >
           {expanded ? lessLabel : moreLabel}
         </button>
       )}
-    </>
+    </div>
   );
 }
