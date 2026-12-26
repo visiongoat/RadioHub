@@ -16,6 +16,7 @@ import { stationDetailCacheKey } from '../services/station-detail-cache';
 import { slugifyStationName, evaluateJunkStation } from '../seo/junk-station-rules';
 import {
   getStationByIdentifier,
+  getMediaGroupStations,
   getGeoStationsFromPostgres,
   getNearbyStationsFromPostgres,
   getPopularStationsFromPostgres,
@@ -450,6 +451,20 @@ export function registerPublicStationRoutes(app: Express, deps: any) {
         station: '',
         genre: ''
       });
+    }
+  });
+
+  app.get('/api/stations/:stationId/media-group', async (req, res) => {
+    const { stationId } = req.params;
+    const { offset = '0' } = req.query;
+    if (stationId.length > 200 || typeof offset !== 'string' || !/^\d{1,6}$/.test(offset)) {
+      return void res.status(400).json({ error: 'Invalid station or offset' });
+    }
+    try {
+      res.json(await getMediaGroupStations(stationId, Number(offset)));
+    } catch (error) {
+      logger.error('Media group lookup failed', error);
+      res.status(503).json({ error: 'Station data is temporarily unavailable' });
     }
   });
 

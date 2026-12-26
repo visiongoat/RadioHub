@@ -92,6 +92,29 @@ export async function pgAdminCatalogPage(filter: CatalogFilter, options: { descr
     return { total: count,stations: rows.rows.map(catalogShape) };
   } catch(error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }
 }
+/** Lock in a stable order and apply the entire edit only if membership is still as reviewed. */
+export async function pgEditMediaGroup(group: string, add: string[], remove: string[]) {
+  const { rows } = await getPostgresPool().query(`
+    WITH selected AS MATERIALIZED (
+      SELECT id, media_group_id, id = ANY($2::text[]) AS joining
+      FROM stations WHERE id = ANY($2::text[]) OR id = ANY($3::text[])
+      ORDER BY id FOR UPDATE
+    ), reviewed AS (
+      SELECT count(*) = cardinality($2::text[]) + cardinality($3::text[])
+        AND bool_and(CASE WHEN joining THEN NULLIF(btrim(media_group_id),'') IS NULL
+                          ELSE media_group_id IS NOT DISTINCT FROM $1::text END) AS valid
+      FROM selected
+    )
+    UPDATE stations s SET media_group_id = CASE WHEN selected.joining THEN $1::text ELSE NULL END,
+      manual_edit_fields = COALESCE(s.manual_edit_fields, '{}'::jsonb) || '{"mediaGroupId":true}'::jsonb,
+      updated_at = now()
+    FROM selected, reviewed WHERE s.id = selected.id AND reviewed.valid
+    RETURNING s.id, s.slug, s.station_uuid AS stationuuid, s.slug_aliases AS "slugAliases",
+      s.source->'mergedStationIds' AS "mergedStationIds", s.source->'mergedStationUuids' AS "mergedStationUuids"
+  `, [group, add, remove]);
+  return rows;
+}
+
 /** Admin options deliberately include hidden stations; public discovery filters do not. */
 export async function pgAdminStationFilterOptions() {
   const rows = (await getPostgresPool().query(`
@@ -104,12 +127,14 @@ export async function pgAdminStationFilterOptions() {
     UNION ALL SELECT 'genre',btrim(value),'' FROM stations,
       LATERAL regexp_split_to_table(COALESCE(tags_raw,''),',') AS value WHERE btrim(value)<>'' GROUP BY btrim(value)
     UNION ALL SELECT 'codec',btrim(codec),'' FROM stations WHERE btrim(COALESCE(codec,''))<>'' GROUP BY btrim(codec)
+    UNION ALL SELECT 'mediaGroup',media_group_id,'' FROM stations WHERE media_group_id IS NOT NULL AND btrim(media_group_id)<>'' GROUP BY media_group_id
     ORDER BY kind,value,code`)).rows;
   return {
     countries: rows.filter(r=>r.kind==='country').map(r=>({name:r.value,code:r.code})),
     languages: rows.filter(r=>r.kind==='language').map(r=>r.value),
     genres: rows.filter(r=>r.kind==='genre').map(r=>r.value),
     codecs: rows.filter(r=>r.kind==='codec').map(r=>r.value),
+    mediaGroups: rows.filter(r=>r.kind==='mediaGroup').map(r=>r.value),
   };
 }
 export async function pgDatabaseSizeReport(): Promise<any> {

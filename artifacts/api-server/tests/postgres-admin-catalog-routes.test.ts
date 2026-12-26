@@ -99,6 +99,27 @@ describe('Native PostgreSQL admin catalog HTTP contracts',{ skip:!connectionStri
     assert.equal(body['old-client-id']._id,ids[1]);
     assert.equal(body['admin-b']._id,ids[1]);
   });
+  it('edits a named media group atomically, rejects stale moves and refreshes filtered membership',async()=>{
+    const url = '/api/admin/stations/media-group';
+    const members = async () => (await (await request('/api/admin/stations?mediaGroupId=TRT')).json()).stations.map((s:any) => s._id).sort();
+    const assign = { mediaGroupId: '  TRT ', add: ids.slice(0,2) };
+    assert.deepEqual(await members(), []);
+    assert.equal((await request(url,'PUT',assign,null)).status,401);
+    for (const body of [{...assign,remove:[ids[0]]},{...assign,mediaGroupId:' '},{...assign,add:['bad']},{...assign,add:[]}]){
+      assert.equal((await request(url,'PUT',body)).status,400);
+    }
+    assert.equal((await request(url,'PUT',assign)).status,200);
+    assert.deepEqual(await members(), ids.slice(0,2));
+    assert.equal((await catalog.findById(ids[0]))?.manualEditFields.mediaGroupId,true);
+    assert.equal((await request(url,'PUT',{mediaGroupId:'Other',add:[ids[0],ids[2]]})).status,409);
+    assert.equal((await catalog.findById(ids[2]))?.mediaGroupId,null);
+    assert.equal((await request(url,'PUT',{mediaGroupId:'TRT',remove:[ids[0]],add:['d'.repeat(24)]})).status,409);
+    assert.deepEqual(await members(), ids.slice(0,2));
+    assert.equal((await request(url,'PUT',{mediaGroupId:'TRT',remove:[ids[0]],add:[ids[2]]})).status,200);
+    assert.deepEqual(await members(), ids.slice(1));
+    assert.equal((await request(url,'PUT',{mediaGroupId:'TRT',remove:ids.slice(1)})).status,200);
+    assert.deepEqual(await members(), []);
+  });
   it('saves all station editor controls and rejects invalid fields without partial writes',async()=>{
     const id=(99).toString(16).padStart(24,'0');
     await catalog.insertMany([{_id:id,stationuuid:'editor-contract',name:'Editor Contract',url:'https://example.invalid/original',urlResolved:'https://example.invalid/old-resolved',noIndex:true}]);
@@ -107,6 +128,17 @@ describe('Native PostgreSQL admin catalog HTTP contracts',{ skip:!connectionStri
     const saved=(await response.json() as any).station;
     assert.equal(saved.state,'Vienna');assert.equal(saved.isFeatured,true);assert.equal(saved.showInGlobalPopular,true);
     assert.equal(saved.urlResolved,'');assert.equal(saved.manualEditFields.url,true);
+    const groupUrl = '/api/stations/' + id;
+    assert.equal((await request(groupUrl,'PUT',{mediaGroupId:'TRT'},null)).status,401);
+    assert.equal((await request(groupUrl,'PUT',{mediaGroupId:'  TRT   Radio '})).status,200);
+    assert.equal((await catalog.findById(id))?.mediaGroupId,'TRT Radio');
+    const groups = await (await request('/api/admin/stations/filter-options')).json();
+    assert.ok(groups.mediaGroups.includes('TRT Radio'));
+    for (const mediaGroupId of [{},'a'.repeat(81),'a\nb']) {
+      assert.equal((await request(groupUrl,'PUT',{mediaGroupId})).status,400);
+    }
+    assert.equal((await request(groupUrl,'PUT',{mediaGroupId:''})).status,200);
+    assert.equal((await catalog.findById(id))?.mediaGroupId,null);
     const explicit=await request('/api/stations/'+id,'PUT',{urlResolved:'https://example.invalid/new-resolved'});
     assert.equal(explicit.status,200);assert.equal((await explicit.json() as any).station.urlResolved,'https://example.invalid/new-resolved');
     for(const body of [{isFeatured:'false'},{state:{}},{url:'javascript:alert(1)'},{url:''},{name:''},{bitrate:-1},{bitrate:1.5}]){

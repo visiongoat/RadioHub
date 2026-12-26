@@ -275,6 +275,23 @@ export async function getStationStatsFromPostgres(): Promise<{
   };
 }
 
+// Resolve membership from the page station, never from a client-supplied group.
+export async function getMediaGroupStations(stationId: string, offset: number) {
+  const limit = 30;
+  const { rows } = await getPostgresPool().query(
+    `SELECT ${discoverySelection(true)} FROM stations
+       WHERE media_group_id = (
+         SELECT media_group_id FROM stations WHERE id=$1 AND btrim(media_group_id)<>''
+           AND (is_list_visible IS TRUE OR visibility_expires_at<=now())
+       ) AND id<>$1 AND (is_list_visible IS TRUE OR visibility_expires_at<=now())
+       AND NULLIF(redirect_to_slug,'') IS NULL
+       AND COALESCE(NULLIF(url_resolved,''),NULLIF(url,'')) IS NOT NULL
+       ORDER BY votes DESC NULLS LAST, id LIMIT $2 OFFSET $3`,
+    [stationId, limit + 1, offset],
+  );
+  return { stations: rows.slice(0, limit).map(stationCardFromPostgres), nextOffset: rows.length > limit ? offset + limit : null };
+}
+
 export async function getRelatedStationsFromPostgres(stationId: string, limit: number, compact = false): Promise<any[] | null> {
   const source = await postgresStation(stationId);
   if (!source) return null;

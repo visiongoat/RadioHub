@@ -3,7 +3,7 @@ import { getAdminSetting } from '../data/postgres-admin-settings-store';
 import crypto from 'node:crypto';
 import { pgAdminAux } from '../data/postgres-admin-auxiliary-store';
 import { pgCatalog, pgBlacklistAdd, pgBlacklistGet, pgBlacklistPage } from '../data/postgres-catalog-store';
-import { pgAdminCatalogPage, pgAdminStationFilterOptions, pgDuplicateCityGroups, pgDuplicateStationGroups, pgDatabaseSizeReport, pgPurgeOperationalData } from '../data/postgres-admin-catalog-store';
+import { pgAdminCatalogPage, pgAdminStationFilterOptions, pgEditMediaGroup, pgDuplicateCityGroups, pgDuplicateStationGroups, pgDatabaseSizeReport, pgPurgeOperationalData } from '../data/postgres-admin-catalog-store';
 import type { Express } from "express";
 import express from "express";
 import multer from "multer";
@@ -16,6 +16,7 @@ import { isS3Url, isS3Configured } from "../services/s3-storage";
 import { IndexNowService } from "../services/indexnow";
 import CacheManager from "../cache";
 import { publicStationCache } from "../public-station-cache";
+import { invalidatePublicStationDetails, stationDetailIdentifiers } from '../services/station-detail-cache';
 import { publicStationResponseCache } from '../middleware/public-station-cache';
 import { getQuotaStatus } from "../utils/quota-guard";
 import { performanceCache } from "../performance-cache";
@@ -401,8 +402,12 @@ function maybeFinishCoverageJob(job: CoverageBackfillJob) {
 
 const STATION_UPDATE_ALLOWED_FIELDS = [
   'name', 'url', 'urlResolved', 'homepage', 'favicon', 'country', 'countryCode', 'state',
-  'language', 'tags', 'bitrate', 'codec', 'hls', 'noIndex', 'isFeatured', 'showInGlobalPopular'
+  'language', 'tags', 'bitrate', 'codec', 'hls', 'noIndex', 'isFeatured', 'showInGlobalPopular', 'mediaGroupId'
 ] as const;
+
+function validMediaGroup(value: unknown) {
+  return value === undefined || (typeof value === 'string' && value.length <= 80 && !/[\x00-\x1f\x7f]/.test(value));
+}
 
 function pickAllowedStationFields(body: Record<string, any>): Record<string, any> {
   const out: Record<string, any> = {};
@@ -421,6 +426,7 @@ function pickAllowedStationFields(body: Record<string, any>): Record<string, any
   if (typeof out.urlResolved === 'string') out.urlResolved = out.urlResolved.trim();
   if (typeof out.homepage === 'string') out.homepage = out.homepage.trim();
   if (typeof out.name === 'string') out.name = out.name.trim();
+  if (typeof out.mediaGroupId === 'string') out.mediaGroupId = out.mediaGroupId.trim().normalize('NFC').replace(/\s+/g, ' ') || null;
   return out;
 }
 
@@ -506,6 +512,30 @@ export function registerAdminStationRoutes(app: Express, deps: RouteDeps) {
     }
   });
 
+  app.put('/api/admin/stations/media-group', requireAdmin, async (req, res) => {
+    const { mediaGroupId, add = [], remove = [] } = req.body ?? {};
+    if (typeof mediaGroupId !== 'string' || !validMediaGroup(mediaGroupId) || !mediaGroupId.trim() ||
+        !Array.isArray(add) || !Array.isArray(remove) || (!add.length && !remove.length) ||
+        add.length + remove.length > 100 || !add.every(isCatalogId) || !remove.every(isCatalogId) ||
+        new Set([...add, ...remove]).size !== add.length + remove.length) {
+      return void res.status(400).json({ error: 'Provide a group name and up to 100 distinct station IDs' });
+    }
+    const group = pickAllowedStationFields({ mediaGroupId }).mediaGroupId;
+    try {
+      const changed = await pgEditMediaGroup(group, add, remove);
+      if (!changed.length) return void res.status(409).json({ error: 'The station list or group membership changed. Refresh and review your selection.' });
+      const invalidations = await Promise.allSettled([
+        invalidatePublicStationDetails(stationDetailIdentifiers(...changed)),
+        CacheManager.clearByPattern('admin_stations:'),
+        CacheManager.del('admin-station-filter-options:v1'),
+      ]);
+      res.json({ mediaGroupId: group, changed: changed.length, cacheInvalidated: invalidations.every(r => r.status === 'fulfilled') });
+    } catch (error) {
+      logger.error('Media group update failed', error);
+      res.status(500).json({ error: 'Media group update failed' });
+    }
+  });
+
   app.get('/api/admin/stations', requireAdmin, async (req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
     try {
@@ -517,6 +547,7 @@ export function registerAdminStationRoutes(app: Express, deps: RouteDeps) {
         page = 1, 
         limit = 50, 
         search = '', 
+        mediaGroupId = '',
         country = '', 
         language = '', 
         genre = '',
@@ -536,6 +567,7 @@ export function registerAdminStationRoutes(app: Express, deps: RouteDeps) {
         page: String(page),
         limit: String(limit),
         search: String(search),
+        mediaGroupId: String(mediaGroupId),
         country: String(country),
         language: String(language),
         genre: String(genre),
@@ -555,6 +587,7 @@ export function registerAdminStationRoutes(app: Express, deps: RouteDeps) {
       
       const filter: any = {};
       
+      if (mediaGroupId) filter.mediaGroupId = mediaGroupId;
       if (search && search !== '') {
         const pattern = literalListPattern(search);
         filter.$or = [
@@ -848,6 +881,7 @@ export function registerAdminStationRoutes(app: Express, deps: RouteDeps) {
       (typeof req.body.bitrate !== 'number' || !Number.isInteger(req.body.bitrate) || req.body.bitrate < 0 || req.body.bitrate > 100000)) {
       return void res.status(400).json({ error: 'Bitrate must be an integer between 0 and 100000, or null' });
     }
+    if (!validMediaGroup(req.body.mediaGroupId)) return void res.status(400).json({ error: 'Invalid media group name' });
     const fields = pickAllowedStationFields(req.body);
     for (const [key, value] of Object.entries(fields)) if (typeof value === 'string') fields[key] = value.trim();
     if (!fields.name || !fields.url) return void res.status(400).json({ error: 'Station name and stream URL are required' });
@@ -912,6 +946,7 @@ export function registerAdminStationRoutes(app: Express, deps: RouteDeps) {
           return void res.status(400).json({ error: `${field} must be text of at most 4096 characters` });
         }
       }
+      if (!validMediaGroup(req.body.mediaGroupId)) return void res.status(400).json({ error: 'Invalid media group name' });
       const update = pickAllowedStationFields(req.body);
       if (update.name === '' || update.url === '') return void res.status(400).json({ error: 'Station name and stream URL cannot be empty' });
       for (const field of ['url','urlResolved','homepage']) {
@@ -974,6 +1009,7 @@ export function registerAdminStationRoutes(app: Express, deps: RouteDeps) {
 
       const cacheResults = await Promise.allSettled([
         Promise.resolve().then(()=>performanceCache.invalidateStationCache(updated.slug)),
+        ...(Object.hasOwn(update, 'mediaGroupId') ? [invalidatePublicStationDetails(stationDetailIdentifiers(updated))] : []),
         CacheManager.clearByPattern('admin_stations:'),
         CacheManager.del('admin-station-filter-options:v1'),
       ]);
