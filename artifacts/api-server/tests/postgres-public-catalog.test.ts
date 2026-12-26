@@ -59,6 +59,25 @@ describe('Native PostgreSQL public catalog', { skip: !process.env.PG_TEST_DATABA
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   });
   beforeEach(async () => { cache.clear(); await pool.query('TRUNCATE stations,genres CASCADE'); });
+  it('paginates only playable siblings of the requested station in its own media group', async () => {
+    const member = (id: string, extra = {}) => station(id, { mediaGroupId: 'TRT', ...extra });
+    await catalog.insertMany([
+      member('source'), member('hidden', { isListVisible: false }), member('redirect', { redirectToSlug: 'source' }),
+      station('different', { mediaGroupId: 'ABC' }), station('none'), station('other'),
+      ...Array.from({ length: 31 }, (_, i) => member('s' + i, { votes: i, secret: 'private' })),
+    ]);
+    const get = (id: string, offset = '0') => fetch(base + '/api/stations/' + id + '/media-group?offset=' + offset);
+    const first = await (await get('source')).json();
+    assert.equal(first.stations.length, 30);
+    assert.equal(first.stations[0]._id, 's30');
+    assert.equal(first.stations[0].secret, undefined);
+    assert.equal(first.nextOffset, 30);
+    const second = await (await get('source', '30')).json();
+    assert.deepEqual(second.stations.map((s: any) => s._id), ['s0']);
+    assert.equal(second.nextOffset, null);
+    for (const id of ['hidden', 'none', 'different']) assert.deepEqual((await (await get(id)).json()).stations, []);
+    assert.equal((await get('source', '-1')).status, 400);
+  });
   after(async () => {
     if (server) await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
     mock.restoreAll(); await pool.end();
