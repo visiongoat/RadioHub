@@ -109,8 +109,6 @@
   .station-playing-mobile-links { display: flex; align-items: center; gap: 9px; }
   .station-playing-container.container,
   .station-about .station-about__layout { padding-inline: 20px; }
-  .station-about { --station-article-preview-lines: 4; }
-  .station-about .station-article-preview { -webkit-line-clamp: var(--station-article-preview-lines); }
   .station-about .station-about__apps { width: 100%; }
   .station-about .station-about__badges { gap: clamp(10px, 6.2vw, 23px); }
   .station-about .station-about__badges a {
@@ -139,7 +137,14 @@
 }
 
 @media (min-width: 768px) {
-  .station-playing-row { min-height: 330px; padding-block: 28px; }
+  /* The 521px ellipse starts at (-64,-41). The Figma SVG includes
+     246.095px of blur beyond each edge. Clip it only at the section. */
+  .station-playing-glow {
+    inset: 0;
+    background: url('./assets/station-glow.svg') -310.095px -287.095px no-repeat;
+  }
+  .station-playing-glow--chat { mask-image: linear-gradient(to bottom, #000 68%, transparent); }
+  .station-playing-row { min-height: 351px; padding-block: 28px; }
   .station-playing-row--ad-free { min-height: 310px; }
   .station-ad-free-details { flex: 0 0 min(31%, 364px); color: white; }
   .station-ad-free-details .station-about__apps { padding-block-start: 0; }
@@ -183,23 +188,54 @@
   gap: 22px;
 }
 .station-about__title {
-  margin-block-end: 8px;
-  font-size: 14px;
-  font-weight: 700;
-  line-height: 20px;
+  margin-block-end: 10px;
+  font: 500 14px/16px Ubuntu, sans-serif;
 }
 .station-about__copy {
-  max-inline-size: 520px;
-  font-size: 12px;
-  line-height: 1.5;
+  max-inline-size: 519px;
+  font: 400 12px/18px Ubuntu, sans-serif;
   overflow-wrap: anywhere;
+}
+.station-article { position: relative; }
+.station-article__toggle {
+  color: #eee;
+  line-height: 18px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  text-decoration-color: #888;
+}
+.station-article__toggle::after { content: ''; position: absolute; inset: -5px 0; }
+.station-article__toggle[aria-expanded=true] { position: relative; margin-block-start: 4px; }
+.station-article__toggle[aria-expanded=false] {
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block-end: 0;
+  white-space: nowrap;
+}
+.station-article__toggle[aria-expanded=false]::before { content: '… '; }
+.station-article[data-overflow] .station-article-preview {
+  display: block;
+  max-block-size: 54px;
+}
+.station-article[data-overflow] .station-article-preview::before {
+  content: '';
+  float: inline-end;
+  width: var(--more-width);
+  height: 54px;
+  shape-outside: inset(36px 0 0);
+}
+.station-about__footer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px 20px;
+  align-items: center;
+  margin-block-start: 17px;
 }
 .station-about__owner {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 5px;
-  margin-block-start: 16px;
   padding: 5px 7px;
   min-height: 28px;
   border: 1px solid white;
@@ -211,7 +247,7 @@
 }
 .station-about__owner:hover { background: rgb(255 255 255 / 8%); }
 .station-about__owner:focus-visible { outline: 2px solid #ff4199; outline-offset: 3px; }
-.station-about__owner + .station-about__details { margin-block-start: 22px; }
+
 @media (pointer: coarse) {
   .station-about__owner { min-height: 40px; padding-inline: 10px; }
 }
@@ -220,8 +256,16 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
-  margin-block-start: 16px;
+  min-inline-size: 0;
 }
+.station-about__location {
+  position: relative;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+}
+.station-about__location::after { content: ''; position: absolute; inset: -8px; }
+.station-about__location:focus-visible { outline: 2px solid white; outline-offset: 3px; }
 .station-about__flag {
   display: block;
   width: 20px;
@@ -241,16 +285,16 @@
   font-weight: 500;
   line-height: 19px;
 }
+.station-about__details li { max-inline-size: 100%; }
+a.station-about__tag { min-inline-size: 63px; overflow-wrap: anywhere; }
 a.station-about__tag:hover { background: #666; }
 a.station-about__tag:focus-visible { outline: 2px solid #ff4199; outline-offset: 2px; }
 .station-about__apps {
   width: min(100%, 276px);
 }
 .station-about__apps h3 {
-  margin-block-end: 10px;
-  font-size: 14px;
-  font-weight: 500;
-  line-height: 20px;
+  margin-block-end: 14px;
+  font: 500 14px/16px Ubuntu, sans-serif;
 }
 .station-about__badges {
   display: grid;
@@ -262,7 +306,7 @@ a.station-about__tag:focus-visible { outline: 2px solid #ff4199; outline-offset:
   min-block-size: 42px;
   align-items: center;
   gap: 6px;
-  padding: 5px 7px;
+  padding: 5px 8px;
   border: 1px solid #797979;
   border-radius: 5px;
   background: rgb(255 255 255 / 9%);
@@ -275,13 +319,19 @@ a.station-about__tag:focus-visible { outline: 2px solid #ff4199; outline-offset:
 .station-about__badges a:focus-visible { outline: 2px solid #ff4199; outline-offset: 2px; }
 .station-about__store-icon { display: grid; place-items: center; width: 28px; height: 28px; flex: 0 0 28px; }
 .station-about__google-icon { position: relative; }
-.station-about__google-icon img { position: absolute; }
+.station-about__google-icon picture { position: absolute; }
 .station-about__badges a > span:last-child { min-inline-size: 0; overflow-wrap: anywhere; }
 .station-about__badges small,
-.station-about__badges strong { display: block; font-size: inherit; }
+.station-about__badges strong {
+  display: block;
+  font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  font-size: inherit;
+}
 @media (min-width: 768px) {
-  .station-about { min-block-size: 168px; padding-block: 24px 20px; background: #151515; }
-  .station-about__copy { font-size: 12px; }
+  .station-about { min-block-size: 168px; padding-block: 24px 19px; background: #151515; }
+  .station-about__title { font-weight: 700; }
+  .station-about__copy { min-block-size: 54px; }
+  .station-about__store-icon { width: 24px; height: 24px; flex-basis: 24px; }
   .station-about__layout { grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
   .station-about__apps { padding-block-start: 24px; width: 276px; }
 }

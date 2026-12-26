@@ -11,6 +11,7 @@ import { addRecentlyPlayed } from '@/utils/recently-played';
 import { availableStations } from '@/utils/station-availability';
 import { findNextStation, getStationHistoryStep, pickStationCandidate, recordStationVisit, stationPlaybackScope, type StationHistory } from '@/lib/station-playback-navigation';
 import { isStationInformationPage } from '@workspace/seo-shared/station-page-copy';
+import { useChromecast } from './useChromecast';
 import { usePlaybackSpaceShortcut } from './usePlaybackSpaceShortcut';
 import { useLoginPlayback } from './useLoginPlayback';
 import { useListeningHistory } from './useListeningHistory';
@@ -24,6 +25,9 @@ export { GlobalPlayerContext };
 
 // RADIOLISE-STYLE Provider: Simple and reliable
 export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
+  const cast = useChromecast();
+  const receiver = useRef(cast);
+  receiver.current = cast;
   const [currentStation, setCurrentStation] = useState<Station | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -274,6 +278,7 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
 
       // Simple media controls - no complex overrides
       navigator.mediaSession.setActionHandler('play', () => {
+        if (receiver.current.station) return receiver.current.play();
         logger.log('📱 Media Session: Play requested (user-initiated from media controls)');
         isManuallyPausedRef.current = false;
         if (audioRef.current && !isPlayPendingRef.current) {
@@ -282,6 +287,7 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
       });
 
       navigator.mediaSession.setActionHandler('pause', () => {
+        if (receiver.current.station) return receiver.current.pause();
         logger.log('📱 Media Session: Pause requested (user-initiated from media controls)');
         isManuallyPausedRef.current = true;
         if (audioRef.current) {
@@ -309,6 +315,7 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
 
     // RADIOLISE STYLE: Simple event handlers without aggressive monitoring
     const handleLoadStart = () => {
+      if (receiver.current.station) return;
       logger.log('🔄 Audio: Loading started');
       setIsLoading(true);
       setHasError(false);
@@ -321,6 +328,7 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
     };
     
     const handlePlay = () => {
+      if (receiver.current.station) { audio.pause(); return; }
       logger.log('▶️ SIMPLE AUDIO: Playing');
       setIsPlaying(true);
       isPlayingRef.current = true; // Update ref for watchdog closure
@@ -753,9 +761,88 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
   const streamCandidatesRef = useRef<string[]>([]);
   const currentCandidateIndexRef = useRef(0);
 
+  // The same live metadata subscription follows local and remote station changes.
+  const trackMetadata = (station: Station, request: number) => {
+    if (metadataClientRef.current) {
+      logger.log('🧹 METADATA: Disconnecting previous metadata client');
+      metadataClientRef.current.disconnect();
+      metadataClientRef.current = null;
+    }
+
+    logger.log('🎵 METADATA: Initializing metadata client for', station.name);
+    metadataClientRef.current = createMetadataClient({
+      reconnect: true,
+      reconnectDelay: 3000,
+      onSocketError: (code) => {
+        logger.log('🔌 METADATA: WebSocket error code:', code);
+      }
+    });
+
+
+    // Subscribe to metadata updates
+    metadataClientRef.current.subscribe((metadata: any) => {
+      if (request !== playbackRequest.current) return;
+      if (metadata.title || metadata.artist) {
+        logger.log('🎵 METADATA: Received update:', metadata);
+        setStationMeta({
+          title: metadata.title || 'Live Stream',
+          spotifyTrackId: metadata.spotifyTrackId,
+          observedAt: metadata.observedAt,
+          artist: metadata.artist || station.name,
+          station: metadata.station || station.name,
+          genre: metadata.genre || station.genre || 'Live Radio'
+        });
+
+        // Update media session with new metadata
+        updateMediaSession(station, (receiver.current.station ? receiver.current.playing : isPlayingRef.current)
+          ? 'playing' : 'paused');
+      } else if (metadata.error) {
+        logger.log('❌ METADATA: Error received:', metadata.error);
+        // Fallback to station info on error
+        setStationMeta({
+          title: station.name,
+          artist: station.name,
+          album: station.genre || 'Live Radio'
+        });
+      }
+    });
+
+    // Start tracking this stream - use ORIGINAL stream URL for metadata (not proxy URL)
+    // Metadata service needs the real stream URL to fetch ICY metadata
+    const metadataStreamUrl = station.urlResolved || station.url;
+    metadataClientRef.current.trackStream(metadataStreamUrl);
+  };
+
+  const rememberStation = (station: Station, pageStations?: Station[], step?: { index?: number; genre?: string }) => {
+    const scope = stationPlaybackScope();
+    if (pageStations) stationQueue.current = { stations: availableStations(pageStations), scope };
+    if (!step && stationHistory.current.stations[stationHistory.current.index]?._id !== station._id) {
+      playbackGenre.current = scope.genre;
+      if (!pageStations && !stationQueue.current.stations.some(candidate => candidate._id === station._id)) {
+        stationQueue.current = { stations: [] };
+      }
+    } else if (step) {
+      playbackGenre.current = step.genre;
+    }
+    stationHistory.current = recordStationVisit(stationHistory.current, station, step?.index);
+  };
+
   // VLC-LIKE APPROACH: Resolve playlists and try candidates until one works
   const playStation = async (station: Station, pageStations?: Station[], step?: { index?: number; genre?: string }) => {
     if (isStationInformationPage(station)) return;
+    if (receiver.current.station) {
+      if (receiver.current.busy) return;
+      if (receiver.current.station._id === station._id) return receiver.current.play();
+      try {
+        const started = await receiver.current.sendStation(station, document.documentElement.lang || 'en');
+        if (started) rememberStation(station, pageStations, step);
+      } catch {
+        toast({ title: 'Chromecast', variant: 'destructive', description:
+          document.documentElement.lang === 'tr' ? 'İstasyon aktarılamadı.' : 'Unable to cast station.' });
+      }
+      return;
+    }
+    receiver.current.cancelTransfer();
     pendingStationChange.current?.abort();
     const request = ++playbackRequest.current;
     const startPlayback = (source: string) => {
@@ -803,17 +890,7 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
         hlsRef.current = null;
       }
       
-      const scope = stationPlaybackScope();
-      if (pageStations) stationQueue.current = { stations: availableStations(pageStations), scope };
-      if (!step && stationHistory.current.stations[stationHistory.current.index]?._id !== station._id) {
-        playbackGenre.current = scope.genre;
-        if (!pageStations && !stationQueue.current.stations.some(candidate => candidate._id === station._id)) {
-          stationQueue.current = { stations: [] };
-        }
-      } else if (step) {
-        playbackGenre.current = step.genre;
-      }
-      stationHistory.current = recordStationVisit(stationHistory.current, station, step?.index);
+      rememberStation(station, pageStations, step);
       setCurrentStation(station);
       setStationMeta(null); // Clear previous station's metadata immediately
       setHasError(false);
@@ -978,59 +1055,7 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
         logger.log('✅ Safari iOS simple play approach started');
       }
 
-      // CONNECT TO METADATA SERVICE: Disconnect old client and create new one for each station
-      // This prevents stale metadata from previous station appearing on new station
-      if (metadataClientRef.current) {
-        logger.log('🧹 METADATA: Disconnecting previous metadata client');
-        metadataClientRef.current.disconnect();
-        metadataClientRef.current = null;
-      }
-      
-      logger.log('🎵 METADATA: Initializing metadata client for', station.name);
-      metadataClientRef.current = createMetadataClient({
-        reconnect: true,
-        reconnectDelay: 3000,
-        onSocketError: (code) => {
-          logger.log('🔌 METADATA: WebSocket error code:', code);
-        }
-      });
-      
-      // Store station reference for closure
-      const currentStationRef = station;
-      
-      // Subscribe to metadata updates
-      metadataClientRef.current.subscribe((metadata: any) => {
-        if (request !== playbackRequest.current) return;
-        if (metadata.title || metadata.artist) {
-          logger.log('🎵 METADATA: Received update:', metadata);
-          setStationMeta({
-            title: metadata.title || 'Live Stream',
-            spotifyTrackId: metadata.spotifyTrackId,
-            artist: metadata.artist || currentStationRef.name,
-            station: metadata.station || currentStationRef.name,
-            genre: metadata.genre || currentStationRef.genre || 'Live Radio'
-          });
-          
-          // Update media session with new metadata
-          if (currentStation) {
-            updateMediaSession(currentStation, isPlaying ? 'playing' : 'paused');
-          }
-        } else if (metadata.error) {
-          logger.log('❌ METADATA: Error received:', metadata.error);
-          // Fallback to station info on error
-          setStationMeta({
-            title: currentStationRef.name,
-            artist: currentStationRef.name,
-            album: currentStationRef.genre || 'Live Radio'
-          });
-        }
-      });
-      
-      // Start tracking this stream - use ORIGINAL stream URL for metadata (not proxy URL)
-      // Metadata service needs the real stream URL to fetch ICY metadata
-      const metadataStreamUrl = station.urlResolved || station.url;
-      metadataClientRef.current.trackStream(metadataStreamUrl);
-      
+      trackMetadata(station, request);
       // Simple metadata setup (fallback while waiting for real metadata)
       setStationMeta({
         title: station.name,
@@ -1054,6 +1079,7 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
 
   // CHROME FIX: Safe play function that prevents interrupted requests
   const safePlay = async (context: string = 'unknown'): Promise<void> => {
+    if (receiver.current.station) return;
     if (!audioRef.current) {
       throw new Error('No audio element available');
     }
@@ -1105,7 +1131,10 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
   };
 
   // RADIOLISE STYLE: Radio pause = kill station completely  
-  const pause = () => {
+  const pauseLocal = () => {
+    setIsLoading(false);
+    hlsRef.current?.destroy();
+    hlsRef.current = null;
     playbackRequest.current++;
     pendingStationChange.current?.abort();
     listeningHistory.suspend();
@@ -1132,7 +1161,40 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
     setReconnectAttempts(0); // Reset reconnection attempts
   };
 
+  // Only a confirmed receiver PLAYING event can take over local playback.
+  useEffect(() => {
+    if (!cast.station) return;
+    pauseLocal();
+    const castRequest = playbackRequest.current;
+    trackMetadata(cast.station, castRequest);
+    if (currentStation?._id !== cast.station._id) {
+      setStationMeta(null);
+      if (stationHistory.current.stations[stationHistory.current.index]?._id !== cast.station._id) {
+        rememberStation(cast.station);
+      }
+    }
+    setCurrentStation(cast.station);
+    return () => {
+      if (playbackRequest.current === castRequest) {
+        metadataClientRef.current?.disconnect();
+        metadataClientRef.current = null;
+        setStationMeta(null);
+      }
+    };
+  }, [cast.station]);
+
+  useEffect(() => {
+    if (cast.station) updateMediaSession(cast.station, cast.playing ? 'playing' : 'paused');
+  }, [cast.station, cast.playing, stationMeta]);
+
+  const pause = () => {
+    receiver.current.cancelTransfer();
+    if (receiver.current.station) return receiver.current.pause();
+    pauseLocal();
+  };
+
   const resume = () => {
+    if (receiver.current.station) return receiver.current.play();
     logger.log('▶️ Radio resume - STARTING FRESH STREAM (no resume for live radio)');
     
     // Clear manual pause flag since user is resuming
@@ -1149,9 +1211,14 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
   const pauseStation = () => pause();
   const resumeStation = () => resume();
 
-  usePlaybackSpaceShortcut({ enabled: !!currentStation, isPlaying, pause: pauseStation, resume: resumeStation });
+  usePlaybackSpaceShortcut({ enabled: !!currentStation, isPlaying: cast.station ? cast.playing : isPlaying, pause: pauseStation, resume: resumeStation });
   
   const stop = () => {
+    if (receiver.current.station) {
+      receiver.current.stopCasting();
+      metadataClientRef.current?.disconnect();
+      metadataClientRef.current = null;
+    } else receiver.current.cancelTransfer();
     playbackRequest.current++;
     pendingStationChange.current?.abort();
     logger.log('⏹️ Manual stop (simple) - USER INITIATED');
@@ -1258,12 +1325,12 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
   }, [currentStation]);
 
   const value: GlobalPlayerState = {
-    currentStation,
-    isPlaying,
-    isLoading,
+    currentStation: cast.station ?? currentStation,
+    isPlaying: cast.station ? cast.playing : isPlaying,
+    isLoading: cast.station ? cast.busy || cast.buffering : isLoading,
     audioElement,
-    volume,
-    isMuted,
+    volume: cast.station ? cast.volume : volume,
+    isMuted: cast.station ? cast.muted : isMuted,
     currentTime,
     duration,
     favorites,
@@ -1273,8 +1340,8 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
     resume,
     pauseStation,
     resumeStation,
-    setVolume,
-    toggleMute,
+    setVolume: cast.station ? cast.setVolume : setVolume,
+    toggleMute: cast.station ? cast.toggleMute : toggleMute,
     stop,
     stopStation,
     nextStation,

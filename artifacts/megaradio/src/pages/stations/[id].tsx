@@ -36,7 +36,8 @@ import { RotateCcw, X } from 'lucide-react';
 import { getStationEditorial } from '@workspace/seo-shared/station-editorial';
 import { genreDisplayName } from '@workspace/seo-shared/genre-localization';
 import shareIcon from "@assets/sharebutton.png";
-import bgGradient from "@assets/bg-gradient.lossless.png";
+import { StationLocationFlag } from '@/components/stations/station-location-flag';
+import { StationCastButton } from '@/components/stations/station-cast-button';
 import nosignalIcon from "@assets/nosignal.png";
 import StationArtwork from "@/components/stations/visuals/StationArtwork";
 import StationLogo from "@/components/ui/station-logo";
@@ -147,6 +148,7 @@ interface Station {
   tags?: string;
   homepage?: string;
   state?: string;
+  city?: string;
   iso31662?: string;
   lastCheckOk?: boolean;
   lastCheckTime?: string;
@@ -511,11 +513,17 @@ export default function StationDetails() {
     );
   }
 
+  const castButton = !isStationInformationPage(station) && (station.urlResolved || station.url) && (
+    <StationCastButton key={station._id} station={station} metadata={pageStationMeta}
+      genre={stationTags.length ? genreDisplayName(genreByTag.get(genreTagKey(stationTags[0])) ??
+        { name: stationTags[0], slug: stationTags[0] }, language) : undefined} />
+  );
+
   const stationDetails = (
     <ul className="station-about__details">
       {stationFlag && <li>
-        <img className="station-about__flag" src={stationFlag} alt={stationCountryName}
-          width={20} height={20} loading="lazy" decoding="async" />
+        <StationLocationFlag key={station._id} src={stationFlag} country={stationCountryName || station.countryCode || ''}
+          city={station.city?.trim() || station.state} />
       </li>}
       {Number(station.bitrate) > 0 && <li className="station-about__tag">{station.bitrate} kbps</li>}
       {station.codec?.trim() && <li className="station-about__tag">{station.codec.trim().toUpperCase()}</li>}
@@ -631,21 +639,7 @@ export default function StationDetails() {
               </div>
             )}
             
-            {/* The exported glow already includes the ellipse's blur and frame clipping.
-                Render its 704×351 canvas without reapplying the source ellipse's offsets. */}
-            <div
-              aria-hidden="true"
-              className="hidden md:block absolute pointer-events-none w-[704px] h-[351px]"
-              style={{
-                top: 0,
-                left: 0,
-                opacity: 1,
-                backgroundImage: `url(${bgGradient})`,
-                backgroundSize: '100% 100%',
-                backgroundRepeat: 'no-repeat',
-                ...(chatOpen && { maskImage: 'linear-gradient(to bottom, #000 68%, transparent)' }),
-              }}
-            />
+            <div aria-hidden="true" className={`station-playing-glow hidden md:block absolute pointer-events-none ${chatOpen ? 'station-playing-glow--chat' : ''}`} />
             <div className="container station-playing-container m-auto relative z-10">
               <div className={chatOpen
                 ? 'grid items-start gap-5 rounded bg-[#151515] p-2 md:bg-transparent md:px-0 md:py-[27px] lg:grid-cols-[minmax(0,1fr)_minmax(0,43%)]'
@@ -729,6 +723,7 @@ export default function StationDetails() {
 
                     <div className={`hidden items-center gap-[9px] md:flex ${chatOpen ? 'mt-[10px]' : 'mt-[19px]'}`}>
                       <StationTrackLinks track={pageTrack} />
+                      {!isMobile && castButton}
                       <button type="button" onClick={handleShare}
                         className="shrink-0 rounded-full hover:opacity-80"
                         title={controlLabels.share} aria-label={controlLabels.share}>
@@ -749,6 +744,7 @@ export default function StationDetails() {
                   <div className="station-playing-action-bar">
                     <div className="station-playing-mobile-links md:hidden">
                       <StationTrackLinks track={pageTrack} />
+                      {isMobile && castButton}
                     </div>
                     <div className="station-playing-actions" data-testid="station-playing-actions">
                       <VoteButton key={station._id} stationId={station._id} label={controlLabels.vote} appearance="plain"
@@ -783,8 +779,8 @@ export default function StationDetails() {
                 /* Desktop Ad Space */
                 <div className={isAdFree ? 'mt-4 text-center sm:mt-0 hidden lg:block' : 'mt-4 text-center sm:mt-0 hidden lg:grid'}
                   data-testid="station-desktop-ad-frame"
-                  style={isAdFree ? undefined : { width: '224px', flexShrink: 0, gridTemplateRows: 'minmax(274px, auto)' }}>
-                  <div style={isAdFree ? undefined : { minHeight: '250px' }}>
+                  style={isAdFree ? undefined : { width: 'clamp(224px, 25%, 300px)', flexShrink: 0, gridTemplateRows: 'minmax(224px, auto)', alignItems: 'center' }}>
+                  <div style={isAdFree ? undefined : { minHeight: '224px' }}>
                     {showAdvertisements && (advertisements && advertisements.some((ad: any) => ad.position === 'desktop_sidebar' && ad.isActive) ? (
                       <Suspense fallback={<div className="bg-gray-800 rounded flex items-center justify-center text-gray-400 w-[218px] h-[218px] flex-none animate-pulse" />}>
                         <AdCarousel
@@ -792,12 +788,12 @@ export default function StationDetails() {
                           position="desktop_sidebar"
                           autoSwitchInterval={DIRECT_AD_ROTATION_MS}
                           placeholderText={t('general_ad_space', 'Ad Space')}
-                          fallback={<AdSenseUnit adSlot={AD_SLOTS.stationSidebar} adFormat="rectangle" className="min-h-[250px]" />}
+                          fallback={<AdSenseUnit adSlot={AD_SLOTS.stationSidebar} creativeHeight={224} />}
                         />
                       </Suspense>
                     ) : (
-                      <Suspense fallback={<div className="bg-gray-800 rounded flex items-center justify-center text-gray-400 w-56 h-[250px] flex-none animate-pulse" />}>
-                        <AdSenseUnit adSlot={AD_SLOTS.stationSidebar} adFormat="rectangle" className="min-h-[250px]" />
+                      <Suspense fallback={<div className="bg-gray-800 rounded flex items-center justify-center text-gray-400 w-full h-[224px] flex-none animate-pulse" />}>
+                        <AdSenseUnit adSlot={AD_SLOTS.stationSidebar} creativeHeight={224} />
                       </Suspense>
                     ))}
                   </div>
@@ -823,8 +819,10 @@ export default function StationDetails() {
                     lessLabel={t('faq_show_less', 'less')}
                   />
                 </div>
-                <StationRequestButton key={station._id} station={station} />
-                {!showSideDetails && stationDetails}
+                <div className="station-about__footer">
+                  {!showSideDetails && stationDetails}
+                  <StationRequestButton key={station._id} station={station} />
+                </div>
               </div>
               {!showSideDetails && <StationAppDownloads />}
             </div>

@@ -7,6 +7,8 @@ export interface AdSenseUnitProps {
   adSlot?: string;
   adFormat?: 'auto' | 'fluid' | 'rectangle' | 'vertical' | 'horizontal';
   fullWidthResponsive?: boolean;
+  /** Responsive width with a reserved creative height (label above the slot). */
+  creativeHeight?: number;
   className?: string;
 }
 
@@ -14,10 +16,10 @@ declare global { interface Window { adsbygoogle: unknown[] } }
 
 export default function AdSenseUnit(props: AdSenseUnitProps) {
   // Google owns a filled <ins>. A new slot/format needs a fresh element.
-  return <AdSensePlacement key={JSON.stringify([props.adSlot, props.adFormat, props.fullWidthResponsive])} {...props} />;
+  return <AdSensePlacement key={JSON.stringify([props.adSlot, props.adFormat, props.fullWidthResponsive, props.creativeHeight])} {...props} />;
 }
 
-function AdSensePlacement({ adSlot = '3609188113', adFormat = 'auto', fullWidthResponsive = true, className = '' }: AdSenseUnitProps) {
+function AdSensePlacement({ adSlot = '3609188113', adFormat = 'auto', fullWidthResponsive = true, creativeHeight, className = '' }: AdSenseUnitProps) {
   // Subscribe independently of the deferred public router. Its old editorial
   // page can remain mounted while the actual URL is already a private page.
   const [location] = useLocation();
@@ -102,12 +104,14 @@ function AdSensePlacement({ adSlot = '3609188113', adFormat = 'auto', fullWidthR
 
   if (isAdFree || !routeAllowed) return null;
   return (
-    <div ref={containerRef} className={`adsense-container ${className}`} style={{ minHeight: '90px' }} data-ad-placement={adSlot}>
-      {allowed && <div className="mb-2 text-center text-xs leading-4 text-neutral-400">{getAdvertisementLabel(location.split('/')[1] || 'en')}</div>}
+    <div ref={containerRef} className={`adsense-container ${className}`} style={{ minHeight: creativeHeight ?? 90, position: creativeHeight ? 'relative' : undefined }} data-ad-placement={adSlot}>
+      {allowed && <div className={`mb-2 text-center text-xs leading-4 text-neutral-400${creativeHeight ? ' absolute inset-x-0 bottom-full' : ''}`}>{getAdvertisementLabel(location.split('/')[1] || 'en')}</div>}
       {/* Keep an initialized element on scroll; never manufacture ad refreshes. */}
-      {allowed && exposed && <ins className="adsbygoogle" style={{ display: 'block', minHeight: '90px' }}
-        data-ad-client={ADSENSE_CLIENT} data-ad-slot={adSlot} data-ad-format={adFormat}
-        data-full-width-responsive={fullWidthResponsive.toString()} />}
+      {allowed && exposed && <ins className="adsbygoogle" style={creativeHeight
+          ? { display: 'block', width: '100%', height: creativeHeight }
+          : { display: 'block', minHeight: '90px' }}
+        data-ad-client={ADSENSE_CLIENT} data-ad-slot={adSlot} data-ad-format={creativeHeight ? undefined : adFormat}
+        data-full-width-responsive={creativeHeight ? undefined : fullWidthResponsive.toString()} />}
     </div>
   );
 }

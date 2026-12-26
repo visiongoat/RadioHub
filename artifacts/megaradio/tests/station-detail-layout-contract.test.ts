@@ -46,11 +46,11 @@ it.each(['auth-loading', 'auth-error', 'google', 'manual', 'failed-manual', 'laz
     container.innerHTML = renderToStaticMarkup(React.createElement(exports.Fixture!, { isAdFree, showAdvertisements, advertisements }));
     const frame = container.querySelector<HTMLElement>('[data-testid="station-desktop-ad-frame"]')!;
     expect(frame.className).toContain(isAdFree ? 'hidden lg:block' : 'hidden lg:grid');
-    expect(frame.style.width).toBe(isAdFree ? '' : '224px');
+    expect(frame.style.width).toBe(isAdFree ? '' : 'clamp(224px, 25%, 300px)');
     expect(frame.style.flexShrink).toBe(isAdFree ? '' : '0');
-    expect(frame.style.gridTemplateRows).toBe(isAdFree ? '' : 'minmax(274px, auto)');
+    expect(frame.style.gridTemplateRows).toBe(isAdFree ? '' : 'minmax(224px, auto)');
     const inner = frame.firstElementChild as HTMLElement;
-    expect(inner.style.minHeight).toBe(isAdFree ? '' : '250px');
+    expect(inner.style.minHeight).toBe(isAdFree ? '' : '224px');
     if (!showAdvertisements || state === 'lazy-loading') expect(frame.querySelector('[data-ad]')).toBeNull();
     else expect(frame.querySelector('[data-ad]')?.getAttribute('data-ad')).toBe(state === 'manual' ? 'manual' : 'google');
     if (state === 'manual') expect((frame.querySelector('[data-ad]') as HTMLElement).style.height).toBe('218px');
@@ -64,9 +64,9 @@ it.each(['auth-loading', 'auth-error', 'google', 'manual', 'failed-manual', 'laz
       expect(frame.style.getPropertyPriority('height')).toBe('important');
       expect(inner.style.minHeight).toBe('0px');
       expect(inner.style.getPropertyPriority('min-height')).toBe('important');
-      expect(frame.style.gridTemplateRows).toBe('minmax(274px, auto)');
+      expect(frame.style.gridTemplateRows).toBe('minmax(224px, auto)');
       expect(frame.className).toContain('hidden lg:grid');
-      expect(frame.style.width).toBe('224px');
+      expect(frame.style.width).toBe('clamp(224px, 25%, 300px)');
     }
   });
 
@@ -74,7 +74,7 @@ it('desktop ad placeholders match the existing resolved carousel and AdSense min
   const desktop = station.slice(station.indexOf('data-testid="station-desktop-ad-frame"'), station.indexOf('<section className="station-about"'));
   expect(carousel).toMatch(/case 'desktop_sidebar':\s*return 'w-\[218px\] h-\[218px\]/);
   expect(desktop).toMatch(/fallback=\{<div className="[^"]*w-\[218px\] h-\[218px\][^"]*" \/>\}[\s\S]*?<AdCarousel/);
-  expect(desktop).toMatch(/fallback=\{<div className="[^"]*w-56 h-\[250px\][^"]*" \/>\}[\s\S]*?<AdSenseUnit[^>]*className="min-h-\[250px\]"/);
+  expect(desktop).toMatch(/fallback=\{<div className="[^"]*w-full h-\[224px\][^"]*" \/>\}[\s\S]*?<AdSenseUnit[^>]*creativeHeight=\{224\}/);
   expect(desktop).not.toMatch(/aspect-square h-56/);
   expect(station).toContain("text-center sm:mt-0 hidden lg:block");
   expect(station).toContain("text-center sm:mt-0 hidden lg:grid");
