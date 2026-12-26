@@ -24,6 +24,7 @@ const httpUrl = (value: string) => {
 const optionalHttpUrl = z.string().trim().max(4096).refine(value => !value || httpUrl(value), 'Enter a valid HTTP or HTTPS URL').optional();
 export const stationFormSchema = z.object({
   name: z.string().trim().min(1, "Station name is required").max(4096),
+  mediaGroupId: z.string().trim().max(80).optional(),
   url: z.string().trim().max(4096).refine(httpUrl, "Enter a valid HTTP or HTTPS stream URL"),
   urlResolved: optionalHttpUrl,
   homepage: optionalHttpUrl,
@@ -61,6 +62,7 @@ interface StationData {
   lastCheckOk?: boolean;
   isFeatured?: boolean;
   showInGlobalPopular?: boolean;
+  mediaGroupId?: string | null;
   noIndex?: boolean;
   redirectToSlug?: string | null;
   descriptions?: Record<string, any>;
@@ -139,6 +141,7 @@ function StationFormSession({
 
   const getDefaultValues = (station?: any) => ({
     name: station?.name || "",
+    mediaGroupId: station?.mediaGroupId || "",
     url: station?.url || "",
     urlResolved: station?.urlResolved || "",
     homepage: station?.homepage || "",
@@ -161,6 +164,10 @@ function StationFormSession({
     defaultValues: getDefaultValues(station),
   });
 
+  const { data: filterOptions } = useQuery({
+    queryKey: ['/api/admin/stations/filter-options'], queryFn: () => api.getAdminStationFilterOptions(),
+    enabled: open, staleTime: 300_000,
+  });
   const { data: freshStation, isFetching: isLoadingStation, isFetchedAfterMount: hasLoadedStation, isError: stationLoadFailed, refetch: reloadStation } = useQuery({
     queryKey: ['/api/admin/stations', stationId || 'new'],
     queryFn: async ({ signal }) => {
@@ -268,6 +275,7 @@ function StationFormSession({
       // Only an explicit indexing edit may set the manual policy, including
       // on creation. Merely displaying the default must not write noIndex.
       if (!form.getFieldState('noIndex').isDirty) delete fields.noIndex;
+      if (!form.getFieldState('mediaGroupId').isDirty) delete fields.mediaGroupId;
       if (!station) return onSubmit({ ...fields, ...(Object.keys(descriptions).length ? { descriptions } : {}) } as any);
       const defaults = getDefaultValues(baseline.current);
       const changed: Record<string, unknown> = Object.fromEntries(Object.entries(fields).filter(([key, value]) => value !== (defaults as any)[key]));
@@ -378,6 +386,20 @@ function StationFormSession({
                     </FormItem>
                   )}
                 />
+
+                <FormField control={form.control} name="mediaGroupId" render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Media Group</FormLabel>
+                    <FormControl>
+                      <Input {...field} list="station-media-groups" maxLength={80} placeholder="e.g. TRT" className="text-gray-900" />
+                    </FormControl>
+                    <datalist id="station-media-groups">
+                      {filterOptions?.mediaGroups?.map(group => <option key={group} value={group} />)}
+                    </datalist>
+                    <FormDescription>Choose an existing group or enter a shared name. Clear the field to remove this station from the group.</FormDescription>
+                    <FormMessage />
+                  </FormItem>
+                )} />
 
                 {/* Stream URL with Auto-Detect */}
                 <FormField

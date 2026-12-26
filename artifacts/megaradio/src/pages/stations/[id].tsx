@@ -27,6 +27,7 @@ import { StationTrackLinks } from "@/components/stations/station-track-links";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { StationStreamAvailability } from '@/components/StationStreamAvailability';
 import { StationArticle } from '@/components/stations/station-article';
+import { StationPanels } from '@/components/stations/station-panels';
 import { StationAppDownloads } from '@/components/stations/station-app-downloads';
 import { StationEditorial } from '@/components/stations/station-editorial';
 import { StationPlaybackReportButton } from '@/components/stations/station-playback-report';
@@ -111,6 +112,17 @@ const formatVoteCount = (count: number): string => {
   }
   return count.toString();
 };
+
+function StationLocation({ station, language }: { station: Station; language: string }) {
+  const country = getStationCountryName(station, language);
+  const label = country.replace(/^(the )?united states of america$/i, 'United States');
+  const state = station.state?.trim();
+  return (
+    <p className="station-card-location" title={[country, state].filter(Boolean).join(', ')}>
+      {label}{state && <span className="font-normal text-gray-400">{label && ', '}{state}</span>}
+    </p>
+  );
+}
 
 interface Station {
   stationPageMode?: string;
@@ -836,6 +848,10 @@ export default function StationDetails() {
             </div>
           </section>
 
+          <StationPanels key={station._id} station={station}
+            playing={isCurrentStationPlaying} track={pageTrack}
+            similar={filteredSimilarStations} onPlay={handleStationCardPlay} />
+
           <div className="container m-auto space-y-4 pb-10 text-white">
             {/* Similar Radios Section - Independent Loading */}
             {(loadingSimilar || (filteredSimilarStations && filteredSimilarStations.length > 0)) && (
@@ -880,18 +896,13 @@ export default function StationDetails() {
                           e.stopPropagation();
                           handleStationCardPlay(similarStation);
                         }}
-                        className="ml-4 truncate flex-1 text-left rounded p-2"
+                        className="ml-4 min-w-0 flex-1 text-left rounded p-2 me-1"
                       >
                         <div>
                           <h3 className="text-[16px] font-medium text-white truncate" style={{ fontFamily: "'Ubuntu', system-ui, sans-serif", fontWeight: 500 }}>
                             {similarStation.name}
                           </h3>
-                          <p className="text-[15px] text-white" style={{ fontFamily: "'Ubuntu', system-ui, sans-serif", fontWeight: 300 }}>
-                            <span className="truncate">{getStationCountryName(similarStation, language)}</span>
-                            {similarStation.state && similarStation.state !== "" && (
-                              <span className="font-normal text-gray-400">, {similarStation.state}</span>
-                            )}
-                          </p>
+                          <StationLocation station={similarStation} language={language} />
                           {/* Vote Count */}
                           {similarStation.votes !== undefined && (
                             <div className="flex items-center gap-1 text-xs text-white/70 mt-1" style={{ fontFamily: "'Ubuntu', system-ui, sans-serif" }}>
@@ -901,7 +912,7 @@ export default function StationDetails() {
                           )}
                         </div>
                       </Link>
-                      <div className="ml-auto flex items-center gap-2">
+                      <div className="ml-auto flex shrink-0 items-center gap-2">
                         {/* Favorite Button - Mobile Only - Figma: 40x40, border 1.6px, transparent bg, icon 22.4px */}
                         <div className="md:hidden">
                           <FavoriteButton 
@@ -1025,18 +1036,13 @@ export default function StationDetails() {
                           e.stopPropagation();
                           handleStationCardPlay(countryStation);
                         }}
-                        className="ml-4 truncate flex-1 text-left rounded p-2"
+                        className="ml-4 min-w-0 flex-1 text-left rounded p-2 me-1"
                       >
                         <div>
                           <h3 className="text-[16px] font-medium text-white truncate" style={{ fontFamily: "'Ubuntu', system-ui, sans-serif", fontWeight: 500 }}>
                             {countryStation.name}
                           </h3>
-                          <p className="text-[15px] text-white" style={{ fontFamily: "'Ubuntu', system-ui, sans-serif", fontWeight: 300 }}>
-                            <span className="truncate">{getStationCountryName(countryStation, language)}</span>
-                            {countryStation.state && countryStation.state !== "" && (
-                              <span className="font-normal text-gray-400">, {countryStation.state}</span>
-                            )}
-                          </p>
+                          <StationLocation station={countryStation} language={language} />
                           {/* Vote Count */}
                           {countryStation.votes !== undefined && (
                             <div className="flex items-center gap-1 text-xs text-white/70 mt-1" style={{ fontFamily: "'Ubuntu', system-ui, sans-serif" }}>
@@ -1046,7 +1052,7 @@ export default function StationDetails() {
                           )}
                         </div>
                       </Link>
-                      <div className="ml-auto flex items-center gap-2">
+                      <div className="ml-auto flex shrink-0 items-center gap-2">
                         {/* Favorite Button - Mobile Only - Figma: 40x40, border 1.6px, transparent bg, icon 22.4px */}
                         <div className="md:hidden">
                           <FavoriteButton 
