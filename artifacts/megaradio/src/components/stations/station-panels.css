@@ -1,0 +1,174 @@
+/* Optional paired 16:9050 / 16:9069 cards. */
+.station-panels-band {
+  background: #1b1b1b;
+  padding-block: 20px;
+}
+.station-panels {
+  --panel-row-height: 42px;
+  display: grid;
+  gap: 18px;
+  align-items: start;
+  color: #fff;
+  font: 300 14px/16px Ubuntu, system-ui, sans-serif;
+}
+.station-panel {
+  min-inline-size: 0;
+  background: #151515;
+  border-radius: 10px;
+  padding: 0 16px 7px;
+}
+.station-panel header {
+  display: flex;
+  align-items: center;
+  position: relative;
+  min-height: 56px;
+  gap: 14px;
+  margin-block-end: 12px;
+}
+.station-panel header::after {
+  content: '';
+  position: absolute;
+  inset: auto -6px 0 -5px;
+  height: 1px;
+  background: url('./assets/station-panel-line-mobile.svg') repeat-x;
+}
+.station-panel header img,
+.station-panel__art {
+  flex: none;
+  width: 28px;
+  height: 28px;
+}
+.station-panel__art { border-radius: 4px; object-fit: cover; }
+.station-panel h2 {
+  font: inherit;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+  padding-block: 8px;
+}
+.station-panel ol { margin-inline-start: -5px; }
+.station-panel__range {
+  margin-inline-start: auto;
+  white-space: nowrap;
+  color: #b7b7b7;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.station-panel ul {
+  max-height: calc(5 * var(--panel-row-height));
+  overflow-y: auto;
+  scroll-snap-type: y proximity;
+  scrollbar-width: thin;
+  scrollbar-color: #666 transparent;
+}
+.station-panel ul > li { scroll-snap-align: start; }
+.station-panel ul[tabindex] { padding-inline-end: 6px; }
+.station-panel ul:focus-visible { outline: 1px solid #888; outline-offset: 2px; }
+.station-panel__row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: var(--panel-row-height);
+  border-radius: 4px;
+}
+.station-panel__row strong { font-weight: 500; }
+.station-panel__empty { padding: 16px 0 22px; color: #b7b7b7; }
+.station-panel button {
+  margin-inline-start: auto;
+  min-height: 40px;
+  font: 500 13px/16px Ubuntu, system-ui, sans-serif;
+  color: #ff65ae;
+  flex-shrink: 0;
+}
+.station-panel a:hover, .station-panel a:focus-visible { background: #252525; }
+.station-panel button:hover { text-decoration: underline; }
+.station-panel :is(a,button):focus-visible { outline: 2px solid #ff4199; outline-offset: -2px; }
+@media (max-width: 767px) {
+  .station-panels-band { padding-block: 16px; }
+  .station-panels.container { padding-inline: 20px; }
+}
+@media (min-width: 768px) {
+  .station-panels { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px; align-items: stretch; }
+  .station-panel { padding-block-end: 2px; min-height: 280px; }
+  .station-panel:only-child { grid-column: 1 / -1; min-height: auto; }
+  .station-panel header { min-height: 57px; padding-block-end: 7px; margin-block-end: 11px; }
+  .station-panel header::after { inset-inline: 0; background-image: url('./assets/station-panel-line.svg'); }
+  .station-panel ol { margin-inline-start: 0; }
+  .station-panel__empty { display: grid; place-items: center; min-height: 180px; }
+}
+
+/* Figma 16:8997, with the heading above the touch rail on narrow screens. */
+.station-strip {
+  --strip-fade: 75px;
+  color: #fff;
+  background: #181818;
+  font: 400 16px/18px Ubuntu, system-ui, sans-serif;
+}
+.station-strip__inner {
+  display: flex;
+  align-items: center;
+  gap: 25px;
+  min-height: 82px;
+  padding-block: 11px 13px;
+}
+.station-strip h2 { flex: none; font: inherit; max-width: 32%; }
+.station-strip__track {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  user-select: none;
+  cursor: grab;
+  --fade-direction: to right;
+  mask-image: linear-gradient(var(--fade-direction), transparent, black var(--fade-start, 0px),
+    black calc(100% - var(--fade-end, 0px)), transparent);
+}
+.station-strip__track:dir(rtl) { --fade-direction: to left; }
+.station-strip__track[data-before] { --fade-start: var(--strip-fade); }
+.station-strip__track[data-after] { --fade-end: var(--strip-fade); }
+.station-strip__track:has(:focus-visible) { mask-image: none; }
+.station-strip__track:active { cursor: grabbing; }
+.station-strip__items { display: flex; width: max-content; gap: 14px; }
+.station-strip__card {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 10px;
+  box-shadow: inset 0 0 0 1px #292929;
+  border-radius: 8px;
+  color: inherit;
+}
+.station-strip__card[aria-current="page"] {
+  background: #252525;
+  box-shadow: inset 0 0 0 1px #7b7b7b;
+}
+.station-strip__card:hover { background: #292929; }
+.station-strip__card:focus-visible { outline: 2px solid #ff4199; outline-offset: -2px; }
+.station-strip__text {
+  display: grid;
+  gap: 6px;
+  min-width: 74px;
+  max-width: 168px;
+  font: 400 12px/14px Ubuntu, system-ui, sans-serif;
+}
+.station-strip__text strong { font: 500 14px/16px Ubuntu, system-ui, sans-serif; }
+@media (max-width: 767px) {
+  .station-strip { --strip-fade: 24px; }
+  .station-strip__inner.container {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    padding: 14px 0 16px;
+  }
+  .station-strip h2 {
+    max-width: none;
+    padding-inline: 20px;
+    font: 700 14px/20px Ubuntu, system-ui, sans-serif;
+  }
+  .station-strip__track {
+    scroll-snap-type: x proximity;
+    scroll-padding-inline: 20px;
+  }
+  .station-strip__items { padding-inline: 20px; gap: 10px; }
+  .station-strip__card { scroll-snap-align: start; }
+  .station-strip__text { min-width: clamp(60px, 19.75vw, 74px); }
+}

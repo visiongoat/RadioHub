@@ -285,3 +285,14 @@ a.station-about__tag:focus-visible { outline: 2px solid #ff4199; outline-offset:
   .station-about__layout { grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
   .station-about__apps { padding-block-start: 24px; width: 276px; }
 }
+
+/* Only the text at the trailing edge fades. The actions keep their own space. */
+.station-card-location {
+  overflow: hidden;
+  white-space: nowrap;
+  font: 300 15px/1.5 Ubuntu, system-ui, sans-serif;
+  mask-image: linear-gradient(to right, #000 calc(100% - 14px), transparent);
+}
+.station-card-location:dir(rtl) {
+  mask-image: linear-gradient(to left, #000 calc(100% - 14px), transparent);
+}

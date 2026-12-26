@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
 import { Plus, RefreshCw, Users, Merge, Check, X, ChevronDown, ChevronUp, Trash2, Crown, Sparkles, AlertTriangle, Tag, Database } from "lucide-react";
 import StationTable from "@/components/stations/station-table";
+import AdminMediaGroups from "@/components/stations/admin-media-groups";
 import AdminStationPagination from '@/components/stations/admin-station-pagination';
 import AdminDuplicateMergePanel from '@/components/stations/admin-duplicate-merge-panel';
 import ManualStationMergeDialog from '@/components/stations/manual-station-merge-dialog';
@@ -178,6 +179,7 @@ export default function Stations() {
   const createMutation = useMutation({
     mutationFn: api.createStation,
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['/api/admin/stations/filter-options'] });
       queryClient.invalidateQueries({ queryKey: ['/api/admin/stations'] });
       queryClient.invalidateQueries({ queryKey: ['/api/dashboard/stats'] });
       toast({
@@ -199,6 +201,7 @@ export default function Stations() {
   const updateMutation = useMutation({
     mutationFn: ({ id, data }: { id: string | number; data: any }) => saveAdminStationEdit(id, data),
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['/api/admin/stations/filter-options'] });
       queryClient.invalidateQueries({ queryKey: ['/api/admin/stations'] });
       queryClient.invalidateQueries({ queryKey: ['/api/dashboard/stats'] });
       toast({
@@ -1207,7 +1210,8 @@ export default function Stations() {
               <CardTitle className="text-2xl tracking-tight">Stations</CardTitle>
               <p className="mt-1 text-sm text-muted-foreground">Manage broadcasts, health checks and multilingual content.</p>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <AdminMediaGroups />
               <Button type="button" variant="outline" onClick={() => refetch()} disabled={isFetching} aria-label="Refresh station list">
                 <RefreshCw className={`mr-2 h-4 w-4 ${isFetching ? 'animate-spin' : ''}`} />Refresh
               </Button>

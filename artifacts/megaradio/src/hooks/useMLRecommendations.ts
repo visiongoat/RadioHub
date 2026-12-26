@@ -43,15 +43,19 @@ interface UserProfile {
   message?: string;
 }
 
-// Generate or get session ID for anonymous user tracking
+let memorySessionId: string | undefined;
+// Browsers with storage disabled should still be able to open a station.
 function getSessionId(): string {
-  // Get or create a unique session ID for this user
-  let sessionId = localStorage.getItem('ml_session_id');
-  if (!sessionId) {
-    sessionId = `session_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
+  const create = () => `session_${Date.now()}_${Math.random().toString(36).slice(2, 11)}`;
+  try {
+    const saved = localStorage.getItem('ml_session_id');
+    if (saved) return saved;
+    const sessionId = create();
     localStorage.setItem('ml_session_id', sessionId);
+    return sessionId;
+  } catch {
+    return memorySessionId ??= create();
   }
-  return sessionId;
 }
 
 // Detect device type
@@ -60,6 +64,17 @@ function getDeviceType(): 'mobile' | 'desktop' | 'tablet' {
   if (/tablet|ipad|playbook|silk/.test(userAgent)) return 'tablet';
   if (/mobile|iphone|ipod|android|blackberry|opera|mini|windows\sce|palm|smartphone|iemobile/.test(userAgent)) return 'mobile';
   return 'desktop';
+}
+
+// Read-only views share the listener's cache without subscribing to player events.
+export function useStationRecommendations(enabled: boolean, sessionId = enabled ? getSessionId() : '') {
+  return useQuery<StationWithRecommendation[]>({
+    queryKey: ['/api/ml/recommendations', sessionId],
+    ...stationQueryFreshness,
+    enabled,
+    staleTime: 2 * 60 * 1000, // 2 minutes (reduced from 10 minutes for faster updates)
+    retry: 1
+  });
 }
 
 export function useMLRecommendations(options: { recommendations?: boolean } = {}) {
@@ -96,13 +111,7 @@ export function useMLRecommendations(options: { recommendations?: boolean } = {}
   });
 
   // Get personalized recommendations for homepage
-  const { data: recommendations, isLoading: recommendationsLoading } = useQuery<StationWithRecommendation[]>({
-    queryKey: ['/api/ml/recommendations', sessionId],
-    ...stationQueryFreshness,
-    enabled: options.recommendations !== false,
-    staleTime: 2 * 60 * 1000, // 2 minutes (reduced from 10 minutes for faster updates)
-    retry: 1
-  });
+  const { data: recommendations, isLoading: recommendationsLoading } = useStationRecommendations(options.recommendations !== false, sessionId);
 
   // Get personalized similar stations
   const getSimilarStations = useCallback(async (stationId: string, limit = 10): Promise<StationWithRecommendation[]> => {

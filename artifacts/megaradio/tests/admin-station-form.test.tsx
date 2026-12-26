@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 const mocks = vi.hoisted(() => ({ request: vi.fn(), analyze: vi.fn(), toast: vi.fn(), generate: vi.fn() }));
 vi.mock('@/lib/api', () => ({ api: {
+  getAdminStationFilterOptions: async () => ({ mediaGroups: ['TRT', 'Example'] }),
   getAvailableCountries: async () => [{ name: 'Germany', code: 'DE' }, { name: 'Austria', code: 'AT' }],
   getGenres: async () => ({ genres: [{ _id: 'rock', slug: 'rock', name: 'Rock' }, { _id: 'pop', slug: 'pop', name: 'Pop' }] }),
   analyzeStreamUrl: mocks.analyze,
@@ -49,6 +50,19 @@ function mount(initial: any = station(), cached?: any) {
 async function ready() { await waitFor(() => expect(screen.getByRole('button', { name: 'Save Changes' })).toBeEnabled()); }
 
 describe('admin station form session and save contracts', () => {
+  it('can select and clear the shared media group without changing unrelated station fields', async () => {
+    const data = { ...station(), mediaGroupId: 'Example' };
+    mocks.request.mockResolvedValue({ json: async () => data });
+    const view = mount(data); await ready();
+    const input = screen.getByLabelText('Media Group');
+    expect(input).toHaveValue('Example');
+    expect(document.querySelector('#station-media-groups option[value="TRT"]')).not.toBeNull();
+    for (const mediaGroupId of ['TRT', '']) {
+      fireEvent.change(input, { target: { value: mediaGroupId } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+      await waitFor(() => expect(view.submit).toHaveBeenLastCalledWith({ mediaGroupId }));
+    }
+  });
   it('validates real editable URL/numeric fields without manufacturing health evidence', () => {
     const base = { name: 'Station', url: 'https://radio.invalid/live' };
     expect(stationFormSchema.parse({ ...base, bitrate: 0 }).bitrate).toBe(0);

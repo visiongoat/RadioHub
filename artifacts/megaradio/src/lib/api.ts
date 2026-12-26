@@ -4,6 +4,7 @@ export interface StationFilters {
   page?: number;
   limit?: number;
   search?: string;
+  mediaGroupId?: string;
   country?: string;
   language?: string;
   genre?: string;
@@ -51,7 +52,7 @@ export const api = {
   },
 
   // Admin Stations (for admin interface) - uses dedicated admin endpoint
-  getAdminStationFilterOptions: async (): Promise<{ countries: Array<{ name: string; code: string }>; languages: string[]; genres: string[]; codecs: string[] }> => {
+  getAdminStationFilterOptions: async (): Promise<{ countries: Array<{ name: string; code: string }>; languages: string[]; genres: string[]; codecs: string[]; mediaGroups?: string[] }> => {
     const response = await apiRequest('GET', '/api/admin/stations/filter-options');
     return response.json();
   },
