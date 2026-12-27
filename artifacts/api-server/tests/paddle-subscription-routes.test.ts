@@ -11,11 +11,14 @@ process.env.PADDLE_ENVIRONMENT = "sandbox";
 process.env.WEB_BASE_URL = "https://themegaradio.com";
 let subscription: any, priceFails = false, archived = false, period: any;
 const portalCalls: any[] = [];
-const plans = [{ planId: "premium_monthly", isActive: true, paddlePriceId: "pri_test" }];
+const plans = [
+  { planId: "premium_monthly", isActive: true, paddlePriceId: "pri_test" },
+  { planId: "remove_ads", isActive: true, paddlePriceId: "pri_ads" },
+];
 mock.module("@paddle/paddle-node-sdk", { namedExports: {
   Environment: { sandbox: "sandbox", production: "production" },
   Paddle: class {
-    prices = { get: async () => { if (priceFails) throw new Error("forbidden"); return { status: archived ? "archived" : "active", type: "standard", billingCycle: period }; } };
+    prices = { get: async () => { if (priceFails) throw new Error("forbidden"); return { status: archived ? "archived" : "active", type: "standard", billingCycle: period, unitPrice: { amount: "599", currencyCode: "EUR" } }; } };
     webhooks = { isSignatureValid: async () => false };
     customerPortalSessions = { create: async (...args: any[]) => { portalCalls.push(args); return { urls: { general: { overview: "https://sandbox-customer-portal.paddle.com/test?token=offline" } } }; } };
   },
@@ -70,6 +73,19 @@ describe("Paddle checkout, portal and TV HTTP contracts", () => {
     assert.equal(validPaddleCustomData("offline_secret", checkout.customData), true);
     assert.equal(checkout.customData.userId, "user-A"); assert.equal(checkout.priceId, "pri_test");
     for (const locale of ["//evil.invalid", "de/../en", "xx", {}, "am"]) assert.equal((await post("/api/subscription/checkout", { plan: "premium_monthly", locale })).status, 400);
+  });
+  it("never signs a non-annual Remove Ads checkout", async () => {
+    const checkout = () => post("/api/subscription/checkout", { plan: "remove_ads", locale: "tr" });
+    for (const cycle of [null, { interval: "month", frequency: 1 }, { interval: "year", frequency: 2 }]) {
+      period = cycle;
+      assert.equal((await checkout()).status, 503);
+    }
+    period = { interval: "year", frequency: 1 };
+    const response = await checkout();
+    assert.equal(response.status, 200);
+    const { paddleCheckout } = await response.json() as any;
+    assert.equal(paddleCheckout.priceId, "pri_ads");
+    assert.equal(paddleCheckout.customData.plan, "remove_ads");
   });
   it("does not return checkout data for forbidden, archived or mismatched Paddle prices", async () => {
     priceFails = true;

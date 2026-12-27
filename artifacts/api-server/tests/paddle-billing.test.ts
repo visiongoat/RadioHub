@@ -38,6 +38,30 @@ describe("Paddle entitlement decisions", () => {
     assert.equal(validPaddlePrice("premium_monthly", { ...price, type: "custom" }), false);
     assert.equal(validPaddlePrice("premium_lifetime", { ...price, billing_cycle: null }), true);
   });
+  it("requires EUR 5.99 every year for new Remove Ads purchases", () => {
+    const cycle = { interval: "year", frequency: 1 };
+    const annual = { ...price, billing_cycle: cycle, unit_price: { amount: "599", currency_code: "EUR" } };
+    assert.equal(validPaddlePrice("remove_ads", annual), true);
+    for (const billing_cycle of [null, undefined, { interval: "month", frequency: 1 }, { ...cycle, frequency: 2 }]) {
+      assert.equal(validPaddlePrice("remove_ads", { ...annual, billing_cycle }), false);
+    }
+    for (const unit_price of [undefined, { amount: "5999", currency_code: "EUR" }, { amount: "599", currency_code: "USD" }]) {
+      assert.equal(validPaddlePrice("remove_ads", { ...annual, unit_price }), false);
+    }
+  });
+  it("grants recurring ad-free access through the verified annual period only", async () => {
+    const annual = { ...price, id: "pri_annual_ads", billing_cycle: { interval: "year", frequency: 1 } };
+    const end = future();
+    const input = event({ items: [{ price: annual, quantity: 1 }], billing_period: { ends_at: end },
+      custom_data: signedPaddleCustomData(secret, { userId: "user-A", plan: "remove_ads", priceId: annual.id }) });
+    const result = await processPaddleEvent(input, { secret, getPriceId: async plan => plan === "remove_ads" ? annual.id : null });
+    assert.equal(result.outcome, "applied");
+    const patch = applications[0][1];
+    assert.equal(patch.plan, "remove_ads");
+    assert.equal(patch.paddleBillingKind, "recurring");
+    assert.equal(patch.expiresAt.toISOString(), end);
+    assert.equal(patch.renewsAt.toISOString(), end);
+  });
   it("accepts only a verified three-month recurring price for quarterly Premium", async () => {
     const quarterly = { ...price, id: "pri_quarterly", billing_cycle: { interval: "month", frequency: 3 } };
     assert.equal(validPaddlePrice("premium_quarterly", quarterly), true);
@@ -194,6 +218,21 @@ describe("Truthful Paddle plan availability", () => {
     const plans = ["remove_ads", "premium_monthly"].map(planId => ({ planId, isActive: true, paddlePriceId: "pri_duplicate" }));
     assert.equal(configuredPaddlePriceId("premium_monthly", plans), null);
     assert.equal(configuredPaddlePriceId("remove_ads", plans), null);
+  });
+  it("publishes only the annual Remove Ads rate and blocks the old one-time catalog entry", async (t) => {
+    process.env.PADDLE_API_KEY = "offline_key"; process.env.PADDLE_WEBHOOK_SECRET = "offline_secret"; process.env.PADDLE_CLIENT_TOKEN = "test_offline";
+    t.mock.method(globalThis, "fetch", async (url: string) => Response.json({ data: {
+      status: "active", type: "standard", unit_price: { amount: "599", currency_code: "EUR" },
+      billing_cycle: url.endsWith("annual") ? { interval: "year", frequency: 1 } : null,
+    } }));
+    for (const valid of [false, true]) {
+      const result = await publicPaddlePlanCatalog([{ planId: "remove_ads", isActive: true, paddlePriceId: valid ? "pri_ads_annual" : "pri_ads_old" }]);
+      const row = result.plans[0];
+      assert.equal(row.checkoutAvailable, valid);
+      assert.equal(row.amount, valid ? 599 : 0);
+      assert.equal(row.billingInterval, valid ? "year" : null);
+      assert.equal(row.billingFrequency, valid ? 1 : null);
+    }
   });
   it("shares price reads, exposes verified cents/interval and fails closed on 403 without fabricated prices", async (t) => {
     process.env.PADDLE_API_KEY = "offline_key"; process.env.PADDLE_WEBHOOK_SECRET = "offline_secret"; process.env.PADDLE_CLIENT_TOKEN = "test_offline";

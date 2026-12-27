@@ -27,8 +27,19 @@ export function validPaddleCustomData(secret: string, custom: Data): boolean {
   return timingSafeEqual(expected, Buffer.from(custom.checkoutSignature, "hex"));
 }
 
-/** Reject accidental monthly→lifetime and archived/custom catalog mappings. */
+/** Validate the public catalog and new checkouts against the actual Paddle price. */
 export function validPaddlePrice(plan: string, price: Data): boolean {
+  if (!matchesPaddlePlan(plan, price)) return false;
+  if (plan !== "remove_ads") return true;
+  const cycle = price.billingCycle ?? price.billing_cycle;
+  const unit = price.unitPrice ?? price.unit_price;
+  return cycle?.interval === "year" && cycle.frequency === 1 &&
+    unit?.amount === "599" && (unit.currencyCode ?? unit.currency_code) === "EUR";
+}
+
+// Webhooks also settle previously signed purchases and maintain existing entitlements.
+// Their original billing kind and period come from the verified Paddle line item.
+function matchesPaddlePlan(plan: string, price: Data): boolean {
   const cycle = price.billingCycle ?? price.billing_cycle;
   if (price.status !== "active" || price.type === "custom") return false;
   if (price.quantity && (price.quantity.minimum > 1 || price.quantity.maximum < 1)) return false;
@@ -36,7 +47,7 @@ export function validPaddlePrice(plan: string, price: Data): boolean {
   if (plan === "premium_quarterly") return cycle?.interval === "month" && cycle.frequency === 3;
   if (plan === "premium_yearly") return cycle?.interval === "year" && cycle.frequency === 1;
   if (plan === "premium_lifetime") return cycle == null;
-  return plan === "remove_ads"; // Existing configured ad-free plans may be recurring or one-time.
+  return plan === "remove_ads";
 }
 
 export function paddleSubscriptionPatch(data: Data): Data {
@@ -119,7 +130,7 @@ export async function processPaddleEvent(event: Data, options: {
   // Existing linked subscriptions retain their original price even after the catalog changes.
   const plan = restrictiveLifecycle ? current.plan : matches.length === 1 ? matches[0].plan
     : matches.length === 0 && current?.platform === "paddle" && current.productId === priceId && PADDLE_PLANS.includes(current.plan) ? current.plan : null;
-  if (!plan || !restrictiveLifecycle && !validPaddlePrice(plan, { ...price, status: "active" })) return ignored("unrecognized_price");
+  if (!plan || !restrictiveLifecycle && !matchesPaddlePlan(plan, { ...price, status: "active" })) return ignored("unrecognized_price");
   if (!linkedUser && bound && (custom.plan !== plan || custom.priceId !== priceId)) return ignored("checkout_price_mismatch");
   if (!linkedUser && !bound) return ignored("unbound_checkout_review_required");
   let patch: Data = { plan, productId: priceId, platform: "paddle", paddleCustomerId: customerId,
