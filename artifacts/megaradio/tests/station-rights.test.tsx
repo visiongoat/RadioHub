@@ -4,7 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import StationRequestDialog, { FooterRightsDialog } from '../src/components/stations/StationRequestDialog';
-import { Dialog } from '../src/components/ui/dialog';
+import { Dialog, DialogTrigger } from '../src/components/ui/dialog';
 import StationRequests from '../src/pages/admin/station-requests';
 
 vi.mock('../src/hooks/useTranslation', () => ({
@@ -15,6 +15,29 @@ vi.mock('../src/components/ui/station-logo', () => ({ StationLogo: () => null })
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+});
+
+it('returns from a request to the same station, then restores focus to the owner link', async () => {
+  const request = vi.fn(async () => Response.json({ question: '3 + 2', challenge: 'test' }));
+  vi.stubGlobal('fetch', request);
+  const user = userEvent.setup();
+  render(
+    <Dialog>
+      <DialogTrigger>Bu radyonun sahibi misiniz?</DialogTrigger>
+      <StationRequestDialog station={{ _id: 'demo', name: 'Demo FM' }} />
+    </Dialog>,
+  );
+  const owner = screen.getByRole('button', { name: 'Bu radyonun sahibi misiniz?' });
+  await user.click(owner);
+  expect(screen.getByRole('dialog')).toHaveAccessibleDescription('Bu radyo için ne yapmak istiyorsunuz?');
+  await user.click(screen.getByRole('button', { name: 'Bilgileri güncelle' }));
+  expect(screen.getByRole('heading', { name: 'Bilgileri güncelle' })).toHaveFocus();
+  await user.click(screen.getByRole('button', { name: 'Geri' }));
+  expect(screen.getByRole('heading', { name: 'Radyo başvurusu' })).toHaveFocus();
+  expect(screen.getByText('Demo FM')).toBeVisible();
+  expect(request).toHaveBeenCalledOnce();
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(owner).toHaveFocus());
 });
 
 it.each([

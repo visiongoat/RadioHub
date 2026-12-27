@@ -55,6 +55,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import "@/components/stations/station-playing-section.css";
 
 // Lazy load below-the-fold components for performance
+const MobileStationSongs = lazy(() => import('@/components/stations/mobile-station-songs'));
 const StationLiveChat = lazy(() => import('@/components/stations/station-live-chat'));
 const StationRequestDialog = lazy(() => import('@/components/stations/StationRequestDialog'));
 
@@ -174,6 +175,7 @@ interface Station {
 
 export default function StationDetails() {
   const isMobile = useIsMobile();
+  const stackChat = useIsMobile(1024);
   // Use useSeoRouting to get cleanPath which handles ALL translated URLs automatically
   const { cleanPath, getLocalizedUrl, navigateWithLanguage } = useSeoRouting();
   const [, setLocation] = useLocation();
@@ -300,16 +302,7 @@ export default function StationDetails() {
   const [chatStationId, setChatStationId] = useState<string | null>(null);
   const chatTrigger = useRef<HTMLButtonElement>(null);
   const chatOpen = Boolean(station && chatStationId === station._id);
-  const [widePlayer, setWidePlayer] = useState(false);
-  useEffect(() => {
-    if (typeof window.matchMedia !== 'function') return;
-    const wide = window.matchMedia('(min-width: 1280px)');
-    const update = () => setWidePlayer(wide.matches);
-    update();
-    wide.addEventListener('change', update);
-    return () => wide.removeEventListener('change', update);
-  }, []);
-  const showSideDetails = widePlayer && isAdFree && !chatOpen;
+  const sideChat = chatOpen && !stackChat;
   const chatAvailable = /^[a-f0-9]{24}$/i.test(station?._id ?? '');
   const requestedChat = chatAvailable && new URLSearchParams(search).get('chat') === '1' ? station?._id : undefined;
   const chatLabel = t('station_live_chat', language === 'tr' ? 'Canlı sohbet' : 'Live chat');
@@ -513,8 +506,18 @@ export default function StationDetails() {
     );
   }
 
+  const chatButton = chatAvailable && (
+    <button type="button" ref={chatTrigger}
+      className="station-chat-trigger"
+      data-invite={!chatOpen || undefined}
+      aria-label={chatLabel} aria-expanded={chatOpen}
+      aria-controls={chatOpen ? 'station-live-chat' : undefined}
+      onClick={() => setChatStationId(chatOpen ? null : station._id)}>
+      <span className="station-chat-trigger__glyph" aria-hidden="true" />
+    </button>
+  );
   const castButton = !isStationInformationPage(station) && (station.urlResolved || station.url) && (
-    <StationCastButton key={station._id} station={station} metadata={pageStationMeta}
+    <StationCastButton key={station._id} station={station} metadata={pageStationMeta} accountId={owner}
       genre={stationTags.length ? genreDisplayName(genreByTag.get(genreTagKey(stationTags[0])) ??
         { name: stationTags[0], slug: stationTags[0] }, language) : undefined} />
   );
@@ -639,18 +642,18 @@ export default function StationDetails() {
               </div>
             )}
             
-            <div aria-hidden="true" className={`station-playing-glow hidden md:block absolute pointer-events-none ${chatOpen ? 'station-playing-glow--chat' : ''}`} />
+            <div aria-hidden="true" className={`station-playing-glow hidden md:block absolute pointer-events-none ${sideChat ? 'station-playing-glow--chat' : ''}`} />
             <div className="container station-playing-container m-auto relative z-10">
-              <div className={chatOpen
-                ? 'grid items-start gap-5 rounded bg-[#151515] p-2 md:bg-transparent md:px-0 md:py-[27px] lg:grid-cols-[minmax(0,1fr)_minmax(0,43%)]'
-                : 'station-playing-row items-center justify-between gap-4 md:flex bg-[#151515] md:bg-transparent rounded' + (isAdFree ? ' station-playing-row--ad-free' : '')}>
-                <div className={`min-w-0 flex-1 ${chatOpen ? 'lg:pt-9' : ''}`}>
+              <div className={sideChat
+                ? 'grid items-start gap-5 py-[27px] grid-cols-[minmax(0,1fr)_minmax(0,43%)]'
+                : 'station-playing-row items-center justify-between gap-4 lg:flex bg-[#151515] md:bg-transparent rounded'}>
+                <div className={`station-playing-column min-w-0 flex-1 ${sideChat ? 'lg:pt-9' : ''}`}>
                 {/* Mobile: Full width, Desktop: flex to use available width */}
-                <div className={`station-playing-main ${chatOpen ? 'station-playing-main--with-chat' : ''}`}>
+                <div className={`station-playing-main ${sideChat ? 'station-playing-main--with-chat' : ''}`}>
                   {/* Station Image - Figma: Mobile 79x79, Desktop 224x224, border-radius 11.14px, border 2.24px */}
                   <div 
                     data-testid="station-playing-cover"
-                    className={`station-playing-cover relative size-[79px] shrink-0 overflow-hidden rounded-[7.9px] md:border-[1.6px] md:border-[#424242] ${chatOpen
+                    className={`station-playing-cover relative size-[79px] shrink-0 overflow-hidden rounded-[7.9px] md:border-[1.6px] md:border-[#424242] ${sideChat
                       ? 'md:size-[146px]'
                       : 'md:size-[224px] md:rounded-[11.144px] md:border-[2.24px] md:shadow-[0_6.686px_53.491px_#04282c]'}`}
                   >
@@ -675,19 +678,13 @@ export default function StationDetails() {
                   </div>
 
                   {/* Station Info and Controls - Figma Layout */}
-                  <div className={`station-playing-info relative min-w-0 pt-1 ${chatOpen ? 'md:pt-0' : 'md:pt-[9px]'}`}>
+                  <div className={`station-playing-info relative min-w-0 pt-1 ${sideChat ? 'md:pt-0' : 'md:pt-[9px]'}`}>
                     {/* Top Section: Equalizer + Station Name + Vote Count */}
                     <div className="min-w-0">
                       <div className="station-playing-equalizer" aria-hidden="true">
                         <AnimatedEqualizer isPlaying={isCurrentStationPlaying} color="#FF4199" />
                       </div>
-                      <button type="button" onClick={handleShare} className="station-playing-share-mobile md:hidden"
-                        title={controlLabels.share} aria-label={controlLabels.share} data-testid="station-share-mobile">
-                        <span className="station-playing-share-icon" aria-hidden="true">
-                          <img src="/icons/playing-section/share-circle-mobile.svg" alt="" width={26} height={26} />
-                          <img src="/icons/playing-section/share-arrow-mobile.svg" alt="" width={14} height={14} />
-                        </span>
-                      </button>
+                      {isMobile && chatButton}
 
                       {/* Station Name + Vote Count Row */}
                       <div className="mt-2 flex items-baseline gap-2 md:mt-[9px] md:gap-3">
@@ -701,11 +698,18 @@ export default function StationDetails() {
                           {station.name}
                         </h1>
                         
-                        <span className="station-vote-count" role="status" aria-atomic="true" title={String(totalVotes)}>
-                          <ThumbsUpIcon className="size-3" />
-                          <span aria-hidden="true">{formatVoteCount(totalVotes)}</span>
-                          <span className="sr-only">{totalVotes}</span>
-                        </span>
+                        {isMobile ? (
+                          <VoteButton key={station._id} stationId={station._id} label={controlLabels.vote + ' · ' + totalVotes}
+                            appearance="plain" size="mobile" className="station-playing-vote station-vote-count">
+                            {formatVoteCount(totalVotes)}
+                          </VoteButton>
+                        ) : (
+                          <span className="station-vote-count" role="status" aria-atomic="true" title={String(totalVotes)}>
+                            <ThumbsUpIcon className="size-3" />
+                            <span aria-hidden="true">{formatVoteCount(totalVotes)}</span>
+                            <span className="sr-only">{totalVotes}</span>
+                          </span>
+                        )}
                       </div>
 
                       {/* Now Playing Meta or Country - Figma: Mobile 14px/500 | Desktop 16px/500 */}
@@ -721,7 +725,7 @@ export default function StationDetails() {
                       </div>
                     </div>
 
-                    <div className={`hidden items-center gap-[9px] md:flex ${chatOpen ? 'mt-[10px]' : 'mt-[19px]'}`}>
+                    <div className={`hidden items-center gap-[9px] md:flex ${sideChat ? 'mt-[10px]' : 'mt-[19px]'}`}>
                       <StationTrackLinks track={pageTrack} />
                       {!isMobile && castButton}
                       <button type="button" onClick={handleShare}
@@ -736,7 +740,7 @@ export default function StationDetails() {
                     <div className="station-playing-transport">
                       <StationControlButtonGroup currentPageStation={station} labels={controlLabels} appearance="playing-section" hideVote
                         onStationChange={next => setLocation(getLocalizedUrl(`/station/${next.slug || next._id}`))}
-                        size={isMobile || chatOpen ? 'compact' : 'default'} />
+                        size={isMobile || sideChat ? 'compact' : 'default'} />
                       <PlaybackVolumeControl className="station-playing-volume hidden md:flex" />
                     </div>
                     <StationStreamAvailability station={station} language={language} />
@@ -747,33 +751,34 @@ export default function StationDetails() {
                       {isMobile && castButton}
                     </div>
                     <div className="station-playing-actions" data-testid="station-playing-actions">
-                      <VoteButton key={station._id} stationId={station._id} label={controlLabels.vote} appearance="plain"
-                        className="size-9 station-playing-vote" size={isMobile ? 'mobile' : 'default'} />
-                      {chatAvailable && <button type="button" ref={chatTrigger}
-                        className="station-chat-trigger"
-                        data-invite={!chatOpen || undefined}
-                        aria-label={chatLabel} aria-expanded={chatOpen}
-                        aria-controls={chatOpen ? 'station-live-chat' : undefined}
-                        onClick={() => setChatStationId(chatOpen ? null : station._id)}>
-                        <span className="station-chat-trigger__glyph" aria-hidden="true" />
-                      </button>}
+                      {isMobile ? (
+                        <button type="button" onClick={handleShare} className="station-playing-share-mobile md:hidden"
+                          title={controlLabels.share} aria-label={controlLabels.share} data-testid="station-share-mobile">
+                          <span className="station-playing-share-icon" aria-hidden="true">
+                            <img src="/icons/playing-section/share-circle-mobile.svg" alt="" width={26} height={26} />
+                            <img src="/icons/playing-section/share-arrow-mobile.svg" alt="" width={14} height={14} />
+                          </span>
+                        </button>
+                      ) : (
+                        <>
+                          <VoteButton key={station._id} stationId={station._id} label={controlLabels.vote} appearance="plain"
+                            className="size-9 station-playing-vote" />
+                          {chatButton}
+                        </>
+                      )}
                     </div>
                   </div>
                 </div>
 
                 </div>
                 {chatOpen ? (
+                  <div className="min-w-0 px-2 pb-2 md:p-0">
                   <Suspense fallback={<div role="status" className="grid min-h-[408px] place-items-center rounded-lg bg-[#262626] text-white">{t('general_loading', 'Loading…')}</div>}>
                     <StationLiveChat key={station._id} stationId={station._id} onClose={() => {
                       setChatStationId(null);
                       requestAnimationFrame(() => chatTrigger.current?.focus({ preventScroll: true }));
                     }} />
                   </Suspense>
-                ) : showSideDetails ? (
-                  <div className="station-ad-free-details">
-                    <StationAppDownloads />
-                    <h3>{t('station_about_station', 'About the station')}</h3>
-                    {stationDetails}
                   </div>
                 ) : (
                 /* Desktop Ad Space */
@@ -820,17 +825,27 @@ export default function StationDetails() {
                   />
                 </div>
                 <div className="station-about__footer">
-                  {!showSideDetails && stationDetails}
-                  <StationRequestButton key={station._id} station={station} />
+                  {stationDetails}
+                  {!isMobile && <StationRequestButton key={station._id} station={station} />}
                 </div>
               </div>
-              {!showSideDetails && <StationAppDownloads />}
+              <StationAppDownloads />
             </div>
           </section>
 
           <StationPanels key={station._id} station={station}
             playing={isCurrentStationPlaying} track={pageTrack}
             similar={filteredSimilarStations} onPlay={handleStationCardPlay} />
+          {isMobile && !isStationInformationPage(station) && (
+            <Suspense fallback={null}>
+              <MobileStationSongs key={station._id} station={station} playing={isCurrentStationPlaying} track={pageTrack} />
+            </Suspense>
+          )}
+          {isMobile && (
+            <div className="container station-owner-footer">
+              <StationRequestButton key={station._id} station={station} />
+            </div>
+          )}
 
           <div className="container m-auto space-y-4 pb-10 text-white">
             {/* Similar Radios Section - Independent Loading */}

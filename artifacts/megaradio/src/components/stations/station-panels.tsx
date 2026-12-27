@@ -8,7 +8,7 @@ import { useStationRecommendations } from '@/hooks/useMLRecommendations';
 import { apiRequest } from '@/lib/queryClient';
 import { availableStations } from '@/utils/station-availability';
 import StationLogo from '@/components/ui/station-logo';
-import { playbackTrack } from '@/components/playback-subtitle';
+import { useHistory, type Track } from './use-station-history';
 import musicIcon from './assets/music-circle.svg';
 import radioIcon from './assets/affiliated-radio.svg';
 import { StationGroupStrip } from './station-group-strip';
@@ -26,7 +26,6 @@ type Station = {
   tags?: string;
 };
 type GroupPage = { stations: Station[]; nextOffset: number | null };
-type Track = { title: string; artist?: string; playedAt?: number; spotifyTrackId?: string; artworkUrl?: string };
 type Props = {
   station: Station;
   playing: boolean;
@@ -58,29 +57,6 @@ function SongRow({ song, region }: { song: Track; region: string }) {
       </span>
     </li>
   );
-}
-
-function useHistory(station: Station, playing: boolean, track?: string) {
-  // A new broadcast title refreshes the five-song window. No per-card polling.
-  const path = '/api/now-playing/' + encodeURIComponent(station._id);
-  const { data } = useQuery<{ recentTracks?: Track[] }>({
-    queryKey: [path, playing, track],
-    queryFn: async ({ signal }) => (await apiRequest('GET', playing ? path : path + '?snapshot=1', { signal })).json(),
-    staleTime: 15_000, gcTime: 60_000, retry: false, refetchOnMount: true, refetchOnWindowFocus: true,
-    placeholderData: previous => previous,
-  });
-  const rows: Track[] = [];
-  let previous: string | undefined;
-  for (const song of data?.recentTracks || []) {
-    const label = playbackTrack(song, station.name);
-    if (!label || previous === label || !song.title?.trim()) continue;
-    const [artist, ...title] = label.split(/\s+[-–—]\s+/);
-    rows.push(song.artist && label === song.artist + ' - ' + song.title
-      ? song : { ...song, artist: title.length ? artist : '', title: title.length ? title.join(' - ') : label });
-    previous = label;
-    if (rows.length === 5) break;
-  }
-  return rows;
 }
 
 function uniqueStations(stations: Station[], exclude: Set<string>) {

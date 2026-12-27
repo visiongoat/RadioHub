@@ -13,6 +13,7 @@ interface VoteButtonProps {
   size?: 'default' | 'mobile';
   appearance?: 'default' | 'plain';
   label?: string;
+  children?: React.ReactNode;
 }
 
 const ThumbsUpIcon = () => (
@@ -34,9 +35,9 @@ const ThumbsUpIcon = () => (
   </svg>
 );
 
-const VoteButton = memo(function VoteButton({ stationId, className = "", size = 'default', appearance = 'default', label = 'Vote for this station' }: VoteButtonProps) {
+const VoteButton = memo(function VoteButton({ stationId, className = "", size = 'default', appearance = 'default', label = 'Vote for this station', children }: VoteButtonProps) {
   // Figma: mobile icon 18.74x18.74, default icon 24x24
-  const iconSize = size === 'mobile' ? '18.74px' : '24px';
+  const iconSize = children != null ? '14px' : size === 'mobile' ? '18.74px' : '24px';
   const [isAnimating, setIsAnimating] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
   const { t, language } = useTranslation();
@@ -135,6 +136,7 @@ const VoteButton = memo(function VoteButton({ stationId, className = "", size = 
         </div>
       )}
       
+      {children}
       {isAnimating && (
         <div 
           className="absolute inset-0 rounded-full pointer-events-none"

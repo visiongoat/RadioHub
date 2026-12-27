@@ -15,6 +15,8 @@ export interface GlobalPlayerState {
   setPageStationQueue: (stations: Station[], currentStation: Station) => void;
   pause: () => void;
   resume: () => void;
+  /** The returned function resumes only if the preview still owns this pause. */
+  pauseForPreview?: () => (() => void) | undefined;
   pauseStation: () => void;
   resumeStation: () => void;
   setVolume: (volume: number) => void;

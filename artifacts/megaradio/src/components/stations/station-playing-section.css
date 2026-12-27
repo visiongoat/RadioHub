@@ -77,12 +77,17 @@
     column-gap: 13px;
     padding: 10px 10px 0;
   }
-  .station-playing-main--with-chat { grid-template-areas: "cover info" "controls controls" "actions actions"; }
-  .station-playing-info { padding-inline-end: 36px; }
-  .station-playing-share-mobile {
+  .station-playing-info:has(.station-chat-trigger) { padding-inline-end: 38px; }
+  .station-playing-info .station-chat-trigger {
     position: absolute;
     inset-block-start: 0;
     inset-inline-end: -4px;
+    width: 42px;
+    height: 42px;
+  }
+  .station-playing-vote.station-vote-count { min-width: 38px; }
+  .station-playing-vote.station-vote-count::before { content: ''; position: absolute; inset: -10px -3px; }
+  .station-playing-share-mobile {
     display: grid;
     width: 38px;
     height: 38px;
@@ -109,23 +114,36 @@
   .station-playing-mobile-links { display: flex; align-items: center; gap: 9px; }
   .station-playing-container.container,
   .station-about .station-about__layout { padding-inline: 20px; }
-  .station-about .station-about__apps { width: 100%; }
+  .station-about .station-about__layout { gap: 30px; }
+  .station-about .station-about__apps { width: 100%; max-width: 410px; }
+  .station-about .station-about__store-icon {
+    width: clamp(24px, 7.47vw, 34px);
+    height: auto;
+    flex-basis: auto;
+    aspect-ratio: 1;
+  }
+  .station-about__store-icon img { width: 100%; }
   .station-about .station-about__badges { gap: clamp(10px, 6.2vw, 23px); }
   .station-about .station-about__badges a {
+    /* 155 × 49 at the 375px design width. Grow both axes on wider phones. */
     min-block-size: 49px;
+    aspect-ratio: 155 / 49;
+    width: 100%;
+    justify-content: center;
     gap: 7px;
     padding: 7px clamp(6px, 2.5vw, 10px);
     border-radius: 6px;
-    font-size: clamp(10px, 3.34vw, 12.52px);
+    font-size: clamp(10px, 3.34vw, 15px);
   }
 }
 
 @media (max-width: 359px) {
-  .station-playing-transport { --station-transport-gap: 5px; }
+  .station-playing-transport { --station-transport-gap: clamp(5px, calc((100vw - 304px) / 3), 15.2px); }
 }
 
 @media (min-width: 768px) {
   .station-playing-action-bar { display: contents; }
+  .station-playing-info > div:first-child { padding-inline-end: 84px; }
   .station-playing-actions { position: absolute; inset-block-start: -4px; inset-inline-end: 0; gap: 4px; }
   .station-playing-main { column-gap: 25px; min-block-size: 180px; }
   .station-playing-main--with-chat { column-gap: 30px; }
@@ -133,7 +151,17 @@
   .station-playing-main--with-chat .station-playing-controls { margin-block-start: 28px; }
 }
 @media (min-width: 768px) and (max-width: 1279px) {
-  .station-playing-transport { --station-transport-gap: 10px; }
+  /* The fixed md/lg container otherwise stays 768/1024px wide while the
+     cover and store badges grow. Keep the header and every station row aligned. */
+  body:has(.station-playing-container) :is(nav, main, footer) .container {
+    max-width: none;
+    padding-inline: calc(6.25vw - 16px);
+  }
+  main:has(.station-playing-container) .breadcrumb { padding-inline: 0; }
+  .station-playing-transport { --station-transport-gap: clamp(12px, 1.5vw, 18px); gap: 18px; }
+  .station-playing-volume.playback-volume { max-inline-size: clamp(144px, 17vw, 180px); gap: 14px; padding-inline-end: 18px; }
+  .station-playing-main:not(.station-playing-main--with-chat) { column-gap: clamp(28px, 3.8vw, 42px); }
+  .station-playing-info h1 { font-size: clamp(26px, 3vw, 32px); line-height: 1.2; }
 }
 
 @media (min-width: 768px) {
@@ -145,13 +173,16 @@
   }
   .station-playing-glow--chat { mask-image: linear-gradient(to bottom, #000 68%, transparent); }
   .station-playing-row { min-height: 351px; padding-block: 28px; }
-  .station-playing-row--ad-free { min-height: 310px; }
-  .station-ad-free-details { flex: 0 0 min(31%, 364px); color: white; }
-  .station-ad-free-details .station-about__apps { padding-block-start: 0; }
-  .station-ad-free-details h3 { font: 500 14px/20px Ubuntu, sans-serif; }
-  .station-ad-free-details > h3 { margin-top: 24px; }
-  .station-ad-free-details .station-about__details { margin-block-start: 10px; }
-  .station-ad-free-details .station-about__tag { overflow-wrap: anywhere; max-width: 100%; }
+}
+/* Below the side-by-side breakpoint the chat follows the same player.
+   Keep the cover and transport anchored even while the panel loads. */
+@media (min-width: 768px) and (max-width: 1023px) {
+  .station-playing-container .station-playing-row { min-height: auto; padding-block: 0; }
+  .station-playing-column { padding-block: clamp(32px, 4.5vw, 46px); }
+  .station-playing-column + div:has(.station-chat) { padding-block-end: 28px; }
+  .station-playing-cover { width: clamp(184px, 23vw, 224px); height: auto; aspect-ratio: 1; align-self: center; }
+  .station-playing-info { padding-block-start: 0; }
+  .station-playing-controls { margin-block-start: 16px; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .station-playing-equalizer [data-playing] rect {
@@ -245,6 +276,20 @@
   line-height: 14px;
   font-weight: 500;
 }
+.station-owner-footer {
+  display: flex;
+  justify-content: center;
+  padding-block-start: 10px;
+}
+.station-owner-footer .station-about__owner {
+  border: 0;
+  color: #bdbdbd;
+  min-height: 44px;
+  font-weight: 400;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: #676767;
+}
 .station-about__owner:hover { background: rgb(255 255 255 / 8%); }
 .station-about__owner:focus-visible { outline: 2px solid #ff4199; outline-offset: 3px; }
 
@@ -334,6 +379,15 @@ a.station-about__tag:focus-visible { outline: 2px solid #ff4199; outline-offset:
   .station-about__store-icon { width: 24px; height: 24px; flex-basis: 24px; }
   .station-about__layout { grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
   .station-about__apps { padding-block-start: 24px; width: 276px; }
+}
+
+@media (min-width: 768px) and (max-width: 1023px) {
+  .station-about__layout { grid-template-columns: minmax(0, 1fr) clamp(254px, 30vw, 276px); gap: clamp(32px, 5vw, 56px); }
+  .station-about__apps { width: 100%; padding-block-start: 0; }
+  .station-about__badges a { padding-inline: 5px; justify-content: center; gap: 5px; }
+  .station-about__details { gap: 8px; }
+  .station-about .station-about__tag { min-inline-size: 0; padding-inline: 9px; font-size: 13px; }
+  .station-about__footer { gap: 18px; }
 }
 
 /* Only the text at the trailing edge fades. The actions keep their own space. */

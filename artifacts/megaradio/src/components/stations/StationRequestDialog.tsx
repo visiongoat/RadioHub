@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
-  ArrowLeft,
   ChevronRight,
   CircleCheck,
   Flag,
@@ -24,9 +23,14 @@ type Copy = keyof typeof requestCopy;
 type Check = { question: string; challenge: string };
 const endpoint = '/api/station-rights';
 const field =
-  'mt-1.5 block w-full min-w-0 rounded-md border border-[#494949] bg-[#202020] px-3 py-2.5 text-[15px] font-normal text-white placeholder:text-[#999] focus:border-[#ff4199] focus:outline-none focus:ring-1 focus:ring-[#ff4199]';
-const primary =
-  'flex min-h-11 w-full items-center justify-center gap-2 rounded-md bg-[#ff4199] px-4 py-2 text-sm font-medium text-white hover:bg-[#e32c83] disabled:opacity-60';
+  'mt-1.5 block w-full min-w-0 rounded-md border border-[#3f3f3f] bg-[#151515] px-3 py-2.5 text-base font-normal text-white placeholder:text-[#999] focus:border-[#ff4199] focus:outline-none focus:ring-1 focus:ring-[#ff4199]';
+// Mobile confirmation style, with 44px touch targets around the 27px pills.
+const action =
+  'group inline-grid min-h-11 max-w-full place-items-center rounded-full focus-visible:outline-white disabled:opacity-60';
+const pill =
+  'flex min-h-[27px] min-w-[66px] items-center justify-center gap-1.5 rounded-[30px] text-center text-[13px] font-medium leading-[15px] text-white';
+const primary = pill + ' bg-[#ff4199] px-3 py-1.5 group-hover:bg-[#e32c83]';
+const secondary = pill + ' border-2 border-[#3f3f3f] px-2.5 py-1 group-hover:border-[#777]';
 const link =
   'flex items-center justify-center gap-1 text-[13px] text-[#ccc] hover:text-white focus-visible:outline-[#ff4199]';
 type Station = { _id: string; name: string; favicon?: string; country?: string; slug?: string };
@@ -160,66 +164,69 @@ export default function StationRequestDialog({
             }
           : undefined
       }
-      className="radio-theme max-h-[92dvh] w-[calc(100%-32px)] max-w-[444px] gap-5 overflow-y-auto overscroll-contain rounded-2xl border-[#686868] bg-[#101010] p-5 text-white sm:rounded-2xl sm:p-7"
+      overlayClassName="bg-black/40 backdrop-blur-none"
+      className="radio-theme w-[calc(100%-48px)] max-w-[302px] max-h-[calc(100dvh-32px)] grid-cols-[minmax(0,1fr)] gap-4 overflow-y-auto overscroll-contain rounded-[6px] border-[#292929] bg-black p-5 text-white shadow-none sm:rounded-[6px] data-[step=form]:max-w-[396px]"
+      data-step={kind && !verification && !receipt ? 'form' : stage}
       dismiss={
         <DialogClose
           aria-label={copy('close')}
-          className="absolute end-3 top-3 grid size-9 place-items-center rounded-full text-[#bababa] hover:bg-white/10 hover:text-white"
+          className="absolute end-0 top-0 grid size-11 place-items-center rounded-full text-[#bababa] hover:text-white focus-visible:outline-offset-[-5px]"
         >
-          <X size={19} />
+          <X size={18} />
         </DialogClose>
       }
     >
-      <div className="flex items-center gap-3 pe-8">
-        {station ? (
-          <StationLogo station={station} size="md" className="shrink-0 rounded-lg" />
-        ) : (
-          <span className="grid size-11 shrink-0 place-items-center rounded-lg bg-[#282828] text-[#ff4199]">
-            <Flag size={21} aria-hidden />
-          </span>
-        )}
-        <div className="min-w-0">
-          <p className="truncate text-[13px] text-[#bbb]">{station?.name ?? 'MegaRadio'}</p>
-          <DialogTitle
-            ref={heading}
-            tabIndex={-1}
-            className="mt-1 text-[19px] font-bold leading-tight tracking-normal outline-none"
-          >
-            {copy(stage === 'choose' ? 'title' : stage)}
-          </DialogTitle>
+      <div className="min-w-0 text-center">
+        <div className="mx-6 mb-3 flex items-center justify-center gap-2">
+          {station ? (
+            <StationLogo station={station} size="xs" alt="" className="shrink-0 rounded-[4px]" />
+          ) : (
+            <Flag size={19} className="shrink-0 text-[#ff4199]" aria-hidden />
+          )}
+          <p className="truncate text-[13px] font-medium leading-[15px] text-[#ccc]" dir="auto">
+            {station?.name ?? 'MegaRadio'}
+          </p>
         </div>
+        <DialogTitle
+          ref={heading}
+          tabIndex={-1}
+          className="break-words text-[20px] font-bold leading-[23px] tracking-normal outline-none"
+        >
+          {copy(stage === 'choose' ? 'title' : stage)}
+        </DialogTitle>
+        <DialogDescription className={kind ? 'sr-only' : 'mx-auto mt-2.5 max-w-[252px] text-balance text-[15px] font-medium leading-[17px] text-white'}>
+          {copy(kind ? 'manual' : 'choose')}
+        </DialogDescription>
       </div>
-      <DialogDescription className="sr-only">{copy('manual')}</DialogDescription>
       {!kind ? (
         <>
-          <div>
-            <p className="mb-3 text-sm text-[#ccc]">{copy('choose')}</p>
-            <div className="overflow-hidden rounded-xl border border-[#373737] bg-[#1d1d1d]">
-              {(Object.keys(options) as Kind[]).map((key) => {
-                const Icon = options[key];
-                return (
-                  <button
-                    type="button"
-                    key={key}
-                    onClick={() => setKind(key)}
-                    className="flex min-h-14 w-full items-center gap-3 border-b border-[#353535] px-4 py-3 text-start text-[15px] font-medium last:border-0 hover:bg-[#282828] focus-visible:outline-offset-[-3px]"
-                  >
-                    <Icon size={19} className="shrink-0 text-[#ff4199]" aria-hidden />
-                    {copy(key)}
-                    <ChevronRight className="ms-auto text-[#aaa] rtl:rotate-180" size={17} aria-hidden />
-                  </button>
-                );
-              })}
-            </div>
+          <div className="divide-y divide-[#292929] border-y border-[#292929]">
+            {(Object.keys(options) as Kind[]).map((key) => {
+              const Icon = options[key];
+              return (
+                <button
+                  type="button"
+                  key={key}
+                  onClick={() => setKind(key)}
+                  className="flex min-h-12 w-full items-center gap-2.5 px-1 py-2.5 text-start text-[15px] font-medium leading-5 hover:bg-[#151515] focus-visible:outline-offset-[-2px]"
+                >
+                  <Icon size={19} className="shrink-0 text-[#ff4199]" aria-hidden />
+                  {copy(key)}
+                  <ChevronRight className="ms-auto shrink-0 text-[#aaa] rtl:rotate-180" size={17} aria-hidden />
+                </button>
+              );
+            })}
           </div>
-          <p className="text-center text-[13px] leading-5 text-[#b8b8b8]">{copy('manual')}</p>
+          <p className="text-balance text-center text-[13px] leading-[17px] text-[#b8b8b8]">{copy('manual')}</p>
         </>
       ) : receipt ? (
         <div role="status" className="grid justify-items-center gap-4 text-center">
           <CircleCheck size={42} className="text-[#ff4199]" />
           <p className="text-sm leading-5 text-[#ddd]">{copy('received')}</p>
           <code className="select-all break-all text-xs text-[#ddd]">{receipt}</code>
-          <DialogClose className={primary}>{copy('close')}</DialogClose>
+          <DialogClose className={action}>
+            <span className={primary}>{copy('close')}</span>
+          </DialogClose>
         </div>
       ) : (
         <form onSubmit={submit} aria-busy={busy} className="min-w-0">
@@ -329,7 +336,7 @@ export default function StationRequestDialog({
                   />
                 </label>
                 <div className="flex items-center gap-2">
-                  <label className="flex flex-1 items-center gap-2">
+                  <label className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
                     {copy('check')}
                     {challenge && (
                       <>
@@ -377,27 +384,28 @@ export default function StationRequestDialog({
                 {copy(error)}
               </p>
             )}
-            <button
-              className={primary}
-              type="submit"
-              disabled={busy || (!verification && !challenge) || error === 'expired' || error === 'duplicate'}
-            >
-              {busy && <Loader2 className="animate-spin" size={16} />}
-              {copy(verification ? 'finish' : kind === 'rights' ? 'submit' : 'send')}
-            </button>
-            {!reportTrigger && station && (
-              <div className="flex justify-between">
-                <button type="button" className={link} disabled={busy} onClick={back}>
-                  <ArrowLeft size={15} />
-                  {copy('back')}
+            <div className="flex flex-wrap items-center justify-center gap-x-[30px]">
+              {!reportTrigger && station && (
+                <button type="button" className={action} disabled={busy} onClick={back}>
+                  <span className={secondary}>{copy('back')}</span>
                 </button>
-                {verification && (
-                  <button type="button" className={link} disabled={busy} onClick={back}>
-                    {copy('resend')}
-                  </button>
-                )}
-              </div>
-            )}
+              )}
+              <button
+                className={action}
+                type="submit"
+                disabled={busy || (!verification && !challenge) || error === 'expired' || error === 'duplicate'}
+              >
+                <span className={primary}>
+                  {busy && <Loader2 className="animate-spin" size={16} />}
+                  {copy(verification ? 'finish' : kind === 'rights' ? 'submit' : 'send')}
+                </span>
+              </button>
+              {verification && !reportTrigger && station && (
+                <button type="button" className={link + ' min-h-11 w-full'} disabled={busy} onClick={back}>
+                  {copy('resend')}
+                </button>
+              )}
+            </div>
           </fieldset>
         </form>
       )}
