@@ -20,7 +20,7 @@ type Platform = "ios" | "android";
 type PlatformFilter = Platform | "all";
 type Kind = "members" | "guests";
 type Segment = { iosBuild?: number | null; platform: Platform; language: string | null; kind: Kind; devices: number;
-  status: "eligible" | "inactive" | "permission" | "guest-off" | "disabled" | "unconfirmed" | "unsupported" };
+  status: "eligible" | "inactive" | "permission" | "guest-off" | "disabled" | "unconfirmed" | "member-unconfirmed" | "member-off" | "unsupported" };
 type Delivery = Pick<Segment, "platform" | "language" | "kind" | "iosBuild"> & {
   targeted: number; accepted: number; errors: number; opened: number;
 };
@@ -183,7 +183,7 @@ const beforeLabel = (build: number) => build === firstBuild1081 ? "Earlier than 
 
 const segmentLabels = { eligible: "Eligible", inactive: "Inactive", disabled: "Account off",
   permission: "System permission off", "guest-off": "Guest turned off",
-  unconfirmed: "No guest consent", unsupported: "Unsupported" };
+  unconfirmed: "No guest consent", "member-unconfirmed": "No member consent", "member-off": "Campaigns off", unsupported: "Unsupported" };
 
 function DeviceSummary({ rows }: { rows: Segment[] }) {
   const count = (status: Segment["status"], platform?: Platform, kind?: Kind) =>
@@ -323,7 +323,7 @@ function ScheduleCampaign({ campaign, targets, audiences, close }: {
               .reduce((total, row) => total + row.devices, 0).toLocaleString()}`).join(" · ")}
           </p>
           {versioned && <p className="text-muted-foreground">Unknown builds excluded: {unknownBuilds}. Uses the last registered build.</p>}
-          {kind !== "members" && <p className="text-muted-foreground">Only guests who opted into announcements are included.</p>}
+          <p className="text-muted-foreground">Only devices with an explicit opt-in for announcements are included.</p>
           {language ? <p className="text-muted-foreground">Devices without a recorded matching language are excluded.</p>
             : <p className="text-muted-foreground">{fallbackCount.toLocaleString()} receive the {languages.of(campaign.fallbackLanguage)} fallback.</p>}
         </div>
