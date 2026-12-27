@@ -16,6 +16,7 @@ import AdSenseUnit from "@/components/ads/DeferredAdSenseUnit";
 import { getAdSensePageType } from '@/lib/adsense-runtime';
 import { AD_SLOTS, usesInlineMobileCatalogAd } from '@/lib/advertising-placements';
 import PrivacySettingsButton from "@/components/ads/PrivacySettingsButton";
+import { themeGooglePrivacyFooter } from './google-privacy-footer';
 import { isRenderableFooterSocialLink } from '@/lib/footer-social-links';
 import { ChevronDown, Globe } from 'lucide-react';
 
@@ -85,6 +86,7 @@ const getSocialIcon = (platform: string) => {
 };
 
 export default function Footer() {
+  useEffect(themeGooglePrivacyFooter, []);
   useLocation();
   useSearch();
   const adPageType = getAdSensePageType(window.location.pathname + window.location.search);
