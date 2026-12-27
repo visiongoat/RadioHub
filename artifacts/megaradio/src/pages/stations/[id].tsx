@@ -29,7 +29,8 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { StationStreamAvailability } from '@/components/StationStreamAvailability';
 import { StationArticle } from '@/components/stations/station-article';
 import { StationPanels } from '@/components/stations/station-panels';
-import { StationSimilarGrid } from '@/components/stations/station-similar-grid';
+import { STATION_GRID, StationSimilarGrid } from '@/components/stations/station-similar-grid';
+import { StationAdBanner } from '@/components/stations/station-ad-banner';
 import { StationAppDownloads, StationAppBanner } from '@/components/stations/station-app-downloads';
 import { StationEditorial } from '@/components/stations/station-editorial';
 import { StationPlaybackReportButton } from '@/components/stations/station-playback-report';
@@ -967,41 +968,33 @@ export default function StationDetails({ selectedCountry }: { selectedCountry?: 
             {/* Wide screens use the grid instead of a Google banner. Keep
                 direct sponsors in their original full-width format. */}
             {showAdvertisements && !isMobile && (!wideStationGrid || hasMiddleSponsor) && (
-              <div className="hidden md:block py-8" data-ad-section="station-content-desktop">
+              <div className="hidden md:block pt-10 pb-6 md:empty:hidden" data-ad-section="station-content-desktop">
                 {hasMiddleSponsor ? (
                   <Suspense fallback={null}>
                     <AdCarousel
                       ads={advertisements}
                       position="middle_section"
                       autoSwitchInterval={DIRECT_AD_ROTATION_MS}
-                      fallback={wideStationGrid ? null : <AdSenseUnit adSlot={AD_SLOTS.stationContent} adFormat="auto" className="w-full mx-auto min-h-[90px] text-center [&>ins]:mx-auto" />}
+                      fallback={wideStationGrid ? null : <StationAdBanner />}
                     />
                   </Suspense>
-                ) : (
-                  <Suspense fallback={null}>
-                    <AdSenseUnit adSlot={AD_SLOTS.stationContent} adFormat="auto" className="w-full mx-auto min-h-[90px] text-center [&>ins]:mx-auto" />
-                  </Suspense>
-                )}
+                ) : <StationAdBanner />}
               </div>
             )}
 
             {/* Mobile Bottom Ad — hidden for premium users */}
             {showAdvertisements && isMobile && (
-              <div className="md:hidden py-8" data-ad-section="station-content-mobile">
+              <div className="md:hidden pt-10 pb-6 empty:hidden" data-ad-section="station-content-mobile">
                 {advertisements && advertisements.some((ad: any) => ad.position === 'mobile_bottom' && ad.isActive) ? (
                   <Suspense fallback={null}>
                     <AdCarousel
                       ads={advertisements}
                       position="mobile_bottom"
                       autoSwitchInterval={DIRECT_AD_ROTATION_MS}
-                      fallback={<AdSenseUnit adSlot={AD_SLOTS.stationContent} adFormat="auto" className="min-h-[100px]" />}
+                      fallback={<StationAdBanner />}
                     />
                   </Suspense>
-                ) : (
-                  <Suspense fallback={null}>
-                    <AdSenseUnit adSlot={AD_SLOTS.stationContent} adFormat="auto" className="min-h-[100px]" />
-                  </Suspense>
-                )}
+                ) : <StationAdBanner />}
               </div>
             )}
 
@@ -1013,7 +1006,7 @@ export default function StationDetails({ selectedCountry }: { selectedCountry?: 
                     {getStationRelatedHeading(language, 'country', stationCountryName, localeTranslations)}
                   </h2>
                 </div>
-                <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-4 md:gap-6">
+                <div className={STATION_GRID}>
                   {loadingCountry ? (
                     // Skeleton loading - 12 placeholder cards
                     Array.from({ length: 12 }).map((_, idx) => (
@@ -1138,6 +1131,11 @@ export default function StationDetails({ selectedCountry }: { selectedCountry?: 
           </div>
           {stationEditorial && <StationEditorial content={stationEditorial} />}
           {!isMobile && <StationAppBanner />}
+          {showAdvertisements && wideStationGrid && (
+            <div className="container hidden xl:block pt-10 pb-8 xl:empty:hidden" data-ad-section="station-after-app">
+              <StationAdBanner adSlot={AD_SLOTS.catalogFooter} />
+            </div>
+          )}
         </>
       )}
       

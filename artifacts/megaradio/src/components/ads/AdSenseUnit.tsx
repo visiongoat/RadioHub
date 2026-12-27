@@ -133,7 +133,7 @@ function AdSensePlacement({ adSlot = '3609188113', adFormat = 'auto', fullWidthR
           ? { display: 'block', width: '100%', height: creativeHeight }
           : { display: 'block', minHeight: '90px' }}
         data-ad-client={ADSENSE_CLIENT} data-ad-slot={adSlot} data-ad-format={creativeHeight ? undefined : adFormat}
-        data-full-width-responsive={creativeHeight ? undefined : fullWidthResponsive.toString()} />}
+        data-full-width-responsive={creativeHeight && fullWidthResponsive ? undefined : fullWidthResponsive.toString()} />}
     </div>
   );
 }

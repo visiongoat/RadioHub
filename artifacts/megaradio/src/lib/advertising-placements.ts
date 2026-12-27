@@ -1,12 +1,13 @@
 // Actual AdSense display-unit IDs verified in the publisher dashboard.
-// Auto Ads/Auto Optimize are disabled: these are the only Google placements.
+// These IDs are for manual units. Automatic placements are managed in AdSense.
 export const AD_SLOTS = {
   catalogFooter: '9151849981',
   stationSidebar: '3609188113',
   stationContent: '3667990641',
 } as const;
 
-// One visible mobile station slot, or sidebar + one content slot on desktop.
+// Keep Auto ads excluded around the station app promotion and footer so they
+// don't duplicate the wide desktop banner. Mobile keeps one content slot.
 // Long mobile station grids move the existing footer slot after eight cards;
 // they do not add another placement. Short grids intentionally remain ad-free.
 export const CATALOG_AD_AFTER = 8;
@@ -20,7 +21,6 @@ export function usesInlineMobileCatalogAd(url: string): boolean {
   return path === '/' || path === '/radios' || path === '/stations' || /^\/genres\/[^/]+$/.test(path);
 }
 
-// Never add a second footer ad to station pages.
 export const DIRECT_AD_ROTATION_MS = 30_000;
 import { getLanguageFromPath } from '@workspace/seo-shared/seo-config';
 import { reverseTranslateUrl } from '@workspace/seo-shared/url-translations';

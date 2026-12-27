@@ -3,6 +3,9 @@ import AdSenseUnit from '@/components/ads/DeferredAdSenseUnit';
 import { AD_SLOTS } from '@/lib/advertising-placements';
 
 const PREVIEW_COUNT = 4;
+export const STATION_GRID = 'grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-4 md:gap-6 xl:auto-rows-[minmax(118.5px,auto)]';
+// Match two normal desktop cards plus the shared gap. The label sits above the grid.
+const AD_HEIGHT = 2 * 118.5 + 24;
 
 export function StationSimilarGrid({ withAd, moreLabel, children }: {
   withAd: boolean;
@@ -17,13 +20,11 @@ export function StationSimilarGrid({ withAd, moreLabel, children }: {
 
   return (
     <>
-      <div className={showAd
-        ? 'grid grid-cols-3 auto-rows-[minmax(130px,auto)] gap-x-[21px] gap-y-5 [&>div]:rounded-[10px]'
-        : 'grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-4 md:gap-6'}>
+      <div className={STATION_GRID}>
         {showAd && (
-          <div className="row-span-2 min-w-0 bg-[#3D3D3D] px-2 pt-[26px] pb-1" data-ad-section="station-similar">
-            <AdSenseUnit adSlot={AD_SLOTS.stationContent} creativeHeight={250} onUnavailable={releaseSpace}
-              className="[&>div:first-child]:mb-1 [&>div:first-child]:text-neutral-300" />
+          <div className="hidden xl:block row-span-2 min-w-0" data-ad-section="station-similar">
+            <AdSenseUnit adSlot={AD_SLOTS.stationContent} creativeHeight={AD_HEIGHT} fullWidthResponsive={false}
+              onUnavailable={releaseSpace} className="[&>div:first-child]:mb-1" />
           </div>
         )}
         {collapsed ? children.slice(0, PREVIEW_COUNT) : children}

@@ -4,6 +4,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ACTIVE_SITEMAP_LANGUAGES, getStationCountryName, getStationCountryQuery } from '@workspace/seo-shared/seo-config';
 import { getStationRelatedHeading } from '@workspace/seo-shared/station-page-copy';
+import type { AdSenseUnitProps } from '../src/components/ads/AdSenseUnit';
+import { AD_SLOTS } from '../src/lib/advertising-placements';
 
 const state = vi.hoisted(() => ({ language: 'en', related: vi.fn(), adFree: true, width: 1512 }));
 vi.mock('@/hooks/useSeoRouting', () => ({ useSeoRouting: () => ({
@@ -16,7 +18,11 @@ vi.mock('@/hooks/useTranslation', () => ({ useTranslation: () => ({
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: null, isAuthenticated: false }) }));
 vi.mock('@/hooks/usePremiumStatus', () => ({ usePremiumStatus: () => ({ isPremium: state.adFree, isActive: state.adFree, isLoading: false }) }));
 vi.mock('@/components/ads/DeferredAdSenseUnit', () => ({
-  default: ({ onUnavailable }: { onUnavailable: () => void }) => <button onClick={onUnavailable}>No fill</button>,
+  default: ({ onUnavailable, adSlot, creativeHeight, fullWidthResponsive }: AdSenseUnitProps) => (
+    <button onClick={onUnavailable} data-height={creativeHeight} data-expand={fullWidthResponsive}>
+      {adSlot === AD_SLOTS.catalogFooter ? 'Bottom no fill' : 'No fill'}
+    </button>
+  ),
 }));
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
 vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: (breakpoint = 768) => state.width < breakpoint }));
@@ -79,12 +85,16 @@ it.each([
   [1512, false, 12, true, 'station-content-desktop'],
   [1279, false, 12, false, 'station-content-desktop'],
   [375, false, 12, false, 'station-content-mobile'],
-] as const)('picks one eligible placement at %ipx, ad-free=%s, count=%i, sponsor=%s', (width, adFree, count, sponsor, section) => {
+] as const)('picks one content placement and confines the lower banner to wide screens at %ipx, ad-free=%s, count=%i, sponsor=%s', (width, adFree, count, sponsor, section) => {
   state.width = width;
   state.adFree = adFree;
   const { container } = mountSimilar(count, sponsor);
   expect(Array.from(container.querySelectorAll('[data-ad-section]'), el => el.getAttribute('data-ad-section')))
-    .toEqual(section ? [section] : []);
+    .toEqual([...(section ? [section] : []), ...(!adFree && width >= 1280 ? ['station-after-app'] : [])]);
+  if (!sponsor && section) {
+    expect(screen.getByText('No fill')).toHaveAttribute('data-height', section === 'station-similar' ? '261' : '100');
+    expect(screen.getByText('No fill')).toHaveAttribute('data-expand', 'false');
+  }
   expect(container.querySelectorAll('a h3')).toHaveLength(section === 'station-similar' ? 4 : count);
   expect(Boolean(screen.queryByText('See More'))).toBe(section === 'station-similar' && count > 4);
 });
@@ -96,8 +106,23 @@ it.each(['See More', 'No fill'])('restores all similar stations in order after %
   fireEvent.click(screen.getByText(action));
   expect(Array.from(container.querySelectorAll('a h3'), el => el.textContent)).toEqual(
     Array.from('ABCDEFGHIJKL', letter => 'Radio ' + letter));
-  expect(container.querySelector('[data-ad-section]')).toBe(action === 'No fill' ? null : ad);
+  expect(container.querySelector('[data-ad-section="station-similar"]')).toBe(action === 'No fill' ? null : ad);
+  expect(container.querySelector('[data-ad-section^="station-content-"]')).toBeNull();
   expect(screen.queryByText('See More')).toBeNull();
+});
+
+it('aligns the lower banner with the app promotion and releases only its own space on no-fill', () => {
+  state.adFree = false;
+  const { container } = mountSimilar(6);
+  const bottom = container.querySelector('[data-ad-section="station-after-app"]')!;
+  expect(bottom).toHaveClass('container', 'xl:empty:hidden');
+  expect(bottom.previousElementSibling?.querySelector('.station-app-banner')).toBeInTheDocument();
+  const banner = screen.getByText('Bottom no fill');
+  expect(banner).toHaveAttribute('data-height', '100');
+  expect(banner).toHaveAttribute('data-expand', 'false');
+  fireEvent.click(banner);
+  expect(bottom).toBeEmptyDOMElement();
+  expect(screen.getByText('No fill')).toBeInTheDocument();
 });
 
 it.each(ACTIVE_SITEMAP_LANGUAGES)('%s: uses localized country labels/headings and stable API identities', language => {

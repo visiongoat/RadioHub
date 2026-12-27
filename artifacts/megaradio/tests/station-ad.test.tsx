@@ -9,7 +9,7 @@ vi.mock('@/lib/adsense-runtime', () => ({
   getAdvertisementLabel: () => 'Reklam', isAdSensePage: () => true,
 }));
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
-it('uses an exact cover-height, fluid-width display slot without auto overrides only in the hero', () => {
+it('keeps hero defaults and lets constrained units explicitly opt out of edge-to-edge expansion', () => {
   vi.stubGlobal('IntersectionObserver', undefined);
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
     { width: 300, height: 224, top: 100, bottom: 324, left: 100, right: 400 } as DOMRect);
@@ -18,6 +18,11 @@ it('uses an exact cover-height, fluid-width display slot without auto overrides 
   expect(creative).toHaveStyle({ width: '100%', height: '224px' });
   expect(creative).not.toHaveAttribute('data-ad-format');
   expect(creative).not.toHaveAttribute('data-full-width-responsive');
+  view.rerender(<AdSenseUnit creativeHeight={100} fullWidthResponsive={false} />);
+  const banner = view.container.querySelector('ins');
+  expect(banner).toHaveStyle({ width: '100%', height: '100px' });
+  expect(banner).toHaveAttribute('data-full-width-responsive', 'false');
+  expect(banner).not.toHaveAttribute('data-ad-format');
   view.rerender(<AdSenseUnit />);
   expect(view.container.querySelector('ins')).toHaveAttribute('data-ad-format', 'auto');
   expect(view.container.querySelector('ins')).toHaveAttribute('data-full-width-responsive', 'true');
