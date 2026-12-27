@@ -627,20 +627,29 @@ it.each([true, false])('keeps a single vote, chat and owner action in the intend
     expect(actions).toContainElement(screen.getByTestId('station-share-mobile'));
     expect(actions).not.toContainElement(vote);
     expect(owner[0].closest('.station-owner-footer')).toBeTruthy();
-    const row = container.querySelector('.station-playing-row');
-    const main = container.querySelector('.station-playing-main');
-    fireEvent.click(chat);
-    expect(chat).toHaveAttribute('aria-expanded', 'true');
-    expect(row).toContainElement(chat);
-    expect(main).not.toHaveClass('station-playing-main--with-chat');
-    expect(main).toContainElement(screen.getByTestId('station-playing-cover'));
-    fireEvent.click(chat);
-    expect(chat).toHaveAttribute('aria-expanded', 'false');
   } else {
     expect(actions).toContainElement(vote);
     expect(actions).toContainElement(chat);
     expect(screen.queryByTestId('station-share-mobile')).toBeNull();
     expect(owner[0].closest('.station-about__footer')).toBeTruthy();
     expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('/api/now-playing/'))).toBe(false);
+  }
+
+  const row = container.querySelector('.station-playing-row')!;
+  const player = row.querySelector('.station-playing-column')!;
+  const cover = screen.getByTestId('station-playing-cover');
+  const controls = player.querySelector('.station-playing-transport button')!;
+  const layout = () => [row, player, cover, controls, ...player.querySelectorAll('.station-playing-main, .station-playing-info, .station-playing-volume')]
+    .map(node => [node.className, node.getAttribute('style')]);
+  const initial = layout();
+  for (const open of [true, false]) {
+    fireEvent.click(chat);
+    expect(chat).toHaveAttribute('aria-expanded', String(open));
+    expect(row).toContainElement(chat);
+    expect(player).toContainElement(cover);
+    expect(player).toContainElement(controls);
+    expect(row.querySelector('.station-playing-chat') !== null).toBe(open);
+    expect(row.querySelector('[data-testid="station-desktop-ad-frame"]') !== null).toBe(!open);
+    expect(layout()).toEqual(initial);
   }
 });

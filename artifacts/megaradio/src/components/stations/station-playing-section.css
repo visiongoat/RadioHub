@@ -66,11 +66,15 @@
 }
 .station-playing-volume { flex: 1 1 132px; max-inline-size: 192px; }
 .station-playing-transport .mini-player-favorite img { transform: translateY(.89px); }
-.station-playing-main--with-chat { grid-template-areas: "cover info" "controls controls"; }
-.station-playing-main--with-chat .station-playing-transport { --station-transport-gap: 10px; }
-.station-playing-main--with-chat .station-playing-volume { height: 38px; max-inline-size: 300px; margin-inline-start: auto; }
+.station-playing-row { --station-chat-height: 408px; }
+.station-playing-chat {
+  display: grid;
+  grid-template-rows: var(--station-chat-height);
+  grid-template-columns: minmax(0, 1fr);
+}
 
 @media (max-width: 767px) {
+  .station-playing-row { --station-chat-height: clamp(290px, 45svh, 378px); }
   .station-playing-main {
     grid-template-areas: "cover info" "cover controls" "actions actions";
     grid-template-rows: auto auto auto;
@@ -146,9 +150,7 @@
   .station-playing-info > div:first-child { padding-inline-end: 84px; }
   .station-playing-actions { position: absolute; inset-block-start: -4px; inset-inline-end: 0; gap: 4px; }
   .station-playing-main { column-gap: 25px; min-block-size: 180px; }
-  .station-playing-main--with-chat { column-gap: 30px; }
   .station-playing-controls { margin-block-start: 19px; }
-  .station-playing-main--with-chat .station-playing-controls { margin-block-start: 28px; }
 }
 @media (min-width: 768px) and (max-width: 1279px) {
   /* The fixed md/lg container otherwise stays 768/1024px wide while the
@@ -160,7 +162,7 @@
   main:has(.station-playing-container) .breadcrumb { padding-inline: 0; }
   .station-playing-transport { --station-transport-gap: clamp(12px, 1.5vw, 18px); gap: 18px; }
   .station-playing-volume.playback-volume { max-inline-size: clamp(144px, 17vw, 180px); gap: 14px; padding-inline-end: 18px; }
-  .station-playing-main:not(.station-playing-main--with-chat) { column-gap: clamp(28px, 3.8vw, 42px); }
+  .station-playing-main { column-gap: clamp(28px, 3.8vw, 42px); }
   .station-playing-info h1 { font-size: clamp(26px, 3vw, 32px); line-height: 1.2; }
 }
 
@@ -171,15 +173,31 @@
     inset: 0;
     background: url('./assets/station-glow.svg') -310.095px -287.095px no-repeat;
   }
-  .station-playing-glow--chat { mask-image: linear-gradient(to bottom, #000 68%, transparent); }
-  .station-playing-row { min-height: 351px; padding-block: 28px; }
+}
+@media (min-width: 1024px) {
+  /* The ad, loading state and chat share the same space. Keep the player
+     centered and allow extra height only for unusually long station names. */
+  .station-playing-row {
+    --station-player-padding: 27px;
+    min-height: calc(var(--station-chat-height) + 2 * var(--station-player-padding));
+    padding-block: var(--station-player-padding);
+  }
+  .station-playing-column {
+    /* Full player width, leaving at least 300px for chat and a 20px gap. */
+    flex: 0 0 clamp(57% - 20px, 713px, 100% - 320px);
+  }
+  .station-playing-cover { align-self: center; }
+}
+@media (min-width: 1024px) and (max-width: 1119px) {
+  .station-playing-main { column-gap: 16px; }
+  .station-playing-transport { --station-transport-gap: 10px; gap: 12px; }
+  .station-playing-volume { flex-basis: 110px; }
 }
 /* Below the side-by-side breakpoint the chat follows the same player.
    Keep the cover and transport anchored even while the panel loads. */
 @media (min-width: 768px) and (max-width: 1023px) {
-  .station-playing-container .station-playing-row { min-height: auto; padding-block: 0; }
   .station-playing-column { padding-block: clamp(32px, 4.5vw, 46px); }
-  .station-playing-column + div:has(.station-chat) { padding-block-end: 28px; }
+  .station-playing-chat { padding-block-end: 28px; }
   .station-playing-cover { width: clamp(184px, 23vw, 224px); height: auto; aspect-ratio: 1; align-self: center; }
   .station-playing-info { padding-block-start: 0; }
   .station-playing-controls { margin-block-start: 16px; }
