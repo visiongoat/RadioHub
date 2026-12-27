@@ -563,7 +563,7 @@ app.use('/api/stream', forwardApiRequest(streamServiceProxy));
   // case the SSR template falls back to its original `/src/main.tsx` tag —
   // safe because dev only runs the SSR path against the Vite dev server
   // anyway (which DOES serve `/src/main.tsx`).
-  interface ProdAssetTags { scripts: string; styles: string; preloads: string; recovery: string; routePreloads?: Record<string, string>; }
+  interface ProdAssetTags { scripts: string; styles: string; preloads: string; recovery: string; cast?: string; routePreloads?: Record<string, string>; }
   let prodAssetTagsCache: ProdAssetTags | null = null;
   function getProdAssetTags(): ProdAssetTags {
     if (prodAssetTagsCache !== null) return prodAssetTagsCache;
@@ -579,7 +579,10 @@ app.use('/api/stream', forwardApiRequest(streamServiceProxy));
       const styles = Array.from(html.matchAll(/<link\b[^>]*\brel="stylesheet"[^>]*\bhref="\/assets\/[^"]+\.css"[^>]*>/g)).map(m => m[0]).join('\n    ');
       const preloads = Array.from(html.matchAll(/<link\b[^>]*\brel="modulepreload"[^>]*>/g)).map(m => m[0]).join('\n    ');
       const recovery = html.match(/<script\b[^>]*\bid="app-load-recovery"[^>]*>[\s\S]*?<\/script>/)?.[0] || '';
-      prodAssetTagsCache = { scripts, styles, preloads, recovery };
+      // Direct station visits receive the SSR shell rather than Vite's HTML.
+      // Carry over only the named, deferred sender bootstrap.
+      const cast = html.match(/<script\b[^>]*\bid="mega-cast-bootstrap"[^>]*>[\s\S]*?<\/script>/)?.[0] || '';
+      prodAssetTagsCache = { scripts, styles, preloads, recovery, cast };
       // Optional across rolling upgrades/dev: missing manifest must not discard
       // the valid entry script/CSS tags or prevent rendering the site.
       try {
@@ -873,6 +876,7 @@ app.use('/api/stream', forwardApiRequest(streamServiceProxy));
     ${prodTags.styles}
     ${prodTags.preloads}
     ${prodTags.routePreloads?.[pageType] || ''}
+    ${prodTags.cast || ''}
     <style>
       body { font-family: 'Ubuntu', system-ui, sans-serif; margin: 0; padding: 0; background-color: #0a0a0a; color: #ffffff; line-height: 1.5; }
       *, *::before, *::after { box-sizing: border-box; }

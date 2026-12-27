@@ -138,3 +138,24 @@ it('copies the early recovery script into production SSR before build assets', (
   expect(source.indexOf('${prodTags.recovery}')).toBeLessThan(source.indexOf('${prodTags.scripts'));
   expect(readFileSync('src/main.tsx', 'utf8')).not.toContain("window.addEventListener('vite:preloadError'");
 });
+
+it('includes the Cast sender on direct SSR visits and loads it only once on an early tap', () => {
+  const source = readFileSync('../api-server/src/index-web.ts', 'utf8');
+  expect(source).toContain('id="mega-cast-bootstrap"');
+  expect(source).toContain("${prodTags.cast || ''}");
+  const bootstrap = html.match(/<script id="mega-cast-bootstrap">([\s\S]*?)<\/script>/)![1];
+  const target = new EventTarget();
+  let idle!: () => void;
+  const requestIdleCallback = (task: () => void) => { idle = task; };
+  const appendChild = vi.fn();
+  runInNewContext(bootstrap, {
+    window: Object.assign(target, { isSecureContext: true, requestIdleCallback }),
+    document: { createElement: () => ({}), head: { appendChild } },
+    navigator: { presentation: {} }, Event, requestIdleCallback,
+  });
+  expect(appendChild).not.toHaveBeenCalled();
+  target.dispatchEvent(new Event('mega:cast-request'));
+  expect(appendChild.mock.calls[0][0].src).toContain('cast_sender.js?loadCastFramework=1');
+  idle();
+  expect(appendChild).toHaveBeenCalledTimes(1);
+});

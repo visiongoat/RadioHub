@@ -17,7 +17,18 @@ export function buildPublicRoutePreloads(manifest: FrontendManifest, existingTag
   const existing = new Set([...existingTags.matchAll(/(?:src|href)="\/([^"<>]+)"/g)].map(match => match[1]));
   const result: Record<string, string> = {};
   for (const [pageType, entry] of Object.entries(publicEntries)) {
-    if (!manifest[entry]) continue;
+    let route = entry;
+    // A shared dynamic station chunk can be keyed by its output name instead
+    // of [id].tsx. Identify it by its own imports, without preloading them.
+    if (!manifest[route] && pageType === 'station') {
+      const candidates = Object.keys(manifest).filter(key => {
+        const imports = manifest[key]?.dynamicImports;
+        return Array.isArray(imports) && imports.includes('src/components/stations/station-live-chat.tsx')
+          && imports.includes('src/components/stations/mobile-station-songs.tsx');
+      });
+      if (candidates.length === 1) route = candidates[0];
+    }
+    if (!manifest[route]) continue;
     const visited = new Set<string>();
     const files = new Set<string>(existing);
     const hints: string[] = [];
@@ -37,7 +48,7 @@ export function buildPublicRoutePreloads(manifest: FrontendManifest, existingTag
       if (Array.isArray(chunk.css)) chunk.css.forEach(css => hint(css, 'style'));
       if (Array.isArray(chunk.imports)) chunk.imports.forEach(visit);
     };
-    visit(entry);
+    visit(route);
     visit('src/components/layout/radio-header.tsx');
     result[pageType] = hints.join('\n    ');
   }
