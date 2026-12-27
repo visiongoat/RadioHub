@@ -15,6 +15,8 @@ it("keeps test sends separate and requires review of guest count, language and p
     targetDeviceIds: [], stationId: null, acceptedCount: 0 }];
   const segments = [
     { platform: "ios", kind: "members", language: null, devices: 4, status: "eligible" },
+    { platform: "ios", kind: "members", language: "en", devices: 6, status: "member-unconfirmed" },
+    { platform: "android", kind: "members", language: "fr", devices: 9, status: "member-off" },
     { platform: "android", kind: "guests", language: "tr", devices: 2, status: "eligible" },
     { platform: "android", kind: "guests", language: null, devices: 1, status: "eligible" },
     { platform: "android", kind: "guests", language: "tr", devices: 7, status: "unconfirmed" },
@@ -23,6 +25,8 @@ it("keeps test sends separate and requires review of guest count, language and p
   request.mockImplementation(async () => Response.json({ campaigns, targets: [], audiences: { platforms: [], segments } }));
   render(<QueryClientProvider client={client}><PushCampaigns /></QueryClientProvider>);
   await screen.findByText("7 eligible");
+  screen.getByText("No member consent");
+  screen.getByText("Campaigns off");
   fireEvent.click(screen.getByText("Schedule or test"));
   const audience = screen.getByLabelText(/^Audience/);
   expect((audience as HTMLSelectElement).value).toBe("test");
