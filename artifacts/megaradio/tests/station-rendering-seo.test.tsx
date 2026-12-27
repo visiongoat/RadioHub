@@ -609,8 +609,8 @@ it.each([true, false])('keeps a single vote, chat and owner action in the intend
   const { container } = mount();
   await act(async () => { finish(Response.json(station)); });
   const vote = screen.getByTestId('button-vote-station');
-  const chat = screen.getByRole('button', { name: 'Live chat' });
-  const actions = screen.getByTestId('station-playing-actions');
+  const chat = screen.getByRole('button', { name: mobile ? 'Live chat' : 'Minimize chat' });
+  expect(chat).toHaveAttribute('aria-expanded', String(!mobile));
   const owner = container.querySelectorAll('.station-about__owner');
   expect(owner).toHaveLength(1);
   // Premium membership hides advertising without relocating station information.
@@ -621,6 +621,7 @@ it.each([true, false])('keeps a single vote, chat and owner action in the intend
   expect(container.querySelector('.station-playing-container .station-about__apps')).toBeNull();
   expect(container.querySelector('[data-testid="station-desktop-ad-frame"] [data-ad]')).toBeNull();
   if (mobile) {
+    const actions = screen.getByTestId('station-playing-actions');
     expect(vote).toHaveTextContent('907');
     expect(vote.closest('.station-playing-info')).toBeTruthy();
     expect(chat.closest('.station-playing-info')).toBeTruthy();
@@ -628,8 +629,10 @@ it.each([true, false])('keeps a single vote, chat and owner action in the intend
     expect(actions).not.toContainElement(vote);
     expect(owner[0].closest('.station-owner-footer')).toBeTruthy();
   } else {
-    expect(actions).toContainElement(vote);
-    expect(actions).toContainElement(chat);
+    expect(screen.getByTestId('station-share-desktop').nextElementSibling).toBe(vote);
+    expect(vote).toHaveClass('station-playing-vote-disc');
+    expect(container.querySelector('.station-chat-trigger')).toBeNull();
+    expect(chat).toHaveClass('station-chat-handle');
     expect(screen.queryByTestId('station-share-mobile')).toBeNull();
     expect(owner[0].closest('.station-about__footer')).toBeTruthy();
     expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('/api/now-playing/'))).toBe(false);
@@ -642,14 +645,21 @@ it.each([true, false])('keeps a single vote, chat and owner action in the intend
   const layout = () => [row, player, cover, controls, ...player.querySelectorAll('.station-playing-main, .station-playing-info, .station-playing-volume')]
     .map(node => [node.className, node.getAttribute('style')]);
   const initial = layout();
-  for (const open of [true, false]) {
+  for (const open of [mobile, !mobile]) {
     fireEvent.click(chat);
     expect(chat).toHaveAttribute('aria-expanded', String(open));
     expect(row).toContainElement(chat);
+    expect(screen.getAllByTestId('chromecast-button')).toHaveLength(1);
+    expect(screen.getByTestId('button-vote-station')).toBe(vote);
     expect(player).toContainElement(cover);
     expect(player).toContainElement(controls);
-    expect(row.querySelector('.station-playing-chat') !== null).toBe(open);
-    expect(row.querySelector('[data-testid="station-desktop-ad-frame"]') !== null).toBe(!open);
+    const panel = row.querySelector('.station-playing-chat');
+    expect(Boolean(panel)).toBe(!mobile || open);
+    if (!mobile) {
+      expect(panel?.hasAttribute('data-compact')).toBe(!open);
+      expect(chat).toHaveAccessibleName(open ? 'Minimize chat' : 'Expand chat');
+    }
+    expect(row.querySelector('[data-testid="station-desktop-ad-frame"] [data-ad]')).toBeNull();
     expect(layout()).toEqual(initial);
   }
 });

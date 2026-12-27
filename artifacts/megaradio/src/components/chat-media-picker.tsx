@@ -1,5 +1,5 @@
 import './chat-media-picker.css';
-import { useEffect, useId, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Search, X } from 'lucide-react';
 import { getChatMediaCopy } from '@/lib/chat-media-copy';
@@ -25,7 +25,8 @@ export function MessageGif({ reference, language }: { reference: string; languag
   </div>;
 }
 
-export function ChatMediaPicker({ language, disabled, onEmoji, onGif, onClose }: {
+export function ChatMediaPicker({ language, disabled, onEmoji, onGif, onClose, closeIcon }: {
+  closeIcon?: ReactNode;
   language: string; disabled: boolean; onEmoji?: (emoji: string) => void; onGif?: (gif: ChatGif) => void; onClose: () => void;
 }) {
   const copy = getChatMediaCopy(language);
@@ -85,7 +86,7 @@ export function ChatMediaPicker({ language, disabled, onEmoji, onGif, onClose }:
         <button ref={emojiTab} type="button" role="tab" id={`${id}-emoji-tab`} aria-controls={`${id}-emoji-panel`} aria-selected={tab === 'emoji'} tabIndex={tab === 'emoji' ? 0 : -1} onClick={() => changeTab('emoji')}>Emoji</button>
         {gifsAvailable && <button ref={gifTab} type="button" role="tab" id={`${id}-gif-tab`} aria-controls={`${id}-gif-panel`} aria-selected={tab === 'gif'} tabIndex={tab === 'gif' ? 0 : -1} onClick={() => changeTab('gif')}>GIF</button>}
       </div>}
-      <button type="button" className="chat-media-close" aria-label={copy.close} onClick={onClose}><X size={18} /></button>
+      <button type="button" className="chat-media-close" aria-label={copy.close} onClick={onClose}>{closeIcon ?? <X size={18} />}</button>
     </div>
     {tab === 'emoji' ? <div role="tabpanel" id={`${id}-emoji-panel`} aria-labelledby={`${id}-emoji-tab`} className="chat-emoji-grid">
       {emojis.map(emoji => <button key={emoji} type="button" disabled={disabled} aria-label={emoji} onClick={() => onEmoji?.(emoji)}>{emoji}</button>)}

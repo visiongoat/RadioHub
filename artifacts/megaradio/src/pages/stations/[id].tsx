@@ -1,7 +1,8 @@
 import {PlaybackSubtitle,playbackTrack} from '@/components/playback-subtitle';
 import { useRoute, Link, useLocation, useSearch } from "wouter";
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { useState, useEffect, lazy, Suspense, memo, useCallback, useMemo, useRef } from "react";
+import { createRef, useState, useEffect, lazy, Suspense, memo, useCallback, useMemo, useRef } from "react";
+import type { StationChatDraft } from '@/components/stations/station-live-chat';
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogTrigger } from '@/components/ui/dialog';
 import ownerIcon from '@/components/stations/assets/owner.svg';
@@ -34,7 +35,7 @@ import { StationAdBanner } from '@/components/stations/station-ad-banner';
 import { StationAppDownloads, StationAppBanner } from '@/components/stations/station-app-downloads';
 import { StationEditorial } from '@/components/stations/station-editorial';
 import { StationPlaybackReportButton } from '@/components/stations/station-playback-report';
-import { RotateCcw, X } from 'lucide-react';
+import { ChevronRight, RotateCcw, X } from 'lucide-react';
 import { getStationEditorial } from '@workspace/seo-shared/station-editorial';
 import { genreDisplayName } from '@workspace/seo-shared/genre-localization';
 import shareIcon from "@assets/sharebutton.png";
@@ -203,6 +204,7 @@ interface Station {
 
 export default function StationDetails({ selectedCountry }: { selectedCountry?: string }) {
   const isMobile = useIsMobile();
+  const stackedChat = useIsMobile(1024);
   const wideStationGrid = !useIsMobile(1280);
   // Use useSeoRouting to get cleanPath which handles ALL translated URLs automatically
   const { cleanPath, getLocalizedUrl, navigateWithLanguage } = useSeoRouting();
@@ -330,9 +332,16 @@ export default function StationDetails({ selectedCountry }: { selectedCountry?: 
   const stationEditorial = getStationEditorial(station, language, window.location.pathname);
   const [chatStationId, setChatStationId] = useState<string | null>(null);
   const chatTrigger = useRef<HTMLButtonElement>(null);
-  const chatOpen = Boolean(station && chatStationId === station._id);
+  const [chatCollapsed, setChatCollapsed] = useState(false);
+  const dockToggle = useRef<HTMLButtonElement>(null);
   const chatAvailable = /^[a-f0-9]{24}$/i.test(station?._id ?? '');
+  const docked = chatAvailable && !stackedChat;
+  const chatOpen = docked || Boolean(station && chatStationId === station._id);
+  const microChat = docked && chatCollapsed;
   const requestedChat = chatAvailable && new URLSearchParams(search).get('chat') === '1' ? station?._id : undefined;
+  const chatToggleLabel = microChat
+    ? t('chat_dock_expand', language === 'tr' ? 'Sohbeti genişlet' : 'Expand chat')
+    : t('chat_dock_minimize', language === 'tr' ? 'Sohbeti daralt' : 'Minimize chat');
   const chatLabel = t('station_live_chat', language === 'tr' ? 'Canlı sohbet' : 'Live chat');
 
   useEffect(() => {
@@ -340,7 +349,10 @@ export default function StationDetails({ selectedCountry }: { selectedCountry?: 
   }, [identifier]);
 
   useEffect(() => {
-    if (requestedChat) setChatStationId(requestedChat);
+    if (requestedChat) {
+      setChatStationId(requestedChat);
+      setChatCollapsed(false);
+    }
   }, [identifier, requestedChat]);
 
   // Task #371: publish the station name into the layout breadcrumb so the
@@ -438,6 +450,8 @@ export default function StationDetails({ selectedCountry }: { selectedCountry?: 
 
 
   const { vote, owner } = useStationVote(station?._id ?? '', true);
+  // A narrower viewport can unmount the room. Keep its draft in memory only for this account and station.
+  const chatDraft = useMemo(() => createRef<StationChatDraft>(), [station?._id, owner]);
   const totalVotes = vote?.votes ?? station?.votes ?? 0;
   const isCurrentStationPlaying = currentStation?._id === station?._id && isPlaying;
   const pageStationMeta = currentStation?._id === station?._id ? stationMeta : null;
@@ -517,7 +531,12 @@ export default function StationDetails({ selectedCountry }: { selectedCountry?: 
     );
   }
 
-  const chatButton = chatAvailable && (
+  const closeChat = () => {
+    setChatStationId(null);
+    if (docked) setChatCollapsed(true);
+    requestAnimationFrame(() => (docked ? dockToggle : chatTrigger).current?.focus({ preventScroll: true }));
+  };
+  const chatButton = chatAvailable && stackedChat && (
     <button type="button" ref={chatTrigger}
       className="station-chat-trigger"
       data-invite={!chatOpen || undefined}
@@ -528,7 +547,7 @@ export default function StationDetails({ selectedCountry }: { selectedCountry?: 
     </button>
   );
   const castButton = !isStationInformationPage(station) && (station.urlResolved || station.url) && (
-    <StationCastButton key={station._id} station={station} metadata={pageStationMeta} accountId={owner}
+    <StationCastButton key={`cast-${station._id}`} station={station} metadata={pageStationMeta} accountId={owner}
       genre={stationTags.length ? genreDisplayName(genreByTag.get(genreTagKey(stationTags[0])) ??
         { name: stationTags[0], slug: stationTags[0] }, language) : undefined} />
   );
@@ -735,10 +754,12 @@ export default function StationDetails({ selectedCountry }: { selectedCountry?: 
                       <StationTrackLinks track={pageTrack} />
                       {!isMobile && castButton}
                       <button type="button" onClick={handleShare}
-                        className="shrink-0 rounded-full hover:opacity-80"
+                        className="shrink-0 rounded-full hover:opacity-80" data-testid="station-share-desktop"
                         title={controlLabels.share} aria-label={controlLabels.share}>
                         <img src={shareIcon} alt="" width={26} height={26} />
                       </button>
+                      {!isMobile && <VoteButton key={`vote-${station._id}`} stationId={station._id} label={controlLabels.vote}
+                        appearance="disc" className="station-playing-vote station-playing-vote-disc" />}
                     </div>
 
                   </div>
@@ -751,7 +772,7 @@ export default function StationDetails({ selectedCountry }: { selectedCountry?: 
                     </div>
                     <StationStreamAvailability station={station} language={language} />
                   </div>
-                  <div className="station-playing-action-bar">
+                  {stackedChat && <div className="station-playing-action-bar">
                     <div className="station-playing-mobile-links md:hidden">
                       <StationTrackLinks track={pageTrack} />
                       {isMobile && castButton}
@@ -765,51 +786,53 @@ export default function StationDetails({ selectedCountry }: { selectedCountry?: 
                             <img src="/icons/playing-section/share-arrow-mobile.svg" alt="" width={14} height={14} />
                           </span>
                         </button>
-                      ) : (
-                        <>
-                          <VoteButton key={station._id} stationId={station._id} label={controlLabels.vote} appearance="plain"
-                            className="size-9 station-playing-vote" />
-                          {chatButton}
-                        </>
-                      )}
+                      ) : chatButton}
                     </div>
-                  </div>
+                  </div>}
                 </div>
 
                 </div>
-                {chatOpen ? (
-                  <div className="station-playing-chat min-w-0 flex-1 px-2 pb-2 md:p-0">
-                  <Suspense fallback={<div role="status" className="grid h-full place-items-center rounded-lg bg-[#262626] text-white">{t('general_loading', 'Loading…')}</div>}>
-                    <StationLiveChat key={station._id} stationId={station._id} onClose={() => {
-                      setChatStationId(null);
-                      requestAnimationFrame(() => chatTrigger.current?.focus({ preventScroll: true }));
-                    }} />
-                  </Suspense>
-                  </div>
-                ) : (
-                /* Desktop Ad Space */
-                <div className={isAdFree ? 'mt-4 text-center sm:mt-0 hidden lg:block' : 'mt-4 text-center sm:mt-0 hidden lg:grid'}
-                  data-testid="station-desktop-ad-frame"
-                  style={isAdFree ? undefined : { width: 'clamp(224px, 25%, 300px)', flexShrink: 0, gridTemplateRows: 'minmax(224px, auto)', alignItems: 'center' }}>
-                  <div style={isAdFree ? undefined : { minHeight: '224px' }}>
-                    {showAdvertisements && (advertisements && advertisements.some((ad: any) => ad.position === 'desktop_sidebar' && ad.isActive) ? (
-                      <Suspense fallback={<div className="bg-gray-800 rounded flex items-center justify-center text-gray-400 w-[218px] h-[218px] flex-none animate-pulse" />}>
-                        <AdCarousel
-                          ads={advertisements}
-                          position="desktop_sidebar"
-                          autoSwitchInterval={DIRECT_AD_ROTATION_MS}
-                          placeholderText={t('general_ad_space', 'Ad Space')}
-                          fallback={<AdSenseUnit adSlot={AD_SLOTS.stationSidebar} creativeHeight={224} />}
-                        />
+                <div className="station-playing-side min-w-0 flex-1">
+                  {!stackedChat && (!chatOpen || (microChat && wideStationGrid && showAdvertisements)) && (
+                    <div className={isAdFree ? 'mt-4 text-center sm:mt-0 hidden lg:block' : 'mt-4 text-center sm:mt-0 hidden lg:grid'}
+                      data-testid="station-desktop-ad-frame"
+                      style={isAdFree ? undefined : { width: 'clamp(224px, 25%, 300px)', flexShrink: 0, gridTemplateRows: 'minmax(224px, auto)', alignItems: 'center' }}>
+                      <div style={isAdFree ? undefined : { minHeight: '224px' }}>
+                        {showAdvertisements && (advertisements && advertisements.some((ad: any) => ad.position === 'desktop_sidebar' && ad.isActive) ? (
+                          <Suspense fallback={<div className="bg-gray-800 rounded flex items-center justify-center text-gray-400 w-[218px] h-[218px] flex-none animate-pulse" />}>
+                            <AdCarousel
+                              ads={advertisements}
+                              position="desktop_sidebar"
+                              autoSwitchInterval={DIRECT_AD_ROTATION_MS}
+                              placeholderText={t('general_ad_space', 'Ad Space')}
+                              fallback={<AdSenseUnit adSlot={AD_SLOTS.stationSidebar} creativeHeight={224} />}
+                            />
+                          </Suspense>
+                        ) : (
+                          <Suspense fallback={<div className="bg-gray-800 rounded flex items-center justify-center text-gray-400 w-full h-[224px] flex-none animate-pulse" />}>
+                            <AdSenseUnit adSlot={AD_SLOTS.stationSidebar} creativeHeight={224} />
+                          </Suspense>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {chatOpen && (
+                    <div key="room" className="station-playing-chat min-w-0 px-2 pb-2 md:p-0" data-compact={microChat || undefined}>
+                      {docked && (
+                        <button ref={dockToggle} type="button" className="station-chat-handle"
+                          title={chatToggleLabel} aria-label={chatToggleLabel}
+                          aria-expanded={!microChat} aria-controls="station-live-chat"
+                          onClick={() => microChat ? setChatCollapsed(false) : closeChat()}>
+                          <ChevronRight size={17} strokeWidth={2.5} aria-hidden="true" />
+                        </button>
+                      )}
+                      <Suspense fallback={<div id="station-live-chat" role="status" className="grid h-full place-items-center rounded-lg bg-[#262626] text-white">{t('general_loading', 'Loading…')}</div>}>
+                        <StationLiveChat key={station._id} stationId={station._id} onClose={closeChat}
+                          docked={docked} compact={microChat} draft={chatDraft} />
                       </Suspense>
-                    ) : (
-                      <Suspense fallback={<div className="bg-gray-800 rounded flex items-center justify-center text-gray-400 w-full h-[224px] flex-none animate-pulse" />}>
-                        <AdSenseUnit adSlot={AD_SLOTS.stationSidebar} creativeHeight={224} />
-                      </Suspense>
-                    ))}
-                  </div>
+                    </div>
+                  )}
                 </div>
-                )}
               </div>
             </div>
           </div>

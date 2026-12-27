@@ -9,8 +9,10 @@ const PROMPT_RECHECK_MS = 1000;
 const ACTIVITY_EVENTS = ['pointerdown', 'keydown', 'scroll'] as const;
 const BLOCKING_SURFACES = [
   '[role="dialog"][data-state="open"]', '[role="alertdialog"][data-state="open"]', 'dialog[open]',
-  '[data-country-dropdown]', '[data-testid="hero-search-backdrop"]', '#station-live-chat',
-  '[aria-controls="station-live-chat"][aria-expanded="true"]', '.web-chat-dock[data-expanded="true"]:not([hidden])',
+  '[data-country-dropdown]', '[data-testid="hero-search-backdrop"]', '#station-live-chat:not([data-docked])',
+  // Desktop rooms now open automatically. Only an active conversation blocks the guest offer.
+  '#station-live-chat[data-docked]:is(:focus-within, :hover)',
+  '[aria-controls="station-live-chat"][aria-expanded="true"]:not(.station-chat-handle)', '.web-chat-dock[data-expanded="true"]:not([hidden])',
 ].join(',');
 const PREFERENCE_EVENT = 'megaradio:signup-prompt-preference';
 

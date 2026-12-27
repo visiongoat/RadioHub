@@ -181,6 +181,21 @@ it.each([false, true])('uses a single signup dialog on the detail page after cha
   expectNoPrompt();
 });
 
+it('lets the guest prompt run when the always-open desktop room is idle', () => {
+  state.path = '/station/radio-one';
+  render(<><GlobalPlayer />
+    <button className="station-chat-handle" aria-expanded="true" aria-controls="station-live-chat" />
+    <div id="station-live-chat" data-docked><input aria-label="Draft" /></div>
+  </>);
+  const input = screen.getByLabelText('Draft');
+  input.focus();
+  advance(policy.SIGNUP_MODAL_DELAY_MS * 2);
+  expectNoPrompt();
+  input.blur();
+  advance(1000);
+  expect(screen.getByTestId('ask-to-signup-modal')).toBeInTheDocument();
+});
+
 it('offers free members the plan page without a signup prompt or a playback action', () => {
   state.auth.user = { _id: 'free-a' };
   state.auth.isAuthenticated = true;
