@@ -131,3 +131,16 @@ it('takes the header selection for similar stations without changing the source 
   expect(state.related).toHaveBeenLastCalledWith(seed, 'all', 'country-fixture');
   expect(screen.getByRole('heading', { name: getStationRelatedHeading('en', 'country', getStationCountryName(seed, 'en')) })).toBeInTheDocument();
 });
+
+it('formats niche genre slugs when the slim catalogue has no display name', () => {
+  state.language = 'tr';
+  const jazz = { ...seed, country: 'Türkiye', countryCode: 'TR', tags: 'smooth-jazz,jazz' };
+  state.related.mockReturnValue({
+    allSimilarStations: [{ ...jazz, _id: 'line', name: 'Radio Line', state: 'Bursa' }],
+    allCountryStations: [],
+  });
+  const { container } = mount(jazz);
+  const label = container.querySelector('.station-card-location');
+  expect(label).toHaveTextContent('Smooth jazz');
+  expect(label).toHaveAttribute('title', 'Smooth jazz · Türkiye, Bursa');
+});

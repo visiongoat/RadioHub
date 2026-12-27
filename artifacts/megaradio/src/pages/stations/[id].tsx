@@ -132,7 +132,10 @@ const RelatedStationSubtitle = memo(function RelatedStationSubtitle({ station, l
     const shared = similarTo?.genres.filter(genre => genres.includes(genre));
     const slug = shared?.length ? shared[Math.floor(index / 2) % shared.length] : genres[0];
     if (slug) {
-      const genre = genreDisplayName({ slug }, language);
+      // Slim station rows only carry slugs. Keep niche genres readable
+      // when the localization table doesn't have a display name.
+      const name = slug.replace(/-/g, ' ').trim();
+      const genre = genreDisplayName({ slug, name: name.charAt(0).toUpperCase() + name.slice(1) }, language);
       return <p className="station-card-location" title={[genre, location].filter(Boolean).join(' · ')}>{genre}</p>;
     }
   }
