@@ -2,6 +2,7 @@ import { lazy } from "react";
 
 // Lazy load admin components for better code splitting
 export const AdminDashboard = lazy(() => import("@/pages/admin/dashboard"));
+export const AdminPushCampaigns = lazy(() => import("@/pages/admin/push-campaigns"));
 export const Stations = lazy(() => import("@/pages/stations"));
 export const AdminStationSlugs = lazy(() => import("@/pages/admin-station-slugs"));
 export const AdminDuplicates = lazy(() => import("@/pages/admin/duplicates"));
