@@ -199,3 +199,71 @@ test('scheduled delivery claims a draft once and rechecks the exact recipients a
     await fixture.close();
   }
 });
+
+test('iOS version filter uses the native build, never estimates an unknown version and rechecks upgrades', {
+  skip: !process.env.PG_TEST_DATABASE_URL,
+}, async () => {
+  const fixture = await createNativePostgresFixture('pushversions');
+  const { iosPushBuild, registerMobilePush } = await import('../src/data/mobile-push-registration');
+  try {
+    assert.equal(iosPushBuild('ios','MegaRadio/51 CFNetwork/3896.200.61 Darwin/27.2.0'), 51);
+    assert.equal(iosPushBuild('android','MegaRadio/51 CFNetwork/3896.200.61 Darwin/27.2.0'), null);
+    for (const ua of [undefined, 'MegaRadio/51', 'Other/51 CFNetwork/123', 'MegaRadio/1.0.80 CFNetwork/234']) {
+      assert.equal(iosPushBuild('ios', ua), null);
+    }
+    await fixture.insert('users', { id: 'ios-user', username: 'ios-user', email: 'ios@example.invalid', fullName: 'iOS' });
+    const register = (id: string, iosBuild: number | null) => registerMobilePush({
+      token: 'ExpoPushToken[' + id + ']', userId: 'ios-user', platform: 'ios', tokenType: 'expo', language: 'tr', iosBuild,
+    });
+    for (const b of [9,51,52,60,101,null]) await register('ios-' + b, b);
+    const { id } = await savePushDraft(draft);
+    const selection = { platform: 'ios' as const, language: 'tr', beforeIosBuild: 52, expectedCount: 2 };
+    assert.equal(await schedulePushCampaign(id, selection, new Date()), 'scheduled');
+    await register('ios-9', 60);
+    await register('ios-null', 51);
+    await sendNextCampaign(async (_action, payload: any) => {
+      assert.deepEqual(payload.map((p: any) => p.to), ['ExpoPushToken[ios-51]']);
+      return { data: [{ status: 'ok', id: 'ios-51-ticket' }] };
+    });
+    const [result] = await listPushCampaigns();
+    assert.equal(result.beforeIosBuild, 52);
+    assert.equal(result.skippedCount, 1);
+    assert.equal(result.remainingIos, null);
+    assert.deepEqual(result.delivery.map((d: any) => d.iosBuild), [9,51]);
+  } finally { await fixture.close(); }
+});
+
+test('one iOS follow-up excludes everyone already targeted, Android and guests without consent', {
+  skip: !process.env.PG_TEST_DATABASE_URL,
+}, async () => {
+  const fixture = await createNativePostgresFixture('pushextend');
+  const { extendIosCampaign } = await import('../src/services/admin-push-campaigns');
+  const { registerMobilePush } = await import('../src/data/mobile-push-registration');
+  const send = async (_action: string, batch: any) => ({
+    data: batch.map((m: any) => ({ status: 'ok', id: m.data.deliveryId })),
+  });
+  try {
+    await fixture.insert('users', { id:'already', username:'already', fullName:'Already', email:'a@example.invalid' });
+    const member = { userId: 'already', platform: 'ios' as const, tokenType:'expo', token:'ExpoPushToken[first]' };
+    await registerMobilePush(member);
+    const { id } = await savePushDraft(draft);
+    assert.equal(await schedulePushCampaign(id, { platform:'ios', language:null, expectedCount:1 }, new Date()), 'scheduled');
+    await sendNextCampaign(send);
+    await registerMobilePush({ ...member, token:'ExpoPushToken[second-phone]' });
+    const guest = { ...member, userId:null, token:'ExpoPushToken[guest]', installation:'a'.repeat(64), guestOptIn:true };
+    await registerMobilePush(guest);
+    await registerMobilePush({ ...guest, token:'ExpoPushToken[other]', installation:'b'.repeat(64), platform:'android' });
+    await registerMobilePush({ ...guest, token:'ExpoPushToken[off]', installation:'c'.repeat(64), guestOptIn:false });
+    assert.equal((await listPushCampaigns())[0].remainingIos, 1);
+    assert.equal(await extendIosCampaign(id, 2), false);
+    assert.deepEqual((await Promise.all([extendIosCampaign(id,1),extendIosCampaign(id,1)])).sort(), [false,true]);
+    await sendNextCampaign(async (action, batch: any) => {
+      assert.deepEqual(batch.map((m: any) => [m.to,m.data.type,m.body]), [[guest.token,'admin_push_guest','Test device']]);
+      return send(action, batch);
+    });
+    const results = await listPushCampaigns();
+    assert.equal(results.length, 2);
+    assert.equal(results.find(row => row.id === id).remainingIos, 0);
+    assert.equal(results.find(row => row.continuationOf === id).acceptedCount, 1);
+  } finally { await fixture.close(); }
+});

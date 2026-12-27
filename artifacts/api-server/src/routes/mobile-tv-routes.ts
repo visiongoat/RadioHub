@@ -1,5 +1,5 @@
 import {parseTvDeviceCommand} from '../utils/tv-device-command';
-import type { Express, Request } from "express";
+import type { Express } from "express";
 import { stationVisibilityFields } from '../utils/station-visibility';
 import { findActiveAuthToken, revokeAuthToken, revokeUserAuthTokens } from '../data/auth-token-store';
 import { logger } from '../utils/logger';
@@ -8,21 +8,11 @@ import CacheManager from '../cache';
 import { publicStationCache } from '../public-station-cache';
 import { publicStationResponseCache } from '../middleware/public-station-cache';
 import { pgFindUserById, pgUserFollowCounts } from '../data/postgres-user-store';
-import { activateTvLogin,cleanupTvState,createTvCode,deactivatePushToken,enqueueCastCommand,findTvDevice,getCastNowPlaying,getTvCode,listTvDevices,pollCastCommand,saveCastNowPlaying,savePushToken,touchTvDevice,unpairTvDevice } from '../data/postgres-tv-store';
+import { activateTvLogin,cleanupTvState,createTvCode,enqueueCastCommand,findTvDevice,getCastNowPlaying,getTvCode,listTvDevices,pollCastCommand,saveCastNowPlaying,touchTvDevice,unpairTvDevice } from '../data/postgres-tv-store';
 import { expireCastSessions } from '../data/postgres-cast-store';
 import { getPostgresPool } from '../postgres-runtime';
 import { resolveToDbName } from '../utils/normalize-country';
-import { normalizePushLocale, recordCampaignOpen } from '../services/admin-push-campaigns';
-
-async function pushRegistrationOwner(req: Request): Promise<string | null | undefined> {
-  const authorization = req.get('authorization');
-  if (authorization !== undefined) {
-    const bearer = authorization.match(/^Bearer (\S+)$/i)?.[1];
-    return bearer ? (await findActiveAuthToken(bearer))?.userId : undefined;
-  }
-  const session = req.session as typeof req.session & { userId?: string; passport?: { user?: string } };
-  return session?.userId || session?.passport?.user || null;
-}
+import { registerMobilePushRoutes } from './mobile-push-routes';
 
 export function registerMobileTvRoutes(app: Express, deps: any) {
   app.use('/api/tv/init', publicStationResponseCache);
@@ -244,80 +234,7 @@ If you have any questions about this privacy policy or our data practices, pleas
     });
   });
 
-  // ==================== Push Notification Token Management ====================
-
-  app.post("/api/user/push-token", async (req, res) => {
-    try {
-      const { token, platform, deviceName, country, language, tokenType } = req.body;
-
-      if (!token || !platform) {
-        return void res.status(400).json({ success: false, message: "token and platform are required" });
-      }
-
-      if (!['ios', 'android'].includes(platform)) {
-        return void res.status(400).json({ success: false, message: "platform must be 'ios' or 'android'" });
-      }
-
-      const resolvedUserId = await pushRegistrationOwner(req);
-      if (resolvedUserId === undefined) {
-        return void res.status(401).json({ success: false, message: 'Sign in again to register notifications.' });
-      }
-
-      let detectedTokenType = tokenType || 'expo';
-      if (!tokenType) {
-        if (token.startsWith('ExponentPushToken[') || token.startsWith('ExpoPushToken[')) {
-          detectedTokenType = 'expo';
-        } else if (platform === 'ios') {
-          detectedTokenType = 'apns';
-        } else {
-          detectedTokenType = 'fcm';
-        }
-      }
-
-      const saved = await savePushToken({ token, userId: resolvedUserId, platform, tokenType: detectedTokenType, deviceName, country,
-        language: normalizePushLocale(language) });
-      if (!saved) return void res.status(401).json({ success: false, message: 'Sign in to update this notification registration.' });
-
-      res.json({ success: true, message: "Push token saved successfully" });
-    } catch (error) {
-      console.error("Error saving push token:", error);
-      res.status(500).json({ success: false, message: "Failed to save push token" });
-    }
-  });
-
-  app.post('/api/user/push-campaign-open', requireAuth, async (req, res) => {
-    const userId = (req.session as any).userId;
-    if (!req.is('application/json') || !await recordCampaignOpen(req.body?.campaignId, req.body?.deliveryId, userId)) {
-      return void res.status(400).json({ error: 'A valid campaign and delivery ID are required.' });
-    }
-    res.sendStatus(204);
-  });
-
-  app.delete("/api/user/push-token", async (req, res) => {
-    try {
-      const { token } = req.body;
-
-      if (!token) {
-        return void res.status(400).json({ success: false, message: "token is required" });
-      }
-
-      const resolvedUserId = await pushRegistrationOwner(req);
-      if (resolvedUserId === undefined) {
-        return void res.status(401).json({ success: false, message: 'Sign in again to update notifications.' });
-      }
-
-      const result = await deactivatePushToken(token, resolvedUserId);
-
-      if (!result) {
-        return void res.status(404).json({ success: false, message: "Push token not found" });
-      }
-
-      res.json({ success: true, message: "Push token deactivated" });
-    } catch (error) {
-      console.error("Error deactivating push token:", error);
-      res.status(500).json({ success: false, message: "Failed to deactivate push token" });
-    }
-  });
+  registerMobilePushRoutes(app, requireAuth);
 
   // MOBILE AUTH: Refresh/validate token
   app.get("/api/auth/mobile/me", async (req, res) => {
