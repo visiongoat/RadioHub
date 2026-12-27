@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type SetStateAction } from 'react';
-import { getStationCountryQuery } from '@workspace/seo-shared/seo-config';
-import { similarStations, stationGenres, SIMILAR_LIMIT, type RelatedStation } from '@/lib/similar-stations';
+import { getStationCountryIdentity, getStationCountryQuery } from '@workspace/seo-shared/seo-config';
+import { relatedGenre, similarStations, stationGenres, SIMILAR_LIMIT, type GenrePool, type RelatedStation } from '@/lib/similar-stations';
 
 interface ListState { scope: string; stations: RelatedStation[]; loading: boolean; total: number }
 const emptyStations: RelatedStation[] = [];
@@ -9,7 +9,7 @@ export function useStationRelatedStations(station: RelatedStation | undefined, t
   const id = station?._id;
   const country = getStationCountryQuery(station || {});
   const countryCode = station?.countryCode;
-  const selectedCountry = targetCountry === 'all' || targetCountry === 'global' ? 'global'
+  const selectedCountry = /^(all|global|worldwide)$/i.test(targetCountry?.trim() || '') ? 'global'
     : getStationCountryQuery({ country: targetCountry });
   const { name, url, urlResolved } = station ?? {};
   const genreKey = stationGenres(station).join(',');
@@ -21,31 +21,39 @@ export function useStationRelatedStations(station: RelatedStation | undefined, t
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    setSimilar({ scope: similarScope, stations: [], loading: !!id && !!genreKey, total: 0 });
-    if (!id || !genreKey) return;
+    setSimilar({ scope: similarScope, stations: [], loading: !!id && !!genreKey && !!selectedCountry, total: 0 });
+    if (!id || !genreKey || !selectedCountry) return;
     const source = { _id: id, name, url, urlResolved };
     const genres = genreKey.split(',');
-    const fetchGenre = async (countryName: string): Promise<RelatedStation[]> => {
-      // Filter the full catalogue before pagination, including for niche genres.
-      const params = new URLSearchParams({ countryName, genre: genres[0], page: '1', limit: '30' });
+    const scope = getStationCountryIdentity({ country: selectedCountry });
+    const fetchGenre = async (genre: string): Promise<GenrePool | null> => {
+      // Both requests share the same country, including when a genre is sparse.
+      const params = new URLSearchParams({ countryName: selectedCountry, genre, page: '1', limit: '30' });
       const response = await fetch(`/api/stations/precomputed?${params}&slim=1`, { signal });
-      if (signal.aborted || !response.ok) return [];
+      if (signal.aborted || !response.ok) return null;
       const result = await response.json();
-      return Array.isArray(result?.data) ? result.data : [];
+      if (signal.aborted || !Array.isArray(result?.data)) return null;
+      const stations = result.data.filter((row: RelatedStation) => {
+        if (!row?._id) return false;
+        if (!scope) return true; // Explicit Global selection.
+        const identity = getStationCountryIdentity(row);
+        return scope.code && identity?.code ? identity.code === scope.code
+          : identity?.name.toLowerCase() === scope.name.toLowerCase();
+      });
+      return { genre, stations };
     };
     const load = async () => {
-      const isLocal = !!selectedCountry && selectedCountry !== 'global';
-      const first = await fetchGenre(selectedCountry || 'global').catch(() => []);
+      const first = await fetchGenre(genres[0]).catch(() => null);
       if (signal.aborted) return;
-      const stations = similarStations(source, genres, [first]);
-      const needsMore = isLocal && stations.length < SIMILAR_LIMIT;
-      setSimilar({ scope: similarScope, stations, loading: needsMore && !stations.length, total: stations.length });
-      if (!needsMore) return;
+      const stations = first ? similarStations(source, genres, [first]) : [];
+      const next = first && scope && stations.length < SIMILAR_LIMIT ? relatedGenre(genres) : undefined;
+      setSimilar({ scope: similarScope, stations, loading: !!next && !stations.length, total: stations.length });
+      if (!first || !next) return;
 
-      // Show local matches immediately, even when the optional request fails.
-      const global = await fetchGenre('global').catch(() => []);
+      // Preserve exact matches while the optional local style is loading.
+      const extra = await fetchGenre(next).catch(() => null);
       if (signal.aborted) return;
-      const combined = similarStations(source, genres, [first, global]);
+      const combined = extra ? similarStations(source, genres, [first, extra]) : stations;
       setSimilar({ scope: similarScope, stations: combined, loading: false, total: combined.length });
     };
     void load();
@@ -80,7 +88,7 @@ export function useStationRelatedStations(station: RelatedStation | undefined, t
   // for the first paint of the next station, country, or tag selection.
   return {
     allSimilarStations: similar.scope === similarScope ? similar.stations : emptyStations,
-    loadingSimilar: similar.scope === similarScope ? similar.loading : !!id && !!genreKey,
+    loadingSimilar: similar.scope === similarScope ? similar.loading : !!id && !!genreKey && !!selectedCountry,
     allCountryStations: countryList.scope === countryScope ? countryList.stations : emptyStations,
     loadingCountry: countryList.scope === countryScope ? countryList.loading : !!id && !!country,
     countryStationsTotal: countryList.scope === countryScope ? countryList.total : 0,

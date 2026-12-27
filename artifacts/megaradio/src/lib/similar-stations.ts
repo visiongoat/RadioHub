@@ -43,22 +43,45 @@ function streamUrls(station: RelatedStation) {
 
 export const SIMILAR_LIMIT = 12;
 
-/** Rank each country pool separately. Equal scores retain the catalogue's
- * popularity order. A global result never displaces a local match. */
-export function similarStations(source: RelatedStation, genres: string[], pools: RelatedStation[][]) {
-  const [primary] = genres;
-  if (!primary) return [];
+// Only expand to a parent style or one of its direct subgenres. A secondary
+// tag by itself (e.g. talk on a sports station) is not a similarity signal.
+const genreFamilies = [
+  ['folk', 'folk-music', 'turkish-folk', 'turku', 'türkü'],
+  ['arabesk', 'arabesk-fantazi'],
+  ['pop', 'hits', 'turkish-pop', 'top-40', 'top40', 'adult-contemporary'],
+  ['rock', 'classic-rock', 'alternative-rock', 'hard-rock', 'indie-rock'],
+  ['jazz', 'smooth-jazz', 'vocal-jazz', 'bebop', 'swing', 'big-band'],
+  ['classical', 'baroque', 'opera', 'chamber-music', 'orchestral'],
+  ['electronic', 'house', 'deep-house', 'techno', 'trance', 'edm', 'dance'],
+  ['ambient', 'chillout', 'chill-out', 'downtempo', 'lounge', 'relaxation'],
+  ['news', 'news-talk', 'current-affairs', 'political-talk'],
+];
+
+export function relatedGenre([primary, ...secondary]: string[]): string | undefined {
+  const family = genreFamilies.find(group => group.includes(primary));
+  if (!family) return;
+  const [parent, ...children] = family;
+  if (primary !== parent) return parent;
+  return secondary.find(tag => children.includes(tag)) ?? children[0];
+}
+
+export interface GenrePool { genre: string; stations: RelatedStation[] }
+
+/** Keep exact matches ahead of related styles and deduplicate across both.
+ * Equal scores retain the catalogue's popularity order. */
+export function similarStations(source: RelatedStation, genres: string[], pools: GenrePool[]) {
+  if (!genres.length) return [];
   const result: RelatedStation[] = [];
   const ids = new Set([source._id]);
   const names = new Set([stationBaseName(source.name)]);
   const streams = new Set(streamUrls(source));
-  for (const pool of pools) {
-    const matches = pool.flatMap(station => {
+  for (const { genre, stations } of pools) {
+    const matches = stations.flatMap(station => {
       if (!station?._id || isExplicitlyFailedStation(station)) return [];
       const tags = stationGenres(station);
-      if (!tags.includes(primary)) return [];
+      if (!tags.includes(genre)) return [];
       const shared = genres.filter(genre => tags.includes(genre)).length;
-      return [{ station, primaryFirst: tags[0] === primary, shared, extra: tags.length - shared }];
+      return [{ station, primaryFirst: tags[0] === genre, shared, extra: tags.length - shared }];
     });
     matches.sort((a, b) => Number(b.primaryFirst) - Number(a.primaryFirst) ||
       b.shared - a.shared || a.extra - b.extra);
