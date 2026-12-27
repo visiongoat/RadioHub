@@ -15,7 +15,7 @@ const state = vi.hoisted(() => ({
 }));
 vi.mock('../src/hooks/useSubscriptionCheckout', () => ({ useSubscriptionCheckout: () => ({ checkout: state.checkout }) }));
 vi.mock('../src/hooks/useSubscriptionPlans', () => ({ useSubscriptionPlans: () => ({
-  plans: [{ planId: 'remove_ads', checkoutAvailable: true, amount: 599, currency: 'eur', billingInterval: null, billingFrequency: null }],
+  plans: [{ planId: 'remove_ads', checkoutAvailable: true, amount: 599, currency: 'eur', billingInterval: 'year', billingFrequency: 1 }],
   canCheckout: (id: string) => id === 'remove_ads',
 }) }));
 vi.mock('../src/hooks/useGlobalPlayer', () => ({ useGlobalPlayer: () => state.player }));
@@ -188,7 +188,7 @@ it('offers free members the plan page without a signup prompt or a playback acti
   advance(policy.SIGNUP_MODAL_DELAY_MS);
   expect(screen.getByRole('dialog')).toHaveAccessibleName('Remove ads');
   expect(screen.getByRole('link', { name: 'Go Premium' })).toHaveAttribute('href', '/en/premium');
-  expect(screen.getByRole('status')).toHaveTextContent('One-time payment');
+  expect(screen.getByRole('status')).toHaveTextContent(/5.99.*Renews yearly/);
   expect(state.checkout).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Remove ads' }));
   expect(state.checkout).toHaveBeenCalledWith('remove_ads');

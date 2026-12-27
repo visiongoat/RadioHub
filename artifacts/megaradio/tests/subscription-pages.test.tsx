@@ -65,17 +65,21 @@ it('does not substitute fictional prices or allow checkout when the provider is 
   expect(purchase.length).toBe(3);
   for (const button of purchase) expect((button as HTMLButtonElement).disabled).toBe(true);
 });
-it.each([[null, null, true], ['month', 1, false], [null, 7, false]] as const)('shows the verified Remove Ads payment type for interval %s and frequency %s', async (billingInterval, billingFrequency, oneTime) => {
+it.each([
+  ['year', 1, 599, 'eur', true], [null, null, 599, 'eur', false],
+  ['month', 1, 599, 'eur', false], ['year', 2, 599, 'eur', false],
+  ['year', 1, 5999, 'eur', false], ['year', 1, 599, 'usd', false],
+] as const)('checks the Remove Ads rate on the plan card (%s × %s, %s %s)', async (billingInterval, billingFrequency, amount, currency, valid) => {
   network.mockImplementation(async () => Response.json({ providerAvailable: true, plans: [
-    { planId: 'remove_ads', label: 'Remove Ads', amount: 599, currency: 'eur', checkoutAvailable: true, billingInterval, billingFrequency },
+    { planId: 'remove_ads', label: 'Remove Ads', amount, currency, checkoutAvailable: true, billingInterval, billingFrequency },
   ] }));
   mount(<PremiumPage />);
   await act(async () => { await vi.advanceTimersByTimeAsync(100); });
-  const card = screen.getByRole('button', { name: /Remove Ads.*5,99/ });
-  if (oneTime) expect(card.textContent).toContain('One-time payment');
-  else expect(card.textContent).not.toContain('One-time payment');
-  if (billingInterval === 'month') expect(card.textContent).toContain('/mo');
-  else expect(card.textContent).not.toContain('/mo');
+  const card = screen.getByRole('button', { name: /^Remove Ads/ });
+  expect(card.textContent).not.toContain('One-time payment');
+  if (valid) expect(card).toHaveTextContent(/5,99.*Jährliche Verlängerung/);
+  else expect(card).toHaveTextContent('Zahlungen sind vorübergehend nicht verfügbar.');
+  expect((screen.getByRole('button', { name: 'Subscribe' }) as HTMLButtonElement).disabled).toBe(!valid);
   expect(state.checkout).not.toHaveBeenCalled();
 });
 it('keeps the billing return path on the signup login link and links the supported OAuth providers', () => {
@@ -87,13 +91,14 @@ it('keeps the billing return path on the signup login link and links the support
   }
 });
 
-it.each([true, false])('keeps the dedicated remove ads screen independent of Premium (available=%s)', async available => {
+it.each(['annual', 'old', 'missing'])('keeps the dedicated remove ads screen independent of Premium (%s)', async variant => {
+  const available = variant === 'annual';
   window.history.replaceState({}, '', '/de/premium?plan=remove_ads');
   state.checkout.mockClear();
   network.mockImplementation(async () => Response.json({ providerAvailable: true, plans: [
     { planId: 'premium_yearly', amount: 2999, currency: 'eur', checkoutAvailable: true },
-    ...(available ? [{ planId: 'remove_ads', amount: 599, currency: 'eur', checkoutAvailable: true,
-      billingInterval: null, billingFrequency: null }] : []),
+    ...(variant !== 'missing' ? [{ planId: 'remove_ads', amount: 599, currency: 'eur', checkoutAvailable: true,
+      billingInterval: available ? 'year' : null, billingFrequency: available ? 1 : null }] : []),
   ] }));
   const page = mount(<PremiumPage />);
   await act(async () => { await vi.advanceTimersByTimeAsync(100); });
@@ -102,7 +107,7 @@ it.each([true, false])('keeps the dedicated remove ads screen independent of Pre
   expect(screen.queryByText(/29,99/)).toBeNull();
   expect(state.checkout).not.toHaveBeenCalled();
   if (available) {
-    expect(screen.getByRole('status')).toHaveTextContent(/5,99.*Einmalige Zahlung/);
+    expect(screen.getByRole('status')).toHaveTextContent(/5,99.*Jährliche Verlängerung/);
     button.click();
     expect(state.checkout).toHaveBeenCalledWith('remove_ads');
   } else {

@@ -11,7 +11,7 @@ import { useSubscriptionCheckout } from "@/hooks/useSubscriptionCheckout";
 import { useLocation, useSearch } from "wouter";
 import { RemoveAdsOffer } from '@/components/modals/RemoveAdsOffer';
 import { useTranslation } from "@/hooks/useTranslation";
-import { PLAN_LABEL, fmtPrice, type PlanInfo } from "@/lib/premium";
+import { PLAN_LABEL, annualRenewal, fmtPrice, type PlanInfo } from "@/lib/premium";
 import { useSubscriptionPlans } from '@/hooks/useSubscriptionPlans';
 import { subscriptionCopy } from '@/lib/subscription-copy';
 import { ManageSubscriptionButton } from '@/components/ManageSubscriptionButton';
@@ -139,6 +139,12 @@ function FaqItem({ q, a }: { q: string; a: string }) {
   );
 }
 
+function planPeriod(plan: PlanInfo | undefined, language: string) {
+  if (plan?.billingInterval === 'month') return plan.billingFrequency === 3 ? '/3 mo' : '/mo';
+  if (plan?.billingInterval === 'year') return plan.planId === 'remove_ads' ? annualRenewal(language) : '/yr';
+  return '';
+}
+
 interface PlanCardProps {
   plan: PlanInfo;
   selected: boolean;
@@ -151,9 +157,8 @@ function PlanCard({ plan, selected, recommended, onSelect }: PlanCardProps) {
   const copy = subscriptionCopy(language);
   const features = PLAN_FEATURES[plan.planId] ?? [];
   const price = fmtPrice(plan.amount, plan.currency, language);
-  const period = plan.billingInterval === 'month' ? (plan.billingFrequency === 3 ? '/3 mo' : '/mo') : plan.billingInterval === 'year' ? '/yr' : '';
-  const isOneTime = plan.planId === "premium_lifetime" || plan.planId === 'remove_ads'
-    && plan.checkoutAvailable === true && plan.billingInterval === null && plan.billingFrequency === null;
+  const period = planPeriod(plan, language);
+  const isOneTime = plan.planId === "premium_lifetime";
 
   return (
     <motion.button
@@ -225,7 +230,7 @@ function PlanCard({ plan, selected, recommended, onSelect }: PlanCardProps) {
       <div className="mb-5">
         {price ? (
           <>
-            <div className="flex items-end gap-1">
+            <div className="flex flex-wrap items-end gap-1">
               <span className="text-4xl sm:text-5xl font-black tracking-tight text-white leading-none tabular-nums">
                 {price}
               </span>
@@ -233,7 +238,7 @@ function PlanCard({ plan, selected, recommended, onSelect }: PlanCardProps) {
                 <span className="text-white/35 text-sm mb-1">{period}</span>
               )}
             </div>
-            {plan.billingInterval === "year" && (plan.billingFrequency ?? 1) === 1 && (
+            {plan.planId === "premium_yearly" && plan.billingInterval === "year" && (plan.billingFrequency ?? 1) === 1 && (
               <p className="text-[#FF4199] text-xs mt-1.5 font-medium">
                 ~{fmtPrice(Math.round(plan.amount / 12), plan.currency, language)}/mo
               </p>
@@ -341,7 +346,7 @@ function PremiumPlans() {
   const catalog = useSubscriptionPlans(!isActive);
   const rawPlans = catalog.plans;
   useEffect(() => {
-    if (rawPlans.length && !rawPlans.some(plan => plan.planId === selectedPlan)) setSelectedPlan(rawPlans[0].planId);
+    if (selectedPlan !== 'remove_ads' && rawPlans.length && !rawPlans.some(plan => plan.planId === selectedPlan)) setSelectedPlan(rawPlans[0].planId);
   }, [rawPlans, selectedPlan]);
 
   const plans = PLAN_ORDER
@@ -625,7 +630,7 @@ function PremiumPlans() {
             </p>
             <p className="text-white/40 text-xs">
               {fmtPrice(selectedPlanInfo?.amount ?? 0, selectedPlanInfo?.currency ?? "eur", language) || copy.price}
-              {selectedPlanInfo?.billingInterval === 'month' ? '/mo' : selectedPlanInfo?.billingInterval === 'year' ? '/yr' : ''}
+              {' '}{planPeriod(selectedPlanInfo, language)}
             </p>
           </div>
           <button

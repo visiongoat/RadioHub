@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Loader2, CheckCircle, Crown, Sparkles, X } from "lucide-react";
 import { useSubscriptionCheckout } from "@/hooks/useSubscriptionCheckout";
-import { fmtPrice } from "@/lib/premium";
+import { annualRenewal, fmtPrice } from "@/lib/premium";
 import { useSubscriptionPlans } from '@/hooks/useSubscriptionPlans';
 import { useTranslation } from '@/hooks/useTranslation';
 import { subscriptionCopy } from '@/lib/subscription-copy';
@@ -36,7 +36,7 @@ export function PaywallModal({ open, onClose, title = "Go Premium", feature }: P
   const catalog = useSubscriptionPlans(open);
   const plans = catalog.plans;
   useEffect(() => {
-    if (plans.length && !plans.some(plan => plan.planId === selectedPlan)) setSelectedPlan(plans[0].planId);
+    if (selectedPlan !== 'remove_ads' && plans.length && !plans.some(plan => plan.planId === selectedPlan)) setSelectedPlan(plans[0].planId);
   }, [plans, selectedPlan]);
 
   return (
@@ -108,7 +108,7 @@ export function PaywallModal({ open, onClose, title = "Go Premium", feature }: P
                               </Badge>
                             )}
                           </div>
-                          <p className="text-xs text-gray-400">{plan.description}</p>
+                          <p className="text-xs text-gray-400">{plan.planId === 'remove_ads' && price ? annualRenewal(language) : plan.description}</p>
                         </div>
                       </div>
                       <span className="text-sm font-bold text-white">{price || copy.price}</span>
