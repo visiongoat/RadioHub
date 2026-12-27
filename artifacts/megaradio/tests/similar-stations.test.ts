@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { similarStations, stationBaseName, stationGenres } from '../src/lib/similar-stations';
+import { relatedGenre, similarStations, stationBaseName, stationGenres } from '../src/lib/similar-stations';
 
 it('prefers ordered catalogue genres, normalizes legacy tags and keeps multiword styles distinct', () => {
   expect(stationGenres({ _id: 's', genres: ['Classic Rock', 'Rock'], tags: 'FM;classic-rock|rock;Pop' }))
@@ -19,7 +19,14 @@ it('deduplicates stations and streams across pools and ranks focused formats bef
     { ...radio('Excluded'), isListVisible: false }, { ...radio('Dead'), url: '' }, { ...radio('Alias'), urlResolved: source.url },
     radio('Lig'), radio('Gol HD'), radio('OtherTalk', 'talk'),
   ];
-  const global = [radio('Gol'), { ...radio('Mirror'), urlResolved: radio('Gol').url }, radio('Global')];
-  expect(similarStations(source, stationGenres(source), [local, global]).map(row => row.name))
-    .toEqual(['A Spor', 'Gol', 'Sports', 'Mixed', 'Other', 'Global']);
+  const second = [radio('Gol'), { ...radio('Mirror'), urlResolved: radio('Gol').url }, radio('Next')];
+  expect(similarStations(source, stationGenres(source), [{ genre: 'sports', stations: local }, { genre: 'sports', stations: second }]).map(row => row.name))
+    .toEqual(['A Spor', 'Gol', 'Sports', 'Mixed', 'Other', 'Next']);
+});
+
+it('only expands within a known family, preferring the actual station subgenre', () => {
+  expect(relatedGenre(['turkish-folk', 'pop'])).toBe('folk');
+  expect(relatedGenre(['rock', 'talk', 'indie-rock'])).toBe('indie-rock');
+  expect(relatedGenre(['sports', 'talk'])).toBeUndefined();
+  expect(relatedGenre(['world'])).toBeUndefined();
 });

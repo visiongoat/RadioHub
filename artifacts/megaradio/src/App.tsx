@@ -366,8 +366,8 @@ export function PublicRouter({ selectedCountry, onCountryChange }: { selectedCou
 
     // CRITICAL FIX: Station routing - handle BOTH English and translated paths
     // Support both /station/ and /stations/ formats without redirect (avoids losing country code)
-    if (pathToUse.startsWith('/station/')) return <LazyRoutes.StationDetails />;
-    if (pathToUse.startsWith('/stations/')) return <LazyRoutes.StationDetails />;
+    if (pathToUse.startsWith('/station/')) return <LazyRoutes.StationDetails selectedCountry={selectedCountry} />;
+    if (pathToUse.startsWith('/stations/')) return <LazyRoutes.StationDetails selectedCountry={selectedCountry} />;
     
     return <LazyRoutes.NotFound />;
   };

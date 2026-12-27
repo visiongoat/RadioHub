@@ -14,7 +14,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 const response = (request: Request, prefix: string) => act(async () => {
   request.resolve({ ok: true, json: async () => ({
-    data: Array.from({ length: 12 }, (_, i) => ({ _id: `${prefix}-${i}`, name: `${prefix} ${i}`, url: `https://test.example/${prefix}/${i}`, tags: 'rock' })), pagination: { total: 800 },
+    data: Array.from({ length: 12 }, (_, i) => ({ _id: `${prefix}-${i}`, country: request.url.searchParams.get('countryName'), name: `${prefix} ${i}`, url: `https://test.example/${prefix}/${i}`, tags: 'rock' })), pagination: { total: 800 },
   }) });
 });
 const seed = { _id: 'same', country: 'Austria', countryCode: 'AT', tags: 'rock' };
@@ -87,13 +87,14 @@ it('clears pending known-country requests and ignores late resolutions after cou
   expect(view.result.current).toMatchObject({ allSimilarStations: [], allCountryStations: [], countryStationsTotal: 0, loadingCountry: false });
 });
 
-it('clears known-country rows/counts with unchanged tags while allowing only the global similar fallback', async () => {
+it('clears known-country rows/counts with unchanged tags without turning an invalid selection into Global', async () => {
   const view = renderHook(({ station }) => useStationRelatedStations(station, station.country), { initialProps: { station: seed } });
   await response(requests[0], 'old-similar');
   await response(requests[1], 'old-country');
   view.rerender({ station: { ...seed, country: 'Unknown', countryCode: 'ZZ' } });
   expect(view.result.current).toMatchObject({ allSimilarStations: [], allCountryStations: [], countryStationsTotal: 0, loadingCountry: false });
-  expect(requests.slice(2).map(request => request.url.searchParams.get('countryName'))).toEqual(['global']);
+  expect(requests).toHaveLength(2);
+  expect(view.result.current.loadingSimilar).toBe(false);
 });
 
 it('changes the API country identity for an ISO-only transition with a sentinel source name', () => {

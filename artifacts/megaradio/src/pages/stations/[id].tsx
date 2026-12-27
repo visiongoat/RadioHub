@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogTrigger } from '@/components/ui/dialog';
 import ownerIcon from '@/components/stations/assets/owner.svg';
 import { useToast } from "@/hooks/use-toast";
-import { stationBaseName } from '@/lib/similar-stations';
+import { stationBaseName, stationGenres } from '@/lib/similar-stations';
 import { useStationRelatedStations, useStationDetailExpansion } from '@/hooks/useStationRelatedStations';
 import { usePremiumStatus } from "@/hooks/usePremiumStatus";
 import { getAdSensePageType } from '@/lib/adsense-runtime';
@@ -47,7 +47,7 @@ import { apiFetch, apiRequest } from '@/lib/queryClient';
 import { getStationControlLabels } from '@/utils/station-control-labels';
 import { getStationImageAlt } from '@workspace/seo-shared/station-image-alt';
 import { selectStationVisibleDescription } from '@workspace/seo-shared/station-description-template';
-import { getStationCountryName, getStationCountryQuery, getRetiredLocaleFromPath } from '@workspace/seo-shared/seo-config';
+import { getNativeCountryName, getStationCountryIdentity, getStationCountryName, getStationCountryQuery, getRetiredLocaleFromPath } from '@workspace/seo-shared/seo-config';
 import { getStationRelatedHeading, getStationInformationCopy, isStationInformationPage } from '@workspace/seo-shared/station-page-copy';
 import AnimatedEqualizer from "@/components/ui/animated-equalizer";
 import { ListeningTimer } from "@/components/ui/listening-timer";
@@ -112,16 +112,42 @@ const formatVoteCount = (count: number): string => {
   return count.toString();
 };
 
-function StationLocation({ station, language }: { station: Station; language: string }) {
-  const country = getStationCountryName(station, language);
+const RelatedStationSubtitle = memo(function RelatedStationSubtitle({ station, language, index, similarTo }: {
+  station: Station;
+  language: string;
+  index: number;
+  similarTo?: { countryCode?: string; genres: string[] };
+}) {
+  const identity = getStationCountryIdentity(station);
+  const country = identity ? getNativeCountryName(identity.name, language, identity.code) : '';
+  const city = station.city?.trim() || station.state?.trim();
+  const location = [country, city].filter(Boolean).join(', ');
+  const foreign = similarTo?.countryCode && identity?.code && similarTo.countryCode !== identity.code;
+
+  // Keep the mix stable across re-renders and expansion. The country heading
+  // already supplies the country, so reserve fewer slots for local cities there.
+  const citySlot = similarTo ? index % 2 === 1 : index % 4 === 1;
+  if (!foreign && (!citySlot || !city)) {
+    const genres = stationGenres(station);
+    const shared = similarTo?.genres.filter(genre => genres.includes(genre));
+    const slug = shared?.length ? shared[Math.floor(index / 2) % shared.length] : genres[0];
+    if (slug) {
+      // Slim station rows only carry slugs. Keep niche genres readable
+      // when the localization table doesn't have a display name.
+      const name = slug.replace(/-/g, ' ').trim();
+      const genre = genreDisplayName({ slug, name: name.charAt(0).toUpperCase() + name.slice(1) }, language);
+      return <p className="station-card-location" title={[genre, location].filter(Boolean).join(' · ')}>{genre}</p>;
+    }
+  }
+
+  if (!location) return null;
   const label = country.replace(/^(the )?united states of america$/i, 'United States');
-  const state = station.state?.trim();
   return (
-    <p className="station-card-location" title={[country, state].filter(Boolean).join(', ')}>
-      {label}{state && <span className="font-normal text-gray-400">{label && ', '}{state}</span>}
+    <p className="station-card-location" title={location}>
+      {label}{city && <span className="font-normal text-gray-400">{label && ', '}{city}</span>}
     </p>
   );
-}
+});
 
 interface Station {
   stationPageMode?: string;
@@ -173,7 +199,7 @@ interface Station {
   };
 }
 
-export default function StationDetails() {
+export default function StationDetails({ selectedCountry }: { selectedCountry?: string }) {
   const isMobile = useIsMobile();
   const stackChat = useIsMobile(1024);
   // Use useSeoRouting to get cleanPath which handles ALL translated URLs automatically
@@ -319,34 +345,17 @@ export default function StationDetails() {
   // last crumb shows the real name (matches SSR's stationData.name) instead
   // of the title-cased URL slug.
   useBreadcrumbLastItemName(station?.name);
-  
 
-  // Fetch user location for country-specific similar stations - Long cache (location rarely changes)
-  // OPTIMIZED: Use cached location data from localStorage
-  const { data: locationData } = useQuery({
-    queryKey: ['/api/location'],
-    initialData: () => {
-      try {
-        const cached = localStorage.getItem('cachedLocationData');
-        if (cached) {
-          const parsed = JSON.parse(cached);
-          if (parsed.timestamp && Date.now() - parsed.timestamp < 24 * 60 * 60 * 1000) {
-            return parsed.data;
-          }
-        }
-      } catch {}
-      return undefined;
-    },
-    staleTime: 30 * 60 * 1000, // 30 minutes cache
-    gcTime: 60 * 60 * 1000, // Keep in cache for 1 hour
-  });
-
-  // Get detected country for similar stations filtering
-  const detectedCountry = (locationData as any)?.location?.country;
   const stationCountryName = getStationCountryName(station || {}, language);
   const stationFlag = countryFlagUrl(station?.countryCode);
   const stationCountryQuery = getStationCountryQuery(station || {});
-  const targetCountry = stationCountryQuery || getStationCountryQuery({ country: detectedCountry });
+  // The header scopes similar stations. The separate "More from…" section
+  // always describes the station's own country.
+  const targetCountry = selectedCountry || stationCountryQuery;
+  const similarTo = useMemo(() => ({
+    countryCode: getStationCountryIdentity({ country: targetCountry })?.code ?? getStationCountryIdentity(station || {})?.code,
+    genres: stationGenres(station),
+  }), [station, targetCountry]);
 
   const { allSimilarStations, loadingSimilar, allCountryStations, loadingCountry, countryStationsTotal } =
     useStationRelatedStations(station, targetCountry, identifier);
@@ -873,7 +882,7 @@ export default function StationDetails() {
                         </div>
                       </div>
                     ))
-                  ) : filteredSimilarStations.map((similarStation: Station) => (
+                  ) : filteredSimilarStations.map((similarStation: Station, index) => (
                     <div key={similarStation._id} className="group flex cursor-pointer items-center rounded-lg bg-[#2F2F2F] p-4 overflow-hidden min-h-[110px] transition-colors duration-300 hover:bg-[#383838]">
                       <div className="h-[73px] w-[73px] flex-shrink-0 overflow-hidden rounded-[7.3px]">
                         <StationLogo
@@ -897,7 +906,7 @@ export default function StationDetails() {
                           <h3 className="text-[16px] font-medium text-white truncate" style={{ fontFamily: "'Ubuntu', system-ui, sans-serif", fontWeight: 500 }}>
                             {similarStation.name}
                           </h3>
-                          <StationLocation station={similarStation} language={language} />
+                          <RelatedStationSubtitle station={similarStation} language={language} index={index} similarTo={similarTo} />
                           {/* Vote Count */}
                           {similarStation.votes !== undefined && (
                             <div className="flex items-center gap-1 text-xs text-white/70 mt-1" style={{ fontFamily: "'Ubuntu', system-ui, sans-serif" }}>
@@ -1013,7 +1022,7 @@ export default function StationDetails() {
                         </div>
                       </div>
                     ))
-                  ) : filteredCountryStations.map((countryStation: Station) => (
+                  ) : filteredCountryStations.map((countryStation: Station, index) => (
                     <div key={countryStation._id} className="group flex cursor-pointer items-center rounded-lg bg-[#2F2F2F] p-4 overflow-hidden min-h-[110px] transition-colors duration-300 hover:bg-[#383838]">
                       <div className="h-[73px] w-[73px] flex-shrink-0 overflow-hidden rounded-[7.3px]">
                         <StationLogo
@@ -1037,7 +1046,7 @@ export default function StationDetails() {
                           <h3 className="text-[16px] font-medium text-white truncate" style={{ fontFamily: "'Ubuntu', system-ui, sans-serif", fontWeight: 500 }}>
                             {countryStation.name}
                           </h3>
-                          <StationLocation station={countryStation} language={language} />
+                          <RelatedStationSubtitle station={countryStation} language={language} index={index} />
                           {/* Vote Count */}
                           {countryStation.votes !== undefined && (
                             <div className="flex items-center gap-1 text-xs text-white/70 mt-1" style={{ fontFamily: "'Ubuntu', system-ui, sans-serif" }}>

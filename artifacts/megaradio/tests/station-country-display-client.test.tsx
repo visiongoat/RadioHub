@@ -79,3 +79,68 @@ it('hides unknown-country rows, counts and country expansion even when related d
   expect(screen.queryByText('Unknown')).not.toBeInTheDocument();
   expect(state.related.mock.calls[0][1]).toBe('');
 });
+
+it('alternates shared localized genres and cities without hiding international matches', () => {
+  state.language = 'tr';
+  const local = { country: 'Türkiye', countryCode: 'TR', state: 'İstanbul', genres: ['turkish-folk', 'folk'] };
+  state.related.mockReturnValue({
+    allSimilarStations: [
+      { ...local, _id: 'a', name: 'Bir' },
+      { ...local, _id: 'b', name: 'İki', city: 'Antalya' },
+      { ...local, _id: 'c', name: 'Üç' },
+      { ...local, _id: 'd', name: 'Dört', state: null },
+      { ...local, _id: 'e', name: 'Beş', country: 'Germany', countryCode: 'DE', state: 'Berlin' },
+    ],
+    allCountryStations: [],
+  });
+  const { container } = mount({ ...seed, ...local, tags: 'turkish-folk,folk' });
+  const labels = Array.from(container.querySelectorAll('.station-card-location'));
+  expect(labels.map(el => el.textContent)).toEqual([
+    'Türkü', 'Türkiye, Antalya', 'Halk müziği', 'Halk müziği', 'Almanya, Berlin',
+  ]);
+  expect(labels[0]).toHaveAttribute('title', 'Türkü · Türkiye, İstanbul');
+});
+
+it('favours genre within one country and keeps the first twelve subtitles stable on expansion', () => {
+  state.language = 'tr';
+  const stations = Array.from({ length: 24 }, (_, i) => ({
+    _id: String(i), name: `Station ${i}`, countryCode: 'TR', state: 'Ankara', tags: 'FM, turkish-pop',
+  }));
+  stations[2].tags = 'FM,HD,Unknown';
+  stations[5].state = '';
+  state.related.mockReturnValue({ allSimilarStations: [], allCountryStations: stations, countryStationsTotal: 24 });
+  const { container } = mount({ ...seed, country: 'Türkiye', countryCode: 'TR' });
+  const labels = () => Array.from(container.querySelectorAll('.station-card-location'), el => el.textContent);
+  const first = labels();
+  expect(first).toHaveLength(12);
+  expect(first.slice(0, 6)).toEqual(['Türkçe pop', 'Türkiye, Ankara', 'Türkiye, Ankara', 'Türkçe pop', 'Türkçe pop', 'Türkçe pop']);
+  fireEvent.click(screen.getByTestId('button-see-more-country'));
+  expect(labels()).toHaveLength(24);
+  expect(labels().slice(0, 12)).toEqual(first);
+  expect(labels().slice(12).filter(text => text === 'Türkçe pop')).toHaveLength(9);
+});
+
+it('takes the header selection for similar stations without changing the source country section', () => {
+  client.setQueryData(['/api/station/country-fixture'], seed);
+  const page = (selectedCountry: string) => (
+    <QueryClientProvider client={client}><StationDetails selectedCountry={selectedCountry} /></QueryClientProvider>
+  );
+  const view = render(page('Türkiye'));
+  expect(state.related).toHaveBeenLastCalledWith(seed, 'Türkiye', 'country-fixture');
+  view.rerender(page('all'));
+  expect(state.related).toHaveBeenLastCalledWith(seed, 'all', 'country-fixture');
+  expect(screen.getByRole('heading', { name: getStationRelatedHeading('en', 'country', getStationCountryName(seed, 'en')) })).toBeInTheDocument();
+});
+
+it('formats niche genre slugs when the slim catalogue has no display name', () => {
+  state.language = 'tr';
+  const jazz = { ...seed, country: 'Türkiye', countryCode: 'TR', tags: 'smooth-jazz,jazz' };
+  state.related.mockReturnValue({
+    allSimilarStations: [{ ...jazz, _id: 'line', name: 'Radio Line', state: 'Bursa' }],
+    allCountryStations: [],
+  });
+  const { container } = mount(jazz);
+  const label = container.querySelector('.station-card-location');
+  expect(label).toHaveTextContent('Smooth jazz');
+  expect(label).toHaveAttribute('title', 'Smooth jazz · Türkiye, Bursa');
+});
