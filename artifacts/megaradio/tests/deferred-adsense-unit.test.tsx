@@ -42,6 +42,13 @@ function intersect(visible: boolean) {
   });
 }
 
+it('reserves the creative height and places the label above the creative before loading', () => {
+  const view = render(<DeferredAdSenseUnit creativeHeight={250} />);
+  const placeholder = view.container.firstElementChild!;
+  expect(placeholder).toHaveStyle({ minHeight: '250px', position: 'relative' });
+  expect(placeholder.firstElementChild).toHaveClass('absolute', 'bottom-full');
+});
+
 it('keeps the ad module deferred behind an identical placeholder until viewport entry', async () => {
   const view = render(<DeferredAdSenseUnit {...props} />);
   const placeholder = view.container.firstElementChild;

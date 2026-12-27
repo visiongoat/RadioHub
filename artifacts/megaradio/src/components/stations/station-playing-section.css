@@ -400,3 +400,77 @@ a.station-about__tag:focus-visible { outline: 2px solid #ff4199; outline-offset:
 .station-card-location:dir(rtl) {
   mask-image: linear-gradient(to left, #000 calc(100% - 14px), transparent);
 }
+
+/* The phone extends above and below the gradient, inside the page container. */
+.station-app-banner {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  min-height: clamp(312px, 42vw, 636px);
+  padding-block: clamp(78px, 10.1vw, 154px);
+  color: #fff;
+}
+.station-app-banner::before {
+  content: '';
+  position: absolute;
+  inset: 20.45% 0;
+  z-index: -1;
+  border-radius: 20px;
+  background: linear-gradient(105deg, #ab41ff, #ff4199);
+}
+.station-app-banner__content { margin-left: 6.4%; width: 49%; padding-block: 18px; }
+.station-app-banner h2 {
+  margin-bottom: clamp(18px, 3.8vw, 56px);
+  font: 700 clamp(23px, 2.85vw, 43px)/1.16 Ubuntu, sans-serif;
+  overflow-wrap: anywhere;
+}
+.station-app-banner h2 span { color: #ffcd42; }
+.station-app-banner .station-about__badges {
+  max-width: 372px;
+  gap: clamp(10px, 1.4vw, 21px);
+}
+.station-app-banner .station-about__badges a {
+  justify-content: center;
+  min-height: clamp(44px, 3.25vw, 50px);
+  padding: 5px;
+  border: 2px solid currentColor;
+  border-radius: 30px;
+  font-size: clamp(11px, .9vw, 13px);
+}
+.station-app-banner .station-about__badges a:hover { background: rgb(255 255 255 / 22%); }
+.station-app-banner a:focus-visible { outline: 3px solid #151515; outline-offset: 4px; }
+.station-app-banner__devices {
+  position: absolute;
+  top: 50%;
+  right: 5%;
+  transform: translateY(-50%);
+  width: 41%;
+  max-height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+.station-app-banner__watch {
+  position: absolute;
+  left: 45%;
+  top: 65%;
+  max-width: 19%;
+  text-align: center;
+  font: 500 clamp(13px, 1.4vw, 21px)/1.25 'Bradley Hand', 'Segoe Print', cursive;
+}
+.station-app-banner__watch:hover { text-decoration: underline; }
+.station-app-banner__watch::before {
+  content: '⤶' / '';
+  display: block;
+  position: absolute;
+  bottom: 90%;
+  left: 58%;
+  transform: rotate(-32deg);
+  font: 400 clamp(34px, 4.7vw, 70px)/1 sans-serif;
+}
+@media (max-width: 1100px) {
+  .station-app-banner__watch { left: 51%; max-width: 18%; top: 70%; }
+  .station-app-banner__watch::before { left: 12%; }
+  .station-app-banner__content { margin-left: 4%; width: 48%; }
+}
+.station-app-banner:dir(rtl) { flex-direction: row-reverse; }

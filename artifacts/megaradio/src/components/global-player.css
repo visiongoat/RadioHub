@@ -11,9 +11,7 @@
   container: mini-player / inline-size;
   height: 110px;
   color: white;
-  /* Figma's 85% black over its #e5e5e5 canvas appears #222. Keep that
-     contrast against the site's dark surface while retaining translucency. */
-  background: rgb(38 38 38 / 85%);
+  background: rgb(0 0 0 / 85%);
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
   font-family: 'Ubuntu', sans-serif;
@@ -42,11 +40,11 @@
 .mini-player .mini-player-logo { width: 72px; height: 72px; border-radius: 7.2px; }
 .mini-player-flag { position: absolute; right: -10px; bottom: -9px; width: 24px; height: 24px; border-radius: 50%; object-fit: cover; }
 .mini-player-copy { flex: 1; min-width: 0; height: 72px; padding-top: 5px; }
-.mini-player-equalizer { display: flex; align-items: end; gap: 2px; height: 20px; width: 19px; margin-bottom: 9px; }
-.mini-player-equalizer i { display: block; width: 5px; height: 20px; border-radius: 10px; background: #ff4199; transform-origin: bottom; }
+.mini-player-equalizer { display: flex; flex: none; align-items: end; gap: 2px; height: 20px; margin-bottom: 9px; }
+.mini-player-equalizer i { display: block; width: 5px; height: 20px; border-radius: 10px; background: #999; transform-origin: bottom; transform: scaleY(.5); }
 .mini-player-equalizer i:nth-child(2) { height: 14px; }
 .mini-player-equalizer i:nth-child(3) { height: 17px; }
-.mini-player-equalizer--playing i { animation: mini-player-level 1s ease-in-out infinite alternate; }
+.mini-player-equalizer--playing i { background: #ff4199; transform: none; animation: mini-player-level 1s ease-in-out infinite alternate; }
 .mini-player-equalizer--playing i:nth-child(2) { animation-delay: -0.6s; }
 .mini-player-equalizer--playing i:nth-child(3) { animation-delay: -0.3s; }
 @keyframes mini-player-level { from { transform: scaleY(.45); } to { transform: scaleY(1); } }
@@ -57,7 +55,7 @@
 .mini-player-controls { display: flex; align-items: center; gap: 16px; }
 .mini-player-controls button { flex-shrink: 0; }
 .mini-player-favorite img { transform: translateY(1.17px); }
-.mini-player-volume { width: 256px; }
+.mini-player .mini-player-volume { display: none; width: 256px; }
 .mini-player-toggle { position: relative; display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 50%; background: rgb(255 255 255 / 10%); color: #d3d3d3; }
 .mini-player-toggle::before { content: ''; position: absolute; inset: -6px; }
 .mini-player-toggle:hover { background: rgb(255 255 255 / 17%); color: white; }
@@ -69,6 +67,37 @@
 .mini-player--collapsed .mini-player-artwork { flex-basis: 46px; }
 .mini-player--collapsed .mini-player-logo { width: 46px; height: 46px; }
 .mini-player--collapsed .mini-player-flag { width: 18px; height: 18px; right: -5px; bottom: -4px; }
+.mini-player--collapsed .mini-player-name-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.mini-player--collapsed .mini-player-equalizer { margin: 0; }
+
+.mini-player-signup {
+  color: #fff;
+  background: linear-gradient(var(--signup-gradient-angle, 185deg), #bc306f 8%, #853fc0 98%);
+  font-family: 'Ubuntu', sans-serif;
+}
+.mini-player-signup-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px 24px;
+  min-height: 86px;
+  padding-block: 12px;
+}
+.mini-player-signup-copy p { margin: 0; font-size: 14px; line-height: 1.35; }
+.mini-player-signup-copy p:first-child { margin-bottom: 4px; font-size: 18px; font-weight: 700; }
+.mini-player-signup-actions { display: flex; flex-shrink: 0; align-items: center; gap: 20px; }
+.mini-player-signup-dismiss, .mini-player-signup-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  font-size: 14px;
+  font-weight: 700;
+}
+.mini-player-signup-action { min-width: 132px; padding-inline: 16px; border-radius: 999px; background: #fff; color: #ba175d; }
+.mini-player-signup-dismiss:hover { text-decoration: underline; }
+.mini-player-signup-action:hover { background: #ffeaf4; }
+.mini-player-signup :is(a, button):focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
 
 @media (min-width: 768px) {
  @container mini-player (max-width: 1199px) {
@@ -77,8 +106,8 @@
   .mini-player-volume { width: 150px; gap: 10px; padding-right: 14px; }
  }
 
- @container mini-player (max-width: 959px) {
-  .mini-player-volume { display: none; }
+ @container mini-player (min-width: 960px) {
+  .mini-player .mini-player-volume { display: flex; }
  }
 }
 
@@ -88,7 +117,12 @@
   .mini-player-station { gap: 24px; align-items: start; max-width: none; }
   .mini-player-copy { height: auto; padding-top: 0; padding-right: 28px; }
   .mini-player-flag { right: -4px; bottom: -6px; width: 18px; height: 18px; }
-  .mini-player-equalizer, .mini-player .mini-player-meta, .mini-player-volume { display: none; }
+  .mini-player .mini-player-meta { display: none; }
+  .mini-player-name-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .mini-player-equalizer { height: 12px; margin: 0; }
+  .mini-player-equalizer i { width: 3px; height: 12px; }
+  .mini-player-equalizer i:nth-child(2) { height: 8px; }
+  .mini-player-equalizer i:nth-child(3) { height: 10px; }
   .mini-player-track-row { height: 18px; margin-top: 5px; }
   .mini-player-controls { position: absolute; left: 112px; bottom: 10px; }
   .mini-player-controls button { position: relative; }
@@ -96,10 +130,26 @@
   .mini-player-favorite img { transform: translateY(.78px); }
   .mini-player-toggle { position: absolute; right: 12px; top: 9px; width: 24px; height: 24px; }
   .mini-player-toggle::before { inset: -10px; }
-  .mini-player--collapsed { height: calc(64px + env(safe-area-inset-bottom, 0px)); }
-  .mini-player--collapsed .mini-player-inner { padding-top: 9px; padding-bottom: 9px; }
-  .mini-player--collapsed .mini-player-station { gap: 16px; }
-  .mini-player--collapsed .mini-player-toggle { top: 20px; }
+  .mini-player--collapsed { height: calc(44px + env(safe-area-inset-bottom, 0px)); }
+  .mini-player--collapsed .mini-player-inner { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr) 24px; padding-block: 0; }
+  .mini-player--collapsed .mini-player-station { gap: 10px; align-items: center; }
+  .mini-player--collapsed .mini-player-artwork { flex-basis: 24px; }
+  .mini-player--collapsed .mini-player-logo { width: 24px; height: 24px; border-radius: 4px; }
+  .mini-player--collapsed .mini-player-flag { width: 9px; height: 9px; right: -3px; bottom: -2px; }
+  .mini-player--collapsed .mini-player-copy { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 9px; align-items: center; padding: 0; }
+  .mini-player--collapsed .mini-player-name { font-size: 12px; }
+  .mini-player--collapsed .mini-player-name-row { gap: 5px; }
+  .mini-player--collapsed .mini-player-track-row { margin: 0; justify-content: end; }
+  .mini-player--collapsed .mini-player-track { font-size: 12px; }
+  .mini-player--collapsed .mini-player-toggle { position: relative; inset: auto; }
+
+  .mini-player-signup { --signup-gradient-angle: 210deg; }
+  .mini-player-signup-inner { flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; min-height: 130px; padding: 12px clamp(16px, 6.7vw, 25px); }
+  .mini-player-signup-copy p { font-size: 12px; font-weight: 500; line-height: 1.3; }
+  .mini-player-signup-copy p:first-child { margin-bottom: 6px; font-size: 16px; }
+  .mini-player-signup-actions { flex-wrap: wrap; gap: 0 24px; }
+  .mini-player-signup-dismiss { min-width: 40px; font-size: 15px; }
+  .mini-player-signup-action { min-width: 78px; min-height: 40px; font-size: 13px; }
 }
 
 @media (max-width: 359px) {

@@ -1,0 +1,64 @@
+.remove-ads-offer[data-state] {
+  display: block;
+  width: min(390px, calc(100% - 32px));
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 0;
+  outline: none;
+  border-radius: 18px;
+  background: #131313;
+  color: #fff;
+  font-family: Ubuntu, sans-serif;
+  text-align: start;
+}
+.remove-ads-offer__art { position: relative; aspect-ratio: 375 / 252; overflow: hidden; }
+.remove-ads-offer__art img { width: 100%; }
+.remove-ads-offer__art button {
+  position: absolute;
+  top: 30.16%;
+  left: 88.27%;
+  transform: translate(-50%, -50%);
+  width: 12%;
+  aspect-ratio: 1;
+  min-width: 44px;
+  border-radius: 50%;
+}
+.remove-ads-offer__art button:hover { background: rgb(255 255 255 / 18%); }
+.remove-ads-offer :is(button,a):focus-visible { outline: 2px solid white; outline-offset: 2px; }
+.remove-ads-offer__body { padding: 16px 24px max(16px, env(safe-area-inset-bottom)); }
+.remove-ads-offer__brand { display: flex; align-items: center; gap: 12px; font-size: 16px; font-weight: 700; line-height: 20px; }
+.remove-ads-offer__brand img { width: 50px; height: 50px; border-radius: 10px; }
+.remove-ads-offer__brand h2 { font: inherit; letter-spacing: normal; color: #ffd146; }
+.remove-ads-offer__headline { margin: 24px 0 4px; font-size: 24px; font-weight: 700; line-height: 28px; }
+.remove-ads-offer__description { color: #b8b8b8; font: 500 17px/22px Ubuntu, sans-serif; }
+.remove-ads-offer__price, .remove-ads-offer__buy {
+  display: flex; align-items: center; justify-content: center; flex-wrap: wrap;
+  column-gap: 6px; width: 100%; padding: 10px; border-radius: 5px;
+  text-align: center; font-size: 16px; line-height: 20px;
+}
+.remove-ads-offer__price { margin: 22px 0 16px; background: #393939; min-height: 60px; color: #c8c8c8; font-weight: 500; }
+.remove-ads-offer__price strong { color: white; }
+.remove-ads-offer__buy { background: #df287f; min-height: 54px; font-weight: 700; }
+.remove-ads-offer__buy:hover:not(:disabled) { background: #c6196b; }
+.remove-ads-offer__buy:disabled { opacity: .5; cursor: not-allowed; }
+.remove-ads-offer__notice, .remove-ads-offer__footer { text-align: center; color: #b8b8b8; font-size: 13px; line-height: 18px; }
+.remove-ads-offer__notice { margin-top: 12px; }
+.remove-ads-offer a { display: inline-flex; align-items: center; min-height: 38px; }
+.remove-ads-offer a:hover { text-decoration: underline; }
+.remove-ads-offer__premium { width: 100%; justify-content: center; font-size: 15px; font-weight: 500; }
+.remove-ads-offer__footer div { display: flex; justify-content: center; flex-wrap: wrap; column-gap: 18px; }
+@media (max-width: 480px) {
+  .remove-ads-offer[data-state] { width: 100%; max-height: 100dvh; border-radius: 0; min-height: 100dvh; }
+  .remove-ads-offer__body { padding-top: 24px; }
+}
+@media (max-height: 775px) {
+  .remove-ads-offer__art { aspect-ratio: 375 / 212; }
+  .remove-ads-offer__art img { margin-top: -9%; }
+  .remove-ads-offer__art button { top: 20%; }
+  .remove-ads-offer__body { padding-block-start: 8px; }
+  .remove-ads-offer__headline { margin-top: 14px; }
+  .remove-ads-offer__price { margin: 14px 0 12px; min-height: 52px; }
+}

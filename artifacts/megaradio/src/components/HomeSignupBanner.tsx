@@ -1,6 +1,7 @@
 import { Link } from 'wouter';
 import { useSeoRouting } from '@/hooks/useSeoRouting';
 import { useTranslation } from '@/hooks/useTranslation';
+import { premiumInvitationCopy, type Invitation } from '@/lib/listener-invitation';
 import './home-signup-banner.css';
 
 const signupSubtitles: Record<string, string> = {
@@ -13,18 +14,22 @@ const signupSubtitles: Record<string, string> = {
   ko: '즐겨찾기, 청취 통계 등', zh: '收藏、收听统计等更多功能',
 };
 
-export default function HomeSignupBanner() {
+export default function HomeSignupBanner({ invitation = 'signup' }: { invitation?: Invitation }) {
   const { t, language } = useTranslation();
+  const premium = invitation === 'premium' ? premiumInvitationCopy(language) : null;
   const { getLocalizedUrl } = useSeoRouting();
 
   return (
-    <div className="home-signup-banner" data-testid="signup-banner">
+    <div className={premium ? 'home-signup-banner home-signup-banner--member' : 'home-signup-banner'} data-testid={premium ? 'premium-banner' : 'signup-banner'}>
       <div className="home-signup-banner__copy">
-        <h2 className="home-signup-banner__title">{t('sign_up_for_more_features', 'Sign up for more features')}</h2>
-        <p>{t('favorites_listening_stats_and_more', signupSubtitles[language] ?? signupSubtitles.en)}</p>
-        <Link href={getLocalizedUrl('/signup')} className="home-signup-banner__button" data-testid="signup-banner-button">
-          {t('sign_up', 'Sign Up')}
+        <h2 className="home-signup-banner__title">{premium ? 'MegaRadio Premium' : (language === 'tr' ? 'Daha fazla özellik için kaydol' : t('sign_up_for_more_features', 'Sign up for more features'))}</h2>
+        <p>{premium?.description ?? t('favorites_listening_stats_and_more', signupSubtitles[language] ?? signupSubtitles.en)}</p>
+        <Link href={getLocalizedUrl(premium ? '/premium' : '/signup')} className="home-signup-banner__button" data-testid={premium ? 'premium-banner-button' : 'signup-banner-button'}>
+          {premium?.action ?? t('sign_up', language === 'tr' ? 'Kayıt ol' : 'Sign Up')}
         </Link>
+        {premium && <Link href={getLocalizedUrl('/premium') + '?plan=remove_ads'} className="home-signup-banner__ad-free">
+          {premium.title}
+        </Link>}
       </div>
       <picture>
         <source

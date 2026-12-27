@@ -38,5 +38,5 @@ export function PlaybackSubtitle({stationId,stationName,metadata,playing,bufferi
  const defaults=playbackSubtitleDefaults(language);
  const playingLabel=localeTranslations?.now_playing||defaults.playing,errorLabel=localeTranslations?.stream_unavailable||defaults.error;
  const entries=useMemo(()=>active?playbackSubtitle({language,metadata:track,playing,buffering,error,playingLabel,errorLabel}):[fallback],[active,language,track,playing,buffering,error,playingLabel,errorLabel,fallback]);
- return <span className={`playback-subtitle ${className}`} data-testid="playback-subtitle" aria-live="off" title={track||entries[0]}><RotatingText key={JSON.stringify([stationId,entries])} entries={entries}/></span>;
+ return <span className={`playback-subtitle ${className}`} data-testid="playback-subtitle" aria-live="off" title={entries[0]}><RotatingText key={JSON.stringify([stationId,entries])} entries={entries}/></span>;
 }

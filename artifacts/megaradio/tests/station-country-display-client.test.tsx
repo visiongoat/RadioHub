@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ACTIVE_SITEMAP_LANGUAGES, getStationCountryName, getStationCountryQuery } from '@workspace/seo-shared/seo-config';
 import { getStationRelatedHeading } from '@workspace/seo-shared/station-page-copy';
 
-const state = vi.hoisted(() => ({ language: 'en', related: vi.fn() }));
+const state = vi.hoisted(() => ({ language: 'en', related: vi.fn(), adFree: true, width: 1512 }));
 vi.mock('@/hooks/useSeoRouting', () => ({ useSeoRouting: () => ({
   cleanPath: '/station/country-fixture', currentLanguage: state.language,
   getLocalizedUrl: (path: string) => `/${state.language}${path}`,
@@ -14,9 +14,12 @@ vi.mock('@/hooks/useTranslation', () => ({ useTranslation: () => ({
   language: state.language, localeTranslations: {}, t: (_key: string, fallback: string) => fallback,
 }) }));
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: null, isAuthenticated: false }) }));
-vi.mock('@/hooks/usePremiumStatus', () => ({ usePremiumStatus: () => ({ isPremium: true, isActive: true, isLoading: false }) }));
+vi.mock('@/hooks/usePremiumStatus', () => ({ usePremiumStatus: () => ({ isPremium: state.adFree, isActive: state.adFree, isLoading: false }) }));
+vi.mock('@/components/ads/DeferredAdSenseUnit', () => ({
+  default: ({ onUnavailable }: { onUnavailable: () => void }) => <button onClick={onUnavailable}>No fill</button>,
+}));
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
-vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => false }));
+vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: (breakpoint = 768) => state.width < breakpoint }));
 vi.mock('@/hooks/useGlobalPlayer', () => ({ useGlobalPlayer: () => ({
   currentStation: null, isPlaying: false, stationMeta: null, hasError: false,
   playStation: vi.fn(), pauseStation: vi.fn(), stopStation: vi.fn(),
@@ -39,6 +42,8 @@ const seed = { _id: 'country-id', slug: 'country-fixture', name: 'Country Fixtur
 let client: QueryClient;
 beforeEach(() => {
   state.language = 'en';
+  state.adFree = true;
+  state.width = 1512;
   window.history.replaceState({}, '', '/en/station/country-fixture');
   client = new QueryClient({ defaultOptions: { queries: {
     queryFn: async () => [], retry: false, gcTime: 0,
@@ -56,6 +61,44 @@ function mount(station = seed) {
   client.setQueryData(['/api/station/country-fixture'], station);
   return render(<QueryClientProvider client={client}><StationDetails /></QueryClientProvider>);
 }
+
+function mountSimilar(count: number, sponsor = false) {
+  state.related.mockReturnValue({
+    allSimilarStations: Array.from({ length: count }, (_, i) => ({ ...seed, _id: String(i), name: 'Radio ' + String.fromCharCode(65 + i) })),
+    allCountryStations: [], loadingSimilar: false, loadingCountry: false, countryStationsTotal: 0,
+  });
+  client.setQueryData(['/api/advertisements'], sponsor ? [{ position: 'middle_section', isActive: true }] : []);
+  return mount();
+}
+
+it.each([
+  [1512, false, 12, false, 'station-similar'],
+  [1280, false, 4, false, 'station-similar'],
+  [1512, false, 3, false, null],
+  [1512, true, 12, false, null],
+  [1512, false, 12, true, 'station-content-desktop'],
+  [1279, false, 12, false, 'station-content-desktop'],
+  [375, false, 12, false, 'station-content-mobile'],
+] as const)('picks one eligible placement at %ipx, ad-free=%s, count=%i, sponsor=%s', (width, adFree, count, sponsor, section) => {
+  state.width = width;
+  state.adFree = adFree;
+  const { container } = mountSimilar(count, sponsor);
+  expect(Array.from(container.querySelectorAll('[data-ad-section]'), el => el.getAttribute('data-ad-section')))
+    .toEqual(section ? [section] : []);
+  expect(container.querySelectorAll('a h3')).toHaveLength(section === 'station-similar' ? 4 : count);
+  expect(Boolean(screen.queryByText('See More'))).toBe(section === 'station-similar' && count > 4);
+});
+
+it.each(['See More', 'No fill'])('restores all similar stations in order after %s, without adding a banner', action => {
+  state.adFree = false;
+  const { container } = mountSimilar(12);
+  const ad = container.querySelector('[data-ad-section="station-similar"]');
+  fireEvent.click(screen.getByText(action));
+  expect(Array.from(container.querySelectorAll('a h3'), el => el.textContent)).toEqual(
+    Array.from('ABCDEFGHIJKL', letter => 'Radio ' + letter));
+  expect(container.querySelector('[data-ad-section]')).toBe(action === 'No fill' ? null : ad);
+  expect(screen.queryByText('See More')).toBeNull();
+});
 
 it.each(ACTIVE_SITEMAP_LANGUAGES)('%s: uses localized country labels/headings and stable API identities', language => {
   state.language = language;
@@ -143,4 +186,23 @@ it('formats niche genre slugs when the slim catalogue has no display name', () =
   const label = container.querySelector('.station-card-location');
   expect(label).toHaveTextContent('Smooth jazz');
   expect(label).toHaveAttribute('title', 'Smooth jazz · Türkiye, Bursa');
+});
+
+it.each([375, 768, 1512])('keeps the lower device promotion on larger screens only (%i)', width => {
+  state.width = width;
+  state.language = 'tr';
+  mountSimilar(6);
+  const banner = screen.queryByRole('complementary', { name: /özgür dinle/ });
+  if (width < 768) {
+    expect(banner).toBeNull();
+    return;
+  }
+  expect(banner).toBeInTheDocument();
+  expect(banner!.querySelector('img.station-app-banner__devices')).toHaveAttribute('src', '/images/devices.webp');
+  const links = Array.from(banner!.querySelectorAll('a'), link => link.href);
+  expect(links).toEqual([
+    'https://apps.apple.com/app/id6759302561?platform=iphone',
+    'https://play.google.com/store/apps/details?id=com.megaradio',
+    'https://apps.apple.com/app/id6759302561?platform=watch',
+  ]);
 });

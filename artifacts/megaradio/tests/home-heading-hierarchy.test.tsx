@@ -34,8 +34,7 @@ vi.mock('@/components/ui/public-profile-avatar', () => ({ PublicProfileAvatar: (
 vi.mock('@/components/SeoHead', () => ({ SeoHead: () => null }));
 vi.mock('@/components/seo/ListStructuredData', () => ({ default: () => null }));
 vi.mock('@/components/HomeHeroPicture', () => ({ default: () => null }));
-// The signup banner is independently owned; keep this contract scoped to catalog headings.
-vi.mock('@/components/HomeSignupBanner', () => ({ default: () => <div data-testid="signup-banner" /> }));
+
 vi.mock('@/components/ui/in-view', () => ({ InView: ({ children, className }: any) =>
   <div className={className}>{children(state.inView)}</div> }));
 vi.mock('swiper/react', () => ({
@@ -143,7 +142,7 @@ it('renders one hero H1, H2 catalog sections and H3 genre, station and community
   expect(within(guide).getByRole('heading', { level: 2 })).toHaveClass('section-header');
   expect(within(guide).getByRole('link', { name: 'ORF Hitradio Ö3 station guide (in German)' }))
     .toHaveAttribute('href', '/de/sender/orf-hitradio-o3');
-  expect(guide.previousElementSibling).toBeNull();
+  expect(guide.previousElementSibling).toContainElement(screen.getByTestId('premium-banner'));
   expect(screen.queryByTestId('signup-banner')).not.toBeInTheDocument();
   expect(guide).toBe(guide.parentElement?.lastElementChild);
 });
@@ -171,11 +170,19 @@ it('keeps both discovery cards when the catalog has no configured artwork', () =
   expect(cards.every(card => card.querySelector('img')?.getAttribute('src'))).toBe(true);
 });
 
+it('offers free members separate Premium and Remove Ads links', () => {
+  mount();
+  expect(screen.getByTestId('premium-banner-button')).toHaveAttribute('href', '/en/premium');
+  expect(screen.getByRole('link', { name: 'Remove ads' })).toHaveAttribute('href', '/en/premium?plan=remove_ads');
+  expect(screen.queryByTestId('signup-banner')).not.toBeInTheDocument();
+});
+
 it('shows the sign-up banner for guests after the authentication check', () => {
   state.signedIn = false;
   state.authLoading = true;
   const view = mount();
   expect(screen.queryByTestId('signup-banner')).not.toBeInTheDocument();
+  expect(screen.queryByTestId('premium-banner')).not.toBeInTheDocument();
   view.unmount();
   state.authLoading = false;
   mount();

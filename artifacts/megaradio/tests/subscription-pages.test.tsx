@@ -12,7 +12,7 @@ vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: state.user, isLoadin
 vi.mock('@/hooks/useTranslation', () => ({ useTranslation: () => ({ language: 'de', t: (_: string, fallback: string) => fallback }) }));
 vi.mock('@/hooks/usePremiumStatus', () => ({ usePremiumStatus: () => ({ isPremium: false }) }));
 vi.mock('@/hooks/useSubscriptionCheckout', () => ({ useSubscriptionCheckout: () => ({ loading: false, error: null, checkout: state.checkout }) }));
-vi.mock('wouter', () => ({ useLocation: () => ['/de/premium', vi.fn()], Link: ({ children, ...props }: any) => <a {...props}>{children}</a> }));
+vi.mock('wouter', () => ({ useSearch: () => window.location.search, useLocation: () => ['/de/premium', vi.fn()], Link: ({ children, ...props }: any) => <a {...props}>{children}</a> }));
 vi.mock('@/hooks/useSeoRouting', () => ({ useSeoRouting: () => ({ getLocalizedUrl: (path: string) => `/de${path}` }) }));
 let client: QueryClient;
 const network = vi.fn();
@@ -85,4 +85,30 @@ it('keeps the billing return path on the signup login link and links the support
   for (const provider of ['apple', 'facebook', 'google']) {
     expect(screen.getByTestId(`social-login-${provider}`)).toHaveAttribute('href', `/api/auth/${provider}?returnTo=%2Fde%2Factivate%3Fcode%3D123456`);
   }
+});
+
+it.each([true, false])('keeps the dedicated remove ads screen independent of Premium (available=%s)', async available => {
+  window.history.replaceState({}, '', '/de/premium?plan=remove_ads');
+  state.checkout.mockClear();
+  network.mockImplementation(async () => Response.json({ providerAvailable: true, plans: [
+    { planId: 'premium_yearly', amount: 2999, currency: 'eur', checkoutAvailable: true },
+    ...(available ? [{ planId: 'remove_ads', amount: 599, currency: 'eur', checkoutAvailable: true,
+      billingInterval: null, billingFrequency: null }] : []),
+  ] }));
+  const page = mount(<PremiumPage />);
+  await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+  expect(screen.getByRole('dialog')).toHaveAccessibleName('Werbung entfernen');
+  const button = screen.getByRole('button', { name: 'Werbung entfernen' });
+  expect(screen.queryByText(/29,99/)).toBeNull();
+  expect(state.checkout).not.toHaveBeenCalled();
+  if (available) {
+    expect(screen.getByRole('status')).toHaveTextContent(/5,99.*Einmalige Zahlung/);
+    button.click();
+    expect(state.checkout).toHaveBeenCalledWith('remove_ads');
+  } else {
+    expect(button).toBeDisabled();
+    expect(screen.getByRole('status')).toHaveTextContent('Zahlungen sind vorübergehend nicht verfügbar.');
+  }
+  page.unmount();
+  window.history.replaceState({}, '', '/de/premium');
 });
