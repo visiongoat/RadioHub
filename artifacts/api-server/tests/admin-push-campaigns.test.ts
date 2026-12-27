@@ -36,7 +36,7 @@ test('language campaigns target only confirmed locales and count an open once fo
   try {
     for (const owner of ['owner-a', 'owner-b', 'opted-out']) {
       await fixture.insert('users', { id: owner, username: owner, email: owner + '@example.invalid', fullName: owner,
-        source: { notificationSettings: { pushEnabled: owner !== 'opted-out' } } });
+        source: { notificationSettings: { campaignPushEnabled: true, pushEnabled: owner !== 'opted-out' } } });
     }
     const devices = [
       { id: 'regional-tr', userId: 'owner-a', language: 'tr_TR' },
@@ -88,7 +88,7 @@ test('all-language campaigns include eligible older devices, apply platform filt
   try {
     for (const owner of ['listener', 'opted-out']) {
       await fixture.insert('users', { id: owner, username: owner, email: owner + '@example.invalid', fullName: owner,
-        source: { notificationSettings: { pushEnabled: owner !== 'opted-out' } } });
+        source: { notificationSettings: { campaignPushEnabled: true, pushEnabled: owner !== 'opted-out' } } });
     }
     for (const device of [
       { id: 'legacy-ios', platform: 'ios', language: '', userId: 'listener' },
@@ -149,7 +149,7 @@ test('scheduled delivery claims a draft once and rechecks the exact recipients a
   const previous = process.env.PUSH_CAMPAIGN_TEST_DEVICES;
   process.env.PUSH_CAMPAIGN_TEST_DEVICES = JSON.stringify(configs);
   try {
-    for (const owner of ['owner-a', 'owner-b', 'other-owner']) await fixture.insert('users', { id: owner, username: owner, email: owner + '@example.invalid', fullName: owner });
+    for (const owner of ['owner-a', 'owner-b', 'other-owner']) await fixture.insert('users', { id: owner, username: owner, email: owner + '@example.invalid', fullName: owner, source: { notificationSettings: { campaignPushEnabled: true } } });
     const data = [
       ['ios-test', 'owner-a', 'ios', 'tr'],
       ['android-test', 'owner-b', 'android', 'en'],
@@ -211,7 +211,7 @@ test('iOS version filter uses the native build, never estimates an unknown versi
     for (const ua of [undefined, 'MegaRadio/51', 'Other/51 CFNetwork/123', 'MegaRadio/1.0.80 CFNetwork/234']) {
       assert.equal(iosPushBuild('ios', ua), null);
     }
-    await fixture.insert('users', { id: 'ios-user', username: 'ios-user', email: 'ios@example.invalid', fullName: 'iOS' });
+    await fixture.insert('users', { id: 'ios-user', username: 'ios-user', email: 'ios@example.invalid', fullName: 'iOS', source: { notificationSettings: { campaignPushEnabled: true } } });
     const register = (id: string, iosBuild: number | null) => registerMobilePush({
       token: 'ExpoPushToken[' + id + ']', userId: 'ios-user', platform: 'ios', tokenType: 'expo', language: 'tr', iosBuild,
     });
@@ -243,7 +243,7 @@ test('one iOS follow-up excludes everyone already targeted, Android and guests w
     data: batch.map((m: any) => ({ status: 'ok', id: m.data.deliveryId })),
   });
   try {
-    await fixture.insert('users', { id:'already', username:'already', fullName:'Already', email:'a@example.invalid' });
+    await fixture.insert('users', { id:'already', username:'already', fullName:'Already', email:'a@example.invalid', source: { notificationSettings: { campaignPushEnabled: true } } });
     const member = { userId: 'already', platform: 'ios' as const, tokenType:'expo', token:'ExpoPushToken[first]' };
     await registerMobilePush(member);
     const { id } = await savePushDraft(draft);

@@ -1,3 +1,4 @@
+import { readMemberCampaignConsent, setMemberCampaignConsent } from '../data/member-campaign-consent';
 import { rateLimit } from 'express-rate-limit';
 import type { Express, Request, RequestHandler } from 'express';
 import { findActiveAuthToken } from '../data/auth-token-store';
@@ -17,6 +18,28 @@ async function pushRegistrationOwner(req: Request): Promise<string | null | unde
 
 export function registerMobilePushRoutes(app: Express, requireAuth: RequestHandler) {
   // ==================== Push Notification Token Management ====================
+
+  // Member preferences are never inferred from guest installs or profile updates.
+  app.get('/api/user/campaign-push', requireAuth, async (req, res) => {
+    const owner = (req.session as typeof req.session & {userId?: string})?.userId;
+    if (!owner) return void res.sendStatus(401);
+    const consent = await readMemberCampaignConsent(owner);
+    if (!consent) return void res.sendStatus(404);
+    res.set('Cache-Control', 'private, no-store').json(consent);
+  });
+
+  app.patch('/api/user/campaign-push', requireAuth, async (req, res) => {
+    const owner = (req.session as typeof req.session & {userId?: string})?.userId;
+    if (!owner) return void res.sendStatus(401);
+    const { enabled, previous } = req.body ?? {};
+    if (!req.is('application/json') || typeof enabled !== 'boolean' ||
+        (previous !== null && typeof previous !== 'boolean') || Object.keys(req.body).length !== 2) {
+      return void res.sendStatus(400);
+    }
+    const consent = await setMemberCampaignConsent(owner, enabled, previous);
+    if (!consent) return void res.sendStatus(409);
+    res.set('Cache-Control', 'private, no-store').json(consent);
+  });
 
   // These endpoints never infer an owner from cookies and cannot subscribe a member.
   const guestLimit = rateLimit({ windowMs: 60_000, limit: 120, standardHeaders: true, legacyHeaders: false });

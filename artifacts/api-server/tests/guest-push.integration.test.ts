@@ -32,7 +32,7 @@ test('guest delivery requires consent and rechecks the installation, token, lang
       })).status;
     for (const id of ['listener','other','off']) await fixture.insert('users', {
       id, username: id, email: id + '@example.invalid', fullName: id,
-      source: { notificationSettings: { pushEnabled: id !== 'off' } },
+      source: { notificationSettings: { campaignPushEnabled: true, pushEnabled: id !== 'off' } },
     });
     const bearer = await createAuthToken('listener');
     const reg = 'mobile/guest-push', bind = 'user/push-token', release = 'mobile/push-release';
@@ -140,7 +140,7 @@ test('mixed campaigns paginate by device and recheck consent between batches', {
 }, async () => {
   const fixture = await createNativePostgresFixture('pushbatches');
   try {
-    await fixture.insert('users', { id: 'owner', username: 'owner', email: 'owner@example.invalid', fullName:'Owner' });
+    await fixture.insert('users', { id: 'owner', username: 'owner', email: 'owner@example.invalid', fullName:'Owner', source: { notificationSettings: { campaignPushEnabled: true } } });
     await fixture.pool.query(`INSERT INTO push_tokens
       (id, token, platform, token_type, user_id, installation_hash, guest_opt_in_at, language)
       SELECT n::text,'ExpoPushToken[t'||n||']',CASE WHEN n%2=0 THEN 'ios' ELSE 'android' END,
@@ -171,4 +171,58 @@ test('mixed campaigns paginate by device and recheck consent between batches', {
     assert.equal((await listPushCampaigns())[0].skippedCount,1);
     await sendNextCampaign(async () => assert.fail('Repeated worker execution must not duplicate sends'));
   } finally { await fixture.close(); }
+});
+
+test('member announcements need a separate choice, recheck both switches and keep chat devices registered', {
+  skip: !process.env.PG_TEST_DATABASE_URL,
+}, async () => {
+  const fixture = await createNativePostgresFixture('memberconsent');
+  const app = express();
+  app.use(express.json());
+  const { registerMobilePushRoutes } = await import('../src/routes/mobile-push-routes');
+  const { requireAuth } = await import('../src/middleware/auth');
+  registerMobilePushRoutes(app, requireAuth);
+  const server = app.listen(0, '127.0.0.1');
+  try {
+    await once(server, 'listening');
+    const address = server.address();
+    assert.ok(address && typeof address !== 'string');
+    for (const id of ['listener', 'other']) await fixture.insert('users', {
+      id, username: id, email: id + '@example.invalid', fullName: id,
+      source: { notificationSettings: { pushEnabled: true, followers: false } },
+    });
+    for (const platform of ['ios', 'android']) await fixture.insert('push_tokens', {
+      id: platform, userId: 'listener', tokenType: 'expo', token: 'ExpoPushToken[' + platform + ']', platform,
+    });
+    const bearer = await createAuthToken('listener');
+    const call = (choice?: object, token = bearer) => fetch('http://127.0.0.1:' + address.port + '/api/user/campaign-push', {
+      method: choice ? 'PATCH' : 'GET', body: JSON.stringify(choice),
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+    });
+    const count = async () => (await listCampaignAudiences()).platforms.reduce((n, p) => n + p.devices, 0);
+    assert.equal((await call(undefined,'invalid')).status, 401);
+    assert.deepEqual(await (await call()).json(), { enabled: null, pushEnabled: true });
+    assert.equal(await count(), 0);
+    for (const invalid of [{enabled: true}, {enabled:'yes', previous:null}, {enabled:true, previous:null, userId:'other'}])
+      assert.equal((await call(invalid)).status, 400);
+    assert.equal((await call({enabled:false, previous:null})).status, 200);
+    assert.equal((await call({enabled:true, previous:null})).status, 409);
+    assert.equal(await count(), 0);
+    assert.deepEqual(await (await call({enabled:true, previous:false})).json(), { enabled:true, pushEnabled:true });
+    assert.equal(await count(), 2);
+    assert.deepEqual(await (await call(undefined, await createAuthToken('other'))).json(), { enabled:null, pushEnabled:true });
+    const { id } = await savePushDraft(draft);
+    assert.equal(await schedulePushCampaign(id, {kind:'all',language:null,expectedCount:2}, new Date()), 'scheduled');
+    assert.equal((await call({enabled:false,previous:true})).status, 200);
+    await sendNextCampaign(async () => { throw Error('Must not send after opt-out'); });
+    assert.equal((await listPushCampaigns())[0].skippedCount, 2);
+    assert.equal((await Array.fromAsync(pgPushDevices({userId:'listener'}))).length, 2);
+    const { rows:[row] } = await fixture.pool.query("SELECT source->'notificationSettings' AS settings FROM users WHERE id='listener'");
+    assert.equal(row.settings.followers, false);
+    assert.equal(row.settings.campaignPushConsentVersion, 1);
+    assert.ok(Date.parse(row.settings.campaignPushChangedAt));
+    await fixture.pool.query("UPDATE users SET source=jsonb_set(source,'{notificationSettings,pushEnabled}','false') WHERE id='listener'");
+    assert.equal((await call({enabled:true,previous:false})).status, 409);
+    assert.equal(await count(), 0);
+  } finally { server.close(); await fixture.close(); }
 });

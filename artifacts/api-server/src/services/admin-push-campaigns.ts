@@ -25,7 +25,8 @@ const localeSql = "lower(replace(trim(p.language), '_', '-'))";
 const languageSql = `CASE WHEN ${localeSql} ~ '^[a-z]{2,3}(-[a-z0-9]{2,8}){0,2}$' THEN split_part(${localeSql}, '-', 1) END`;
 const pushEligible = `p.is_active AND p.token_type = 'expo' AND p.platform IN ('ios', 'android')
   AND p.token ~ '${tokenPattern}' AND (
-    (u.id IS NOT NULL AND u.source->'notificationSettings'->'pushEnabled' IS DISTINCT FROM 'false'::jsonb)
+    (u.id IS NOT NULL AND u.source->'notificationSettings'->'pushEnabled' IS DISTINCT FROM 'false'::jsonb
+      AND u.source->'notificationSettings'->'campaignPushEnabled'='true'::jsonb)
     OR (p.user_id IS NULL AND p.guest_opt_in_at IS NOT NULL AND p.installation_hash IS NOT NULL)
   )`;
 const kindSql = "CASE WHEN p.user_id IS NULL THEN 'guests' ELSE 'members' END";
@@ -149,7 +150,7 @@ export async function listPushCampaigns() {
 
 export async function listCampaignAudiences() {
   type Segment = { iosBuild: number | null; platform: 'ios' | 'android'; kind: 'members' | 'guests'; language: string | null;
-    status: 'eligible' | 'inactive' | 'permission' | 'guest-off' | 'disabled' | 'unconfirmed' | 'unsupported'; devices: number };
+    status: 'eligible' | 'inactive' | 'permission' | 'guest-off' | 'disabled' | 'unconfirmed' | 'member-unconfirmed' | 'member-off' | 'unsupported'; devices: number };
   const { rows: segments } = await getPostgresPool().query<Segment>(
     `SELECT p.platform, ${languageSql} AS language, ${kindSql} AS kind,
        CASE WHEN ${pushEligible} THEN 'eligible'
@@ -158,6 +159,8 @@ export async function listCampaignAudiences() {
          WHEN NOT p.is_active THEN 'inactive'
          WHEN p.user_id IS NULL AND p.guest_opt_in_at IS NULL THEN 'unconfirmed'
          WHEN u.source->'notificationSettings'->'pushEnabled'='false'::jsonb THEN 'disabled'
+         WHEN u.source->'notificationSettings'->'campaignPushEnabled'='false'::jsonb THEN 'member-off'
+         WHEN u.id IS NOT NULL AND u.source->'notificationSettings'->'campaignPushEnabled' IS DISTINCT FROM 'true'::jsonb THEN 'member-unconfirmed'
          ELSE 'unsupported' END AS status, p.ios_build AS "iosBuild", count(*)::int AS devices
      FROM push_tokens p LEFT JOIN users u ON u.id=p.user_id GROUP BY 1,2,3,4,5 ORDER BY 1,2,3,4,5`,
   );
