@@ -1,15 +1,36 @@
 import type { StationWithCountry as Station } from '@workspace/db-shared/schema';
 import { apiRequest } from './queryClient';
 
-export type PairedTV = { deviceId: string; deviceName: string; lastSeenAt: string };
-export const online = (tv: PairedTV) => Date.now() - Date.parse(tv.lastSeenAt) < 20_000;
+export type PairedTV = { deviceId: string; deviceName: string; lastSeenAt: string; receiver?: string };
+
+// Keep the same heartbeat and clock-skew bounds as the mobile TV picker.
+export function online(tv: PairedTV, now = Date.now()) {
+  const age = now - Date.parse(tv.lastSeenAt);
+  return age >= -20_000 && age < 20_000;
+}
+
+export function onlineTVs(devices: PairedTV[], now = Date.now()) {
+  const seen = new Set<string>();
+  return devices.filter(tv => online(tv, now))
+    .sort((a, b) => Date.parse(b.lastSeenAt) - Date.parse(a.lastSeenAt))
+    .filter(tv => {
+      // Re-pairing a receiver can create a new device ID. Names are not unique.
+      const key = tv.receiver ? 'receiver:' + tv.receiver.toLowerCase() : 'device:' + tv.deviceId;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+}
 
 export async function listTVs(signal: AbortSignal): Promise<PairedTV[]> {
   const response = await apiRequest('GET', '/api/cast/devices', { signal });
   const { devices } = await response.json();
   if (!Array.isArray(devices)) throw new Error('Invalid TV list');
   return devices.filter(tv => typeof tv?.deviceId === 'string' && tv.deviceId)
-    .map(tv => ({ deviceId: tv.deviceId, deviceName: tv.deviceName || tv.platform || 'TV', lastSeenAt: tv.lastSeenAt }));
+    .map(tv => ({
+      deviceId: tv.deviceId, deviceName: tv.deviceName || tv.platform || 'TV', lastSeenAt: tv.lastSeenAt,
+      receiver: typeof tv.receiver === 'string' ? tv.receiver.trim() : undefined,
+    }));
 }
 
 export async function tvCommand(deviceId: string, type: 'play' | 'resume' | 'pause' | 'stop' | 'volume',
