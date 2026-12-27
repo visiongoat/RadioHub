@@ -13,6 +13,19 @@ export interface PlanInfo {
   billingFrequency?: number | null;
 }
 
+const annualTerms: Record<string, string> = {
+  tr: 'Her yıl yenilenir', en: 'Renews yearly', de: 'Jährliche Verlängerung',
+  es: 'Se renueva cada año', fr: 'Renouvellement annuel', it: 'Rinnovo annuale',
+  pt: 'Renovação anual', ru: 'Продлевается ежегодно', ar: 'يتجدد سنويًا',
+  he: 'מתחדש מדי שנה', hi: 'हर साल नवीनीकरण', ja: '毎年自動更新', ko: '매년 자동 갱신', zh: '每年自动续订',
+  nl: 'Jaarlijkse verlenging', pl: 'Odnawia się co roku', sv: 'Förnyas årligen',
+  da: 'Fornyes årligt', no: 'Fornyes årlig',
+};
+
+export function annualRenewal(language: string) {
+  return annualTerms[language] ?? annualTerms.en;
+}
+
 export const PLAN_LABEL: Record<string, string> = {
   remove_ads:       "Remove Ads",
   premium_monthly:  "Monthly",
