@@ -12,7 +12,7 @@ import { getStationEditorial, REVIEWED_STATION_EDITORIALS } from '@workspace/seo
 import { SeoPageWrapper } from '../src/components/SeoPageWrapper';
 
 const state = vi.hoisted(() => ({
-  language: 'en', slug: 'fixture-radio', playStation: vi.fn(),
+  mobile: false, language: 'en', slug: 'fixture-radio', playStation: vi.fn(),
   hasError: false, isPlaying: false, currentStation: null as Record<string, unknown> | null,
   pauseStation: vi.fn(), stopStation: vi.fn(),
   similar: [] as Record<string, unknown>[], country: [] as Record<string, unknown>[],
@@ -28,7 +28,7 @@ vi.mock('@/hooks/useTranslation', () => ({ useTranslation: () => ({
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: null, isAuthenticated: false }) }));
 vi.mock('@/hooks/usePremiumStatus', () => ({ usePremiumStatus: () => ({ isPremium: true, isActive: true, isLoading: false }) }));
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
-vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => false }));
+vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => state.mobile }));
 vi.mock('@/hooks/useGlobalPlayer', () => ({ useGlobalPlayer: () => ({
   currentStation: state.currentStation, isPlaying: state.isPlaying, stationMeta: null, hasError: state.hasError,
   playStation: state.playStation, pauseStation: state.pauseStation, stopStation: state.stopStation,
@@ -54,7 +54,7 @@ let finish: (response: Response) => void;
 let fail: (error: Error) => void;
 
 beforeEach(() => {
-  state.language = 'en'; state.slug = seed.slug;
+  state.mobile = false; state.language = 'en'; state.slug = seed.slug;
   state.similar = []; state.country = []; state.playStation.mockReset();
   state.hasError = false; state.isPlaying = false; state.currentStation = null;
   state.pauseStation.mockReset(); state.stopStation.mockReset();
@@ -597,4 +597,50 @@ it('substitutes placeholder names with literal dollar tokens after removing SSR 
   await act(async () => { finish(Response.json(station)); });
   await waitFor(() => expect(client.getQueryData(['/api/station/fixture-radio'])).toEqual(station));
   expect(screen.getByText(expected).textContent).toBe(expected);
+});
+
+it.each([true, false])('keeps a single vote, chat and owner action in the intended layout (mobile=%s)', async mobile => {
+  state.mobile = mobile;
+  vi.stubGlobal('matchMedia', (media: string) => ({
+    media, matches: !mobile && media === '(min-width: 1280px)', addEventListener: vi.fn(), removeEventListener: vi.fn(),
+  }));
+  const station = { ...seed, _id: '68a8c483bd66579311ab311b', votes: 907, tags: 'sports', bitrate: 128 };
+  bootstrap(station);
+  const { container } = mount();
+  await act(async () => { finish(Response.json(station)); });
+  const vote = screen.getByTestId('button-vote-station');
+  const chat = screen.getByRole('button', { name: 'Live chat' });
+  const actions = screen.getByTestId('station-playing-actions');
+  const owner = container.querySelectorAll('.station-about__owner');
+  expect(owner).toHaveLength(1);
+  // Premium membership hides advertising without relocating station information.
+  const about = container.querySelector('.station-about')!;
+  expect(about).toContainElement(screen.getByText('128 kbps'));
+  expect(about.querySelector('.station-about__details a')).toBeTruthy();
+  expect(about.querySelectorAll('.station-about__badges a')).toHaveLength(2);
+  expect(container.querySelector('.station-playing-container .station-about__apps')).toBeNull();
+  expect(container.querySelector('[data-testid="station-desktop-ad-frame"] [data-ad]')).toBeNull();
+  if (mobile) {
+    expect(vote).toHaveTextContent('907');
+    expect(vote.closest('.station-playing-info')).toBeTruthy();
+    expect(chat.closest('.station-playing-info')).toBeTruthy();
+    expect(actions).toContainElement(screen.getByTestId('station-share-mobile'));
+    expect(actions).not.toContainElement(vote);
+    expect(owner[0].closest('.station-owner-footer')).toBeTruthy();
+    const row = container.querySelector('.station-playing-row');
+    const main = container.querySelector('.station-playing-main');
+    fireEvent.click(chat);
+    expect(chat).toHaveAttribute('aria-expanded', 'true');
+    expect(row).toContainElement(chat);
+    expect(main).not.toHaveClass('station-playing-main--with-chat');
+    expect(main).toContainElement(screen.getByTestId('station-playing-cover'));
+    fireEvent.click(chat);
+    expect(chat).toHaveAttribute('aria-expanded', 'false');
+  } else {
+    expect(actions).toContainElement(vote);
+    expect(actions).toContainElement(chat);
+    expect(screen.queryByTestId('station-share-mobile')).toBeNull();
+    expect(owner[0].closest('.station-about__footer')).toBeTruthy();
+    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes('/api/now-playing/'))).toBe(false);
+  }
 });

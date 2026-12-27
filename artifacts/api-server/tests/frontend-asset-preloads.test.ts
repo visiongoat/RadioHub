@@ -31,3 +31,19 @@ test('empty/missing manifests need no route hint and unsafe asset paths are reje
     assert.equal(hints.about, '');
   }
 });
+
+test('restores a unique hashed station entry without preloading the mobile playlist or chat', () => {
+  const songs = 'src/components/stations/mobile-station-songs.tsx';
+  const chat = 'src/components/stations/station-live-chat.tsx';
+  const station = { file: 'assets/_id_-test.js', css: ['assets/_id_-test.css'], dynamicImports: [songs, chat] };
+  const shared = {
+    ...manifest, '__id_-test.js': station,
+    [songs]: { file: 'assets/song.js' }, [chat]: { file: 'assets/chat.js' },
+  };
+  const hints = buildPublicRoutePreloads(shared);
+  assert.match(hints.station, /_id_-test\.js/);
+  assert.match(hints.station, /_id_-test\.css/);
+  assert.doesNotMatch(hints.station, /song\.js|chat\.js/);
+  assert.doesNotMatch(hints.home, /_id_-test/);
+  assert.equal(buildPublicRoutePreloads({ ...shared, duplicate: station }).station, undefined);
+});

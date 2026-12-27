@@ -177,3 +177,113 @@ it('stops local audio only after confirmed receiver playback, and routes the pla
   unmount();
   client.clear();
 });
+
+it('restores a preview pause once and only until the next player command', async () => {
+  const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue();
+  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+  vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
+  vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({}), text: async () => '' })));
+  const client = new QueryClient();
+  client.setQueryData(['/api/auth/me'], { authenticated: false, user: null });
+  const { result } = renderHook(useGlobalPlayer, {
+    wrapper: ({ children }) => <QueryClientProvider client={client}><GlobalPlayerProvider>{children}</GlobalPlayerProvider></QueryClientProvider>,
+  });
+  expect(result.current.pauseForPreview?.()).toBeUndefined();
+  await act(async () => { await result.current.playStation(station); });
+  const player = result.current.audioElement!;
+  act(() => { player.dispatchEvent(new Event('play')); player.dispatchEvent(new Event('canplay')); });
+  play.mockClear();
+  let restore: (() => void) | undefined;
+  act(() => { restore = result.current.pauseForPreview?.(); });
+  expect(result.current.isPlaying).toBe(false);
+  act(() => { player.dispatchEvent(new Event('loadstart')); });
+  expect(result.current.isLoading).toBe(false);
+  await act(async () => { restore?.(); restore?.(); });
+  expect(play).toHaveBeenCalledOnce();
+  act(() => { player.dispatchEvent(new Event('play')); });
+  play.mockClear();
+  act(() => { restore = result.current.pauseForPreview?.(); });
+  act(() => { result.current.stopStation(); });
+  await act(async () => { restore?.(); });
+  expect(play).not.toHaveBeenCalled();
+});
+
+const tv = { deviceId: 'paired-TV', deviceName: 'Salon', lastSeenAt: new Date().toISOString() };
+
+it('confirms the paired TV request before handing off and targets controls to that TV', async () => {
+  const commands: any[] = [];
+  let status: Record<string, unknown> = { isPlaying: true, requestId: 'previous' };
+  vi.useFakeTimers();
+  vi.stubGlobal('fetch', vi.fn(async (url, init) => {
+    if (url === '/api/cast/command') {
+      commands.push(JSON.parse(init.body));
+      return Response.json({ ok: true });
+    }
+    expect(url).toBe('/api/cast/now-playing?deviceId=paired-TV');
+    return Response.json(status);
+  }));
+  const { result } = renderHook(useChromecast);
+  let transfer!: Promise<boolean>;
+  await act(async () => { transfer = result.current.sendToTV(tv, 'user', station); });
+  expect(result.current).toMatchObject({ station: null, busy: true });
+  expect(commands[0]).toMatchObject({ deviceId: tv.deviceId, type: 'cast:play', requestId: expect.any(String),
+    station: { _id: station._id, url_resolved: station.url } });
+  status = { isPlaying: true, requestId: commands[0].requestId };
+  await act(async () => { await vi.advanceTimersByTimeAsync(901); await transfer; });
+  expect(result.current).toMatchObject({ station, playing: true, busy: false, deviceName: 'Salon' });
+  await act(async () => { result.current.pause(); });
+  expect(result.current.playing).toBe(false);
+  await act(async () => { result.current.play(); });
+  expect(result.current.playing).toBe(true);
+  await act(async () => { result.current.stopCasting(); });
+  expect(result.current.station).toBeNull();
+  expect(commands.map(command => command.type)).toEqual(['cast:play', 'cast:pause', 'cast:resume', 'cast:stop']);
+  expect(commands.every(command => command.deviceId === tv.deviceId)).toBe(true);
+});
+
+it('does not use a previous playback report as confirmation and cancels polling on sign-out', async () => {
+  const { checkTVAccount } = await import('../src/hooks/useChromecast');
+  vi.useFakeTimers();
+  const fetch = vi.fn(async url => Response.json(url === '/api/cast/command' ? { ok: true } :
+    { isPlaying: true, stationId: station._id, updatedAt: new Date(0).toISOString() }));
+  vi.stubGlobal('fetch', fetch);
+  const { result } = renderHook(useChromecast);
+  let transfer!: Promise<boolean>;
+  await act(async () => {
+    transfer = result.current.sendToTV(tv, 'user', station);
+    await vi.advanceTimersByTimeAsync(1000);
+  });
+  expect(result.current).toMatchObject({ station: null, busy: true });
+  await act(async () => {
+    checkTVAccount(undefined);
+    await expect(transfer).rejects.toMatchObject({ name: 'AbortError' });
+  });
+  const count = fetch.mock.calls.length;
+  await vi.advanceTimersByTimeAsync(30_000);
+  expect(fetch).toHaveBeenCalledTimes(count);
+  expect(result.current).toMatchObject({ station: null, busy: false });
+});
+
+it('releases the UI when an embedded browser never answers device selection, ignoring late replies', async () => {
+  vi.useFakeTimers();
+  const { context, session } = sender();
+  context.getCastState = () => 'unavailable';
+  const { result } = renderHook(useChromecast);
+  let choose!: () => void;
+  context.requestSession.mockImplementationOnce(() => new Promise(resolve => { choose = resolve; }));
+  await act(async () => {
+    const pending = result.current.sendStation(station, 'tr');
+    result.current.cancelTransfer();
+    await expect(pending).resolves.toBe(false);
+  });
+  expect(result.current.busy).toBe(false);
+  await act(async () => { choose(); });
+  expect(session.loadMedia).not.toHaveBeenCalled();
+  context.requestSession.mockImplementationOnce(() => new Promise(() => {}));
+  await act(async () => {
+    const rejected = expect(result.current.sendStation(station, 'tr')).rejects.toMatchObject({ name: 'TimeoutError' });
+    await vi.advanceTimersByTimeAsync(12_001);
+    await rejected;
+  });
+  expect(result.current).toMatchObject({ busy: false, station: null });
+});

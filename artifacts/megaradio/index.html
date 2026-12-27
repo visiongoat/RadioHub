@@ -295,17 +295,27 @@
 
     <!-- Cast yields to initial rendering. AdSense is initialized once by the
          shared placement runtime after authentication/premium status resolves. -->
-    <script>
+    <script id="mega-cast-bootstrap">
       (function () {
+        // The device picker may open before the browser runs idle tasks.
+        var requested = false;
+        window.__onGCastApiAvailable = function (available) {
+          window.dispatchEvent(new Event(available ? 'mega:cast-ready' : 'mega:cast-unavailable'));
+        };
         function loadDeferredScripts() {
-          window.__onGCastApiAvailable = function (available) {
-            if (available) window.dispatchEvent(new Event("mega:cast-ready"));
-          };
+          if (requested || !window.isSecureContext || !('presentation' in navigator)) return;
+          requested = true;
           var cast = document.createElement('script');
           cast.async = true;
           cast.src = 'https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1';
+          cast.onerror = function () {
+            cast.remove();
+            requested = false;
+            window.__onGCastApiAvailable(false);
+          };
           document.head.appendChild(cast);
         }
+        window.addEventListener('mega:cast-request', loadDeferredScripts);
         if ('requestIdleCallback' in window) {
           requestIdleCallback(loadDeferredScripts, { timeout: 4000 });
         } else {

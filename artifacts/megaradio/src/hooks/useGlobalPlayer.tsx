@@ -11,7 +11,9 @@ import { addRecentlyPlayed } from '@/utils/recently-played';
 import { availableStations } from '@/utils/station-availability';
 import { findNextStation, getStationHistoryStep, pickStationCandidate, recordStationVisit, stationPlaybackScope, type StationHistory } from '@/lib/station-playback-navigation';
 import { isStationInformationPage } from '@workspace/seo-shared/station-page-copy';
-import { useChromecast } from './useChromecast';
+import { useQuery } from '@tanstack/react-query';
+import { authQueryOptions } from '@/lib/auth-query';
+import { useChromecast, checkTVAccount } from './useChromecast';
 import { usePlaybackSpaceShortcut } from './usePlaybackSpaceShortcut';
 import { useLoginPlayback } from './useLoginPlayback';
 import { useListeningHistory } from './useListeningHistory';
@@ -26,6 +28,9 @@ export { GlobalPlayerContext };
 // RADIOLISE-STYLE Provider: Simple and reliable
 export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
   const cast = useChromecast();
+  const { data: account } = useQuery(authQueryOptions);
+  const accountId = account?.authenticated ? account.user?._id : undefined;
+  useEffect(() => checkTVAccount(accountId), [accountId]);
   const receiver = useRef(cast);
   receiver.current = cast;
   const [currentStation, setCurrentStation] = useState<Station | null>(null);
@@ -315,7 +320,8 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
 
     // RADIOLISE STYLE: Simple event handlers without aggressive monitoring
     const handleLoadStart = () => {
-      if (receiver.current.station) return;
+      // Resetting the element on manual pause may also dispatch loadstart.
+      if (receiver.current.station || (isManuallyPausedRef.current && !audio.getAttribute('src'))) return;
       logger.log('🔄 Audio: Loading started');
       setIsLoading(true);
       setHasError(false);
@@ -837,7 +843,7 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
         const started = await receiver.current.sendStation(station, document.documentElement.lang || 'en');
         if (started) rememberStation(station, pageStations, step);
       } catch {
-        toast({ title: 'Chromecast', variant: 'destructive', description:
+        toast({ title: receiver.current.deviceName || 'Google Cast', variant: 'destructive', description:
           document.documentElement.lang === 'tr' ? 'İstasyon aktarılamadı.' : 'Unable to cast station.' });
       }
       return;
@@ -1208,6 +1214,16 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
     }
   };
 
+  const pauseForPreview = () => {
+    if (!currentStation || !isPlayingRef.current || receiver.current.station || receiver.current.busy) return;
+    pauseLocal();
+    const ticket = playbackRequest.current;
+    return () => {
+      // Play, stop, another pause, and Cast transfers all invalidate the ticket.
+      if (ticket === playbackRequest.current && !receiver.current.station && !receiver.current.busy) resume();
+    };
+  };
+
   const pauseStation = () => pause();
   const resumeStation = () => resume();
 
@@ -1338,6 +1354,7 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
     setPageStationQueue,
     pause,
     resume,
+    pauseForPreview,
     pauseStation,
     resumeStation,
     setVolume: cast.station ? cast.setVolume : setVolume,

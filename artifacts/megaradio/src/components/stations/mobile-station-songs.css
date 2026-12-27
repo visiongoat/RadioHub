@@ -1,0 +1,49 @@
+.station-song-history {
+  padding-block-start: 20px;
+  gap: 0;
+}
+.station-song-history button.station-panel__row {
+  width: 100%;
+  min-height: var(--panel-row-height);
+  color: inherit;
+  font: inherit;
+  text-align: start;
+}
+.station-song-history button.station-panel__row:is(:hover, :focus-visible, [aria-pressed=true]) {
+  background: #222;
+  text-decoration: none;
+}
+.station-song-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.station-song-cover { flex: none; position: relative; }
+.station-song-cover > span {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgb(0 0 0 / 55%);
+  box-shadow: inset 0 0 0 1px white;
+  border-radius: 4px;
+}
+.station-song-history .station-playing-equalizer {
+  flex: none;
+  align-items: center;
+  margin-inline-start: auto;
+  padding-inline: 0 8px;
+}
+.station-song-credit {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 10px;
+  align-items: center;
+  justify-content: space-between;
+  color: #bdbdbd;
+  font-size: 11px;
+}
+.station-song-credit a { display: grid; align-items: center; min-height: 40px; }
+.station-song-credit a:focus-visible { outline: 2px solid #ff4199; }
