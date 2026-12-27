@@ -197,16 +197,12 @@ export async function getCastNowPlaying(userId: string, deviceId: string): Promi
     WHERE np.device_id=$2 AND EXISTS (SELECT 1 FROM user_devices WHERE user_id=$1 AND device_id=$2 AND is_active=true)
     ORDER BY np.updated_at DESC,np.id DESC LIMIT 1`, [userId,deviceId])).rows[0]);
 }
-export async function savePushToken(input: any): Promise<boolean> {
-  const result = await getPostgresPool().query(`INSERT INTO push_tokens(id,token,user_id,platform,token_type,device_name,country,language)
-    VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(token) DO UPDATE SET user_id=EXCLUDED.user_id,platform=EXCLUDED.platform,
-    token_type=EXCLUDED.token_type,device_name=EXCLUDED.device_name,country=EXCLUDED.country,language=EXCLUDED.language,is_active=true,updated_at=now()
-    WHERE EXCLUDED.user_id IS NOT NULL OR push_tokens.user_id IS NULL`,
-    [newId(),input.token,input.userId || null,input.platform,input.tokenType,input.deviceName || "",input.country || "",input.language || ""]);
-  return Boolean(result.rowCount);
-}
-export async function deactivatePushToken(token: string, userId: string | null): Promise<boolean> {
-  return !!(await getPostgresPool().query("UPDATE push_tokens SET is_active=false,updated_at=now() WHERE token=$1 AND (user_id=$2 OR user_id IS NULL) RETURNING id", [token,userId])).rowCount;
+export { registerMobilePush as savePushToken } from './mobile-push-registration';
+export async function deactivatePushToken(token: string, userId: string | null, logout = false): Promise<boolean> {
+  return !!(await getPostgresPool().query(`UPDATE push_tokens SET is_active=false, guest_opt_in_at=NULL,
+    user_id=CASE WHEN $3 THEN NULL ELSE user_id END,inactive_reason=CASE WHEN $3 THEN 'logout' END,updated_at=now()
+    WHERE token=$1 AND (is_active OR $3) AND (user_id=$2 OR (user_id IS NULL AND installation_hash IS NULL)) RETURNING id`,
+    [token,userId,logout && !!userId])).rowCount;
 }
 export async function getTvVersion(): Promise<any> { return shape((await getPostgresPool().query("SELECT * FROM tv_version_config WHERE singleton=true")).rows[0]); }
 export async function saveTvVersion(input: any): Promise<void> {

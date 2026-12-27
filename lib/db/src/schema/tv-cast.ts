@@ -44,6 +44,7 @@ export const castNowPlaying = pgTable('cast_now_playing', {
   stationName: text('station_name'), title: text('title'), artist: text('artist'), isPlaying: boolean('is_playing').notNull().default(false), updatedAt: date('updated_at').notNull().defaultNow(),
 }, t => [uniqueIndex('cast_now_playing_user_id_device_id_key').on(t.userId,t.deviceId)]);
 export const pushTokens = pgTable('push_tokens', {
+  iosBuild: integer('ios_build'),
   id: text('id').primaryKey(), token: text('token').notNull().unique(), userId: text('user_id').references(() => users.id, { onDelete: 'cascade' }),
   platform: text('platform').notNull(), tokenType: text('token_type').notNull(), deviceName: text('device_name').notNull().default(''),
   country: text('country').notNull().default(''), language: text('language').notNull().default(''), isActive: boolean('is_active').notNull().default(true),

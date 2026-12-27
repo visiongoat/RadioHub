@@ -2,6 +2,7 @@ import type { Express, RequestHandler } from 'express';
 import { getPublicStationByIdentifier } from '../data/station-read-store';
 import {
   cancelPushCampaign,
+  extendIosCampaign,
   listCampaignAudiences,
   listCampaignTargets,
   listPushCampaigns,
@@ -61,6 +62,9 @@ export function registerAdminPushCampaignRoutes(app: Express, requireAdmin: Requ
     const validPlatform = ['all', 'ios', 'android'].includes(audience?.platform);
     const validAudience = ids === undefined && audience != null
       && ((validLanguage && audience.platform === undefined) || (validPlatform && (validLanguage || audience.language === null)))
+      && (audience.kind === undefined || ['members','guests','all'].includes(audience.kind))
+      && (audience.beforeIosBuild === undefined || (audience.platform === 'ios'
+        && Number.isSafeInteger(audience.beforeIosBuild) && audience.beforeIosBuild > 0 && audience.beforeIosBuild <= 999999999))
       && Number.isSafeInteger(audience.expectedCount) && audience.expectedCount > 0;
     if (!isId(id) || (!validTest && !validAudience) || !Number.isFinite(at.getTime()) || at.toISOString() !== when
       || at.getTime() < now - 60_000 || at.getTime() > now + 90 * 86_400_000) {
@@ -79,6 +83,16 @@ export function registerAdminPushCampaignRoutes(app: Express, requireAdmin: Requ
       return;
     }
     res.json({ state: result });
+  });
+  app.post(`${path}/:id/remaining-ios`, requireAdmin, jsonMutation, async (req, res) => {
+    const count = req.body?.expectedCount;
+    if (!isId(req.params.id) || !Number.isSafeInteger(count) || count < 1) {
+      return void res.status(400).json({ error: 'Review the remaining device count.' });
+    }
+    if (!await extendIosCampaign(req.params.id, count)) {
+      return void res.status(409).json({ error: 'Audience changed or campaign expired. Refresh and review the count.' });
+    }
+    res.json({ state: 'scheduled' });
   });
   app.post(`${path}/:id/cancel`, requireAdmin, jsonMutation, async (req, res) => {
     if (!isId(req.params.id) || !await cancelPushCampaign(req.params.id)) {
