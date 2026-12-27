@@ -687,6 +687,20 @@
       "when": 1797859200004,
       "tag": "0099_game_chat_premium",
       "breakpoints": true
+    },
+    {
+      "idx": 98,
+      "version": "7",
+      "when": 1798329600000,
+      "tag": "0100_guest_push_campaigns",
+      "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "7",
+      "when": 1798329600001,
+      "tag": "0101_push_ios_build",
+      "breakpoints": true
     }
   ]
 }
