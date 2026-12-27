@@ -203,7 +203,6 @@ interface Station {
 
 export default function StationDetails({ selectedCountry }: { selectedCountry?: string }) {
   const isMobile = useIsMobile();
-  const stackChat = useIsMobile(1024);
   const wideStationGrid = !useIsMobile(1280);
   // Use useSeoRouting to get cleanPath which handles ALL translated URLs automatically
   const { cleanPath, getLocalizedUrl, navigateWithLanguage } = useSeoRouting();
@@ -332,7 +331,6 @@ export default function StationDetails({ selectedCountry }: { selectedCountry?: 
   const [chatStationId, setChatStationId] = useState<string | null>(null);
   const chatTrigger = useRef<HTMLButtonElement>(null);
   const chatOpen = Boolean(station && chatStationId === station._id);
-  const sideChat = chatOpen && !stackChat;
   const chatAvailable = /^[a-f0-9]{24}$/i.test(station?._id ?? '');
   const requestedChat = chatAvailable && new URLSearchParams(search).get('chat') === '1' ? station?._id : undefined;
   const chatLabel = t('station_live_chat', language === 'tr' ? 'Canlı sohbet' : 'Live chat');
@@ -655,20 +653,15 @@ export default function StationDetails({ selectedCountry }: { selectedCountry?: 
               </div>
             )}
             
-            <div aria-hidden="true" className={`station-playing-glow hidden md:block absolute pointer-events-none ${sideChat ? 'station-playing-glow--chat' : ''}`} />
+            <div aria-hidden="true" className="station-playing-glow hidden md:block absolute pointer-events-none" />
             <div className="container station-playing-container m-auto relative z-10">
-              <div className={sideChat
-                ? 'grid items-start gap-5 py-[27px] grid-cols-[minmax(0,1fr)_minmax(0,43%)]'
-                : 'station-playing-row items-center justify-between gap-4 lg:flex bg-[#151515] md:bg-transparent rounded'}>
-                <div className={`station-playing-column min-w-0 flex-1 ${sideChat ? 'lg:pt-9' : ''}`}>
-                {/* Mobile: Full width, Desktop: flex to use available width */}
-                <div className={`station-playing-main ${sideChat ? 'station-playing-main--with-chat' : ''}`}>
+              <div className="station-playing-row items-center justify-between gap-5 lg:flex bg-[#151515] md:bg-transparent rounded">
+                <div className="station-playing-column min-w-0">
+                <div className="station-playing-main">
                   {/* Station Image - Figma: Mobile 79x79, Desktop 224x224, border-radius 11.14px, border 2.24px */}
                   <div 
                     data-testid="station-playing-cover"
-                    className={`station-playing-cover relative size-[79px] shrink-0 overflow-hidden rounded-[7.9px] md:border-[1.6px] md:border-[#424242] ${sideChat
-                      ? 'md:size-[146px]'
-                      : 'md:size-[224px] md:rounded-[11.144px] md:border-[2.24px] md:shadow-[0_6.686px_53.491px_#04282c]'}`}
+                    className="station-playing-cover relative size-[79px] shrink-0 overflow-hidden rounded-[7.9px] md:size-[224px] md:rounded-[11.144px] md:border-[2.24px] md:border-[#424242] md:shadow-[0_6.686px_53.491px_#04282c]"
                   >
                     <StationLogo 
                       station={station} 
@@ -691,7 +684,7 @@ export default function StationDetails({ selectedCountry }: { selectedCountry?: 
                   </div>
 
                   {/* Station Info and Controls - Figma Layout */}
-                  <div className={`station-playing-info relative min-w-0 pt-1 ${sideChat ? 'md:pt-0' : 'md:pt-[9px]'}`}>
+                  <div className="station-playing-info relative min-w-0 pt-1 md:pt-[9px]">
                     {/* Top Section: Equalizer + Station Name + Vote Count */}
                     <div className="min-w-0">
                       <div className="station-playing-equalizer" aria-hidden="true">
@@ -738,7 +731,7 @@ export default function StationDetails({ selectedCountry }: { selectedCountry?: 
                       </div>
                     </div>
 
-                    <div className={`hidden items-center gap-[9px] md:flex ${sideChat ? 'mt-[10px]' : 'mt-[19px]'}`}>
+                    <div className="hidden items-center gap-[9px] md:flex mt-[19px]">
                       <StationTrackLinks track={pageTrack} />
                       {!isMobile && castButton}
                       <button type="button" onClick={handleShare}
@@ -753,7 +746,7 @@ export default function StationDetails({ selectedCountry }: { selectedCountry?: 
                     <div className="station-playing-transport">
                       <StationControlButtonGroup currentPageStation={station} labels={controlLabels} appearance="playing-section" hideVote
                         onStationChange={next => setLocation(getLocalizedUrl(`/station/${next.slug || next._id}`))}
-                        size={isMobile || sideChat ? 'compact' : 'default'} />
+                        size={isMobile ? 'compact' : 'default'} />
                       <PlaybackVolumeControl className="station-playing-volume hidden md:flex" />
                     </div>
                     <StationStreamAvailability station={station} language={language} />
@@ -785,8 +778,8 @@ export default function StationDetails({ selectedCountry }: { selectedCountry?: 
 
                 </div>
                 {chatOpen ? (
-                  <div className="min-w-0 px-2 pb-2 md:p-0">
-                  <Suspense fallback={<div role="status" className="grid min-h-[408px] place-items-center rounded-lg bg-[#262626] text-white">{t('general_loading', 'Loading…')}</div>}>
+                  <div className="station-playing-chat min-w-0 flex-1 px-2 pb-2 md:p-0">
+                  <Suspense fallback={<div role="status" className="grid h-full place-items-center rounded-lg bg-[#262626] text-white">{t('general_loading', 'Loading…')}</div>}>
                     <StationLiveChat key={station._id} stationId={station._id} onClose={() => {
                       setChatStationId(null);
                       requestAnimationFrame(() => chatTrigger.current?.focus({ preventScroll: true }));

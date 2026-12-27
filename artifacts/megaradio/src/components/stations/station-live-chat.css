@@ -3,7 +3,6 @@
   display: flex;
   min-width: 0;
   min-height: 0;
-  height: 408px;
   flex-direction: column;
   border: 1px solid #414141;
   border-radius: 10px;
@@ -51,7 +50,3 @@
 .station-chat__guest:hover:not(:disabled) { color: #ff78b6; }
 .station-chat__preview { display: flex; align-items: start; justify-content: space-between; padding-inline: 10px; }
 .station-chat__preview img { max-height: 75px; width: auto; }
-
-@media (max-width: 767px) {
-  .station-chat { height: clamp(290px, 45svh, 378px); }
-}
