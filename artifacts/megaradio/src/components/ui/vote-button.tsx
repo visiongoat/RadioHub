@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, memo, lazy, Suspense } from "react";
+import { ThumbsUp } from 'lucide-react';
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { publishVote, useStationVote } from '@/hooks/useStationVote';
@@ -11,29 +12,10 @@ interface VoteButtonProps {
   stationId: string;
   className?: string;
   size?: 'default' | 'mobile';
-  appearance?: 'default' | 'plain';
+  appearance?: 'default' | 'plain' | 'disc';
   label?: string;
   children?: React.ReactNode;
 }
-
-const ThumbsUpIcon = () => (
-  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-    <path 
-      d="M14 9V4C14 2.89543 13.1046 2 12 2C11.4477 2 11 2.44772 11 3V6.5C11 7.5 10.5 8.5 9.5 9.5L8 11H4C2.89543 11 2 11.8954 2 13V20C2 21.1046 2.89543 22 4 22H17C18.6569 22 20 20.6569 20 19V14C20 11.7909 18.2091 10 16 10H14V9Z"
-      stroke="white" 
-      strokeWidth="1.5" 
-      strokeLinecap="round" 
-      strokeLinejoin="round"
-    />
-    <path 
-      d="M8 11V22"
-      stroke="white" 
-      strokeWidth="1.5" 
-      strokeLinecap="round" 
-      strokeLinejoin="round"
-    />
-  </svg>
-);
 
 const VoteButton = memo(function VoteButton({ stationId, className = "", size = 'default', appearance = 'default', label = 'Vote for this station', children }: VoteButtonProps) {
   // Figma: mobile icon 18.74x18.74, default icon 24x24
@@ -94,7 +76,7 @@ const VoteButton = memo(function VoteButton({ stationId, className = "", size = 
       type="button"
       onClick={handleVoteClick}
       disabled={voteMutation.isPending || authLoading}
-      className={`relative flex items-center justify-center rounded-full ${appearance === 'plain' ? 'hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white' : 'bg-black hover:opacity-80'} transition-all ${className}`}
+      className={`relative flex items-center justify-center rounded-full ${appearance !== 'default' ? 'hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white' : 'bg-black hover:opacity-80'} transition-all ${className}`}
       title={label}
       aria-label={label}
       aria-pressed={hasVoted}
@@ -107,6 +89,8 @@ const VoteButton = memo(function VoteButton({ stationId, className = "", size = 
     >
       {voteMutation.isPending ? (
         <div className="w-5 h-5 border-2 border-gray-400 border-t-white rounded-full animate-spin" />
+      ) : appearance === 'disc' ? (
+        <ThumbsUp size={15} strokeWidth={2} fill="currentColor" aria-hidden="true" />
       ) : (
         <div 
           style={{

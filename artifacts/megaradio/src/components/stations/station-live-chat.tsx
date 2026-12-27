@@ -1,5 +1,5 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowDown, Eye, MessageSquare, MoreHorizontal, X } from 'lucide-react';
+import { lazy, type RefObject, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ArrowDown, Eye, MessageSquare, MoreHorizontal } from 'lucide-react';
 import { ChatMediaPicker, GifPicture, MessageGif } from '@/components/chat-media-picker';
 import { PublicProfileAvatar } from '@/components/ui/public-profile-avatar';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -12,16 +12,28 @@ import './station-live-chat.css';
 const AuthModal = lazy(() => import('@/components/auth/auth-modal'));
 const reactions = ['👍', '❤️', '😂', '😮', '😢', '🙏', '♫'];
 const icon = (name: string) => '/icons/station-chat/station-chat-' + name + '.svg';
+const closeIcon = <img src="/icons/mini-player/close-error.svg" alt="" width="24" height="24" />;
 
-export default function StationLiveChat({ stationId, onClose }: { stationId: string; onClose: () => void }) {
+export interface StationChatDraft {
+  text: string;
+  gif: ChatGif | null;
+}
+
+interface StationChatProps {
+  draft: RefObject<StationChatDraft | null>;
+  stationId: string;
+  docked: boolean;
+  compact: boolean;
+  onClose: () => void;
+}
+
+export default function StationLiveChat(props: StationChatProps) {
   const { user, isAuthenticated, isLoading } = useAuth();
-  return <StationRoom key={user?._id ?? 'guest'} stationId={stationId} onClose={onClose}
+  return <StationRoom key={user?._id ?? 'guest'} {...props}
     user={isAuthenticated ? user : null} authLoading={isLoading} />;
 }
 
-function StationRoom({ stationId, onClose, user, authLoading }: {
-  stationId: string;
-  onClose: () => void;
+function StationRoom({ stationId, docked, compact, draft, onClose, user, authLoading }: StationChatProps & {
   user: ReturnType<typeof useAuth>['user'];
   authLoading: boolean;
 }) {
@@ -32,33 +44,65 @@ function StationRoom({ stationId, onClose, user, authLoading }: {
   const title = label('station_live_chat', 'Live chat', 'Canlı sohbet');
   const closeLabel = label('general_close', 'Close', 'Kapat');
   const retry = label('general_try_again', 'Try again', 'Tekrar dene');
-  const [text, setText] = useState('');
-  const [gif, setGif] = useState<ChatGif | null>(null);
+  const [text, setText] = useState(() => draft.current?.text ?? '');
+  const [gif, setGif] = useState<ChatGif | null>(() => draft.current?.gif ?? null);
+  useLayoutEffect(() => {
+    draft.current = text || gif ? { text, gif } : null;
+  }, [draft, text, gif]);
   const [picker, setPicker] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
   const [isSending, setSending] = useState(false);
   const [notice, setNotice] = useState('');
   const [showJump, setShowJump] = useState(false);
   const history = useRef<HTMLDivElement>(null);
+  const messages = useRef<HTMLOListElement>(null);
   const close = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const sendButton = useRef<HTMLButtonElement>(null);
   const followLatest = useRef(true);
+  const readingPosition = useRef(0);
   const beforePage = useRef<{ height: number; top: number } | null>(null);
 
-  useEffect(() => { close.current?.focus({ preventScroll: true }); }, []);
+  useEffect(() => {
+    if (!docked) close.current?.focus({ preventScroll: true });
+  }, [docked]);
+  useEffect(() => { if (compact) setPicker(false); }, [compact]);
   useEffect(() => { if (gif) sendButton.current?.focus({ preventScroll: true }); }, [gif]);
 
   useLayoutEffect(() => {
+    const field = input.current;
+    if (picker && field && document.activeElement !== field) {
+      field.scrollLeft = field.matches(':dir(rtl)') ? -field.scrollWidth : field.scrollWidth;
+    }
+  }, [text, picker]);
+
+  useLayoutEffect(() => {
     const element = history.current;
-    if (!element) return;
+    if (!element || !element.clientHeight) return;
     if (beforePage.current) {
       element.scrollTop = beforePage.current.top + element.scrollHeight - beforePage.current.height;
       beforePage.current = null;
     } else if (followLatest.current) {
       element.scrollTop = element.scrollHeight;
+    } else {
+      element.scrollTop = readingPosition.current;
     }
-  }, [room.messages, picker, gif]);
+    readingPosition.current = element.scrollTop;
+  }, [room.messages, picker, gif, compact]);
+
+  // Late font, media and panel sizing can move the newest row after the first layout.
+  const hasMessages = room.messages.length > 0;
+  useLayoutEffect(() => {
+    const viewport = history.current;
+    const list = messages.current;
+    if (!viewport || !list || typeof ResizeObserver === 'undefined') return;
+    const sizes = new ResizeObserver(() => {
+      if (followLatest.current && !beforePage.current) viewport.scrollTop = viewport.scrollHeight;
+    });
+    sizes.observe(viewport);
+    sizes.observe(list);
+    return () => sizes.disconnect();
+  }, [compact, hasMessages]);
 
   const jumpToLatest = () => {
     followLatest.current = true;
@@ -88,7 +132,6 @@ function StationRoom({ stationId, onClose, user, authLoading }: {
         if (gif) void recordGifShare(gif).catch(() => {});
         if (!gif) setText('');
         setGif(null);
-        setPicker(false);
         jumpToLatest();
       }
     } catch (error) {
@@ -125,25 +168,62 @@ function StationRoom({ stationId, onClose, user, authLoading }: {
     }
   };
 
-  return <section className="station-chat" id="station-live-chat" aria-label={title}
+  const senderName = (message: RoomMessage) => message.sender?.fullName || message.sender?.username
+    || label('station_chat_listener', 'Listener', 'Dinleyici');
+  const listeners = room.presence !== null && <span className="station-chat__presence"
+    aria-label={label('station_chat_listeners', 'Listeners', 'Dinleyiciler') + ' ' + room.presence}>
+    <Eye size={16} aria-hidden="true" /> {room.presence}
+  </span>;
+
+  // Keep the room subscription and draft, but remove every message body and input
+  // from the DOM (including the accessibility tree) while privacy mode is on.
+  if (compact) {
+    return <section className="station-chat station-chat--compact" id="station-live-chat" data-docked aria-label={title}>
+      <div className="station-chat__heading">
+        <img src={icon('heading')} alt="" width="16" height="16" />
+        <h2>{title}</h2>
+      </div>
+      {room.messages.length ? (
+        <ol className="station-chat__recent">
+          {room.messages.slice(-9).map(message => (
+            <li key={message._id}>
+              <PublicProfileAvatar profile={message.sender ?? {}} name="" size={22} className="size-[22px]" />
+              <bdi>{senderName(message)}</bdi>
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <div className="station-chat__empty" role="status">
+          {room.error ? <button className="station-chat__text-button" type="button" onClick={room.retry}>{retry}</button>
+            : room.loading ? label('general_loading', 'Loading…', 'Yükleniyor…')
+            : <><MessageSquare aria-hidden="true" /><span>{label('station_chat_say_hello', 'Say hello first.', 'İlk selam senden olsun.')}</span></>}
+        </div>
+      )}
+      {listeners}
+    </section>;
+  }
+
+  return <section className="station-chat" id="station-live-chat" data-docked={docked || undefined} aria-label={title}
     onKeyDown={event => { if (event.key === 'Escape' && !authOpen) { event.stopPropagation(); onClose(); } }}>
     <div className="station-chat__heading">
       <img src={icon('heading')} alt="" width="18" height="18" />
       <h2>{title}</h2>
-      {room.presence !== null && <span className="station-chat__presence" aria-label={label('station_chat_listeners', 'Listeners', 'Dinleyiciler') + ' ' + room.presence}><Eye size={16} /> {room.presence}</span>}
-      <button ref={close} className="station-chat__icon" type="button" aria-label={closeLabel} onClick={onClose}><X size={20} /></button>
+      {listeners}
+      {!docked && <button ref={close} className="station-chat__icon" type="button" aria-label={closeLabel} onClick={onClose}>{closeIcon}</button>}
     </div>
     <div className="station-chat__history" ref={history} tabIndex={0} aria-label={label('station_chat_messages', 'Chat messages', 'Sohbet mesajları')}
       onScroll={event => {
         const element = event.currentTarget;
+        if (!element.clientHeight) return;
+        readingPosition.current = element.scrollTop;
         followLatest.current = element.scrollHeight - element.clientHeight - element.scrollTop < 48;
         setShowJump(!followLatest.current);
       }}>
       {room.hasMore && <button type="button" className="station-chat__text-button" disabled={room.older} onClick={loadEarlier}>
         {room.older ? label('general_loading', 'Loading…', 'Yükleniyor…') : label('station_chat_earlier', 'Earlier messages', 'Önceki mesajlar')}
       </button>}
-      {room.messages.length > 0 && <ol className="station-chat__messages">{room.messages.map(message => {
-        const name = message.sender?.fullName || message.sender?.username || label('station_chat_listener', 'Listener', 'Dinleyici');
+      {hasMessages && <ol ref={messages} className="station-chat__messages">{room.messages.map(message => {
+        const name = senderName(message);
         const mine = message.userId === user?._id;
         const time = new Date(message.createdAt);
         const ownMessageCanBeDeleted = mine && Date.now() - time.getTime() < 48 * 60 * 60 * 1000;
@@ -189,11 +269,14 @@ function StationRoom({ stationId, onClose, user, authLoading }: {
     {showJump && <button type="button" className="station-chat__jump" onClick={jumpToLatest}
       aria-label={label('station_chat_latest', 'Jump to latest message', 'Son mesaja git')}><ArrowDown size={18} /></button>}
     {notice && <p className="station-chat__notice" role="status">{notice}</p>}
-    {picker && <ChatMediaPicker language={language} disabled={isSending}
-      onClose={() => { setPicker(false); input.current?.focus(); }}
-      onEmoji={emoji => { setText(previous => Array.from(previous + emoji).slice(0, 400).join('')); setPicker(false); input.current?.focus(); }}
+    {picker && <ChatMediaPicker language={language} disabled={isSending} closeIcon={closeIcon}
+      onClose={() => { setPicker(false); (input.current ?? sendButton.current)?.focus({ preventScroll: true }); }}
+      onEmoji={emoji => {
+        setGif(null);
+        setText(previous => Array.from(previous + emoji).length <= 400 ? previous + emoji : previous);
+      }}
       onGif={selection => { setGif(selection); setPicker(false); }} />}
-    {gif && <div className="station-chat__preview"><GifPicture gif={gif} /><button type="button" className="station-chat__icon" onClick={() => setGif(null)} aria-label={label('station_chat_remove_gif', 'Remove GIF', 'GIF’i kaldır')}><X size={18} /></button></div>}
+    {gif && !picker && <div className="station-chat__preview"><GifPicture gif={gif} /><button type="button" className="station-chat__icon" onClick={() => setGif(null)} aria-label={label('station_chat_remove_gif', 'Remove GIF', 'GIF’i kaldır')}>{closeIcon}</button></div>}
     {user ? <form className="station-chat__composer" onSubmit={submit}>
       <PublicProfileAvatar profile={user} name="" size={32} className="size-8" />
       {gif ? <span className="min-w-0 flex-1 px-1 text-sm text-[#c3c3c3]">{label('station_chat_gif_ready', 'GIF ready to send', 'GIF gönderilmeye hazır')}</span>
