@@ -60,6 +60,37 @@ it('one-time ad-free access suppresses ads without full Premium status', async (
   expect(window.adsbygoogle).toHaveLength(0);
 });
 
+it('releases grid space only for an unfilled unit, even if the result arrives offscreen', async () => {
+  const { default: Unit } = await import('../src/components/ads/AdSenseUnit');
+  const release = vi.fn();
+  render(<Unit onUnavailable={release} creativeHeight={250} />);
+  enter(); await loadSdk();
+  const ins = document.querySelector('ins')!;
+  expect(ins.style.height).toBe('250px');
+  expect(ins).not.toHaveAttribute('data-ad-format');
+  enter(false);
+  await act(async () => { ins.setAttribute('data-ad-status', 'unfill-optimized'); });
+  expect(release).not.toHaveBeenCalled();
+  await act(async () => { ins.setAttribute('data-ad-status', 'unfilled'); });
+  expect(release).toHaveBeenCalledTimes(1);
+  expect(window.adsbygoogle).toHaveLength(1);
+});
+
+it.each(['blocked', 'throwing'])('returns the grid slot to stations for a %s SDK', async kind => {
+  const { default: Unit } = await import('../src/components/ads/AdSenseUnit');
+  const release = vi.fn();
+  render(<Unit onUnavailable={release} />);
+  enter();
+  if (kind === 'blocked') {
+    await act(async () => { vi.advanceTimersByTime(500); });
+    await act(async () => { document.querySelector('script[src*="adsbygoogle.js"]')!.dispatchEvent(new Event('error')); });
+  } else {
+    vi.spyOn(window.adsbygoogle, 'push').mockImplementation(() => { throw new Error('blocked'); });
+    await loadSdk();
+  }
+  expect(release).toHaveBeenCalledTimes(1);
+});
+
 it('never creates a hidden zero-width ins; a later responsive resize enables it', async () => {
   const { default: Unit } = await import('../src/components/ads/AdSenseUnit');
   width = 0; render(<Unit />); enter(); await act(async () => { vi.advanceTimersByTime(5000); });

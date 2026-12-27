@@ -5,7 +5,7 @@ const TOOLBAR = '#ft-floating-toolbar';
 const INLINE_LINK = '.ipr-container, .google-revocation-link-placeholder';
 const FLOATING_CONTROLS = '.ft-reg-button, .ft-reg-bubble';
 
-export function usePlayerViewportClearance(playerRef: RefObject<HTMLDivElement | null>, active: boolean, collapsed: boolean) {
+export function usePlayerViewportClearance(playerRef: RefObject<HTMLDivElement | null>, active: boolean) {
   useLayoutEffect(() => {
     const player = playerRef.current;
     if (!active || !player) return;
@@ -55,6 +55,7 @@ export function usePlayerViewportClearance(playerRef: RefObject<HTMLDivElement |
       offset = Math.min(nextOffset, Math.max(0, Math.floor(dockTop - viewportTop - GAP)));
       const dockHeight = Math.ceil(dock.height);
       html.style.setProperty('--mini-player-bottom-offset', `${offset}px`);
+      html.style.setProperty('--mini-player-stack-height', `${dock.height + offset}px`);
       html.style.setProperty('--mini-player-scroll-clearance', `${dockHeight + offset + GAP}px`);
       const pageEndSpace = inlineAtPageEnd ? dockHeight + offset + GAP : offset;
       html.style.setProperty('--mini-player-page-end-space', `${pageEndSpace}px`);
@@ -104,8 +105,9 @@ export function usePlayerViewportClearance(playerRef: RefObject<HTMLDivElement |
       viewport?.removeEventListener('resize', schedule);
       viewport?.removeEventListener('scroll', schedule);
       html.style.removeProperty('--mini-player-bottom-offset');
+      html.style.removeProperty('--mini-player-stack-height');
       html.style.removeProperty('--mini-player-scroll-clearance');
       html.style.removeProperty('--mini-player-page-end-space');
     };
-  }, [playerRef, active, collapsed]);
+  }, [playerRef, active]);
 }

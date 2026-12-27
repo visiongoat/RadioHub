@@ -2,7 +2,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { logoutAccount } from '@/lib/logout';
 import { toast } from '@/hooks/use-toast';
 import { useLocation } from "wouter";
-import { useContext, useEffect, startTransition } from "react";
+import { useState, useEffect, startTransition } from "react";
 import { useSeoRouting } from "@/hooks/useSeoRouting";
 import { useQueryClient } from "@tanstack/react-query";
 import { useUnreadMessageCount } from '@/hooks/useUnreadMessageCount';
@@ -10,7 +10,7 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { getProfileNavCopy } from '@/lib/profile-nav-copy';
 import { PROFILE_CONTENT_INSET, hasProfileContentBreadcrumbs } from '@/lib/profile-layout';
 import { ProfileNavIcon } from './profile-nav-icon';
-import { MessagesNavigationContext } from './messages-navigation';
+import { PanelLeftClose, PanelLeftOpen } from "lucide-react";
 
 function NavLink({ href, children, isActive, compact, label }: {
   href: string;
@@ -51,9 +51,11 @@ export default function ProfileLayout({ children }: ProfileLayoutProps) {
   };
   const { getLocalizedUrl, englishPath } = useSeoRouting();
   const profilePath = englishPath.replace(/\/$/, '');
-  const isMessagesPage = profilePath === '/profile/messages';
-  const messagesNavigation = useContext(MessagesNavigationContext);
-  const compact = isMessagesPage && !messagesNavigation?.expanded;
+  const isMessagesPage = profilePath === '/profile/messages' || profilePath.startsWith('/profile/messages/');
+  const [expanded, setExpanded] = useState(false);
+  useEffect(() => { if (!isMessagesPage) setExpanded(false); }, [isMessagesPage]);
+  const compact = isMessagesPage && !expanded;
+  const toggleLabel = compact ? navCopy.expand : navCopy.collapse;
   const itemLabelClass = compact ? 'sr-only' : 'text-base font-bold';
   const usesDesignGutter = /^\/profile\/(favorites|discover|settings)$/.test(profilePath);
   const contentSpacing = hasProfileContentBreadcrumbs(profilePath) ? 'pt-5 pb-8' : 'py-8';
@@ -109,7 +111,14 @@ export default function ProfileLayout({ children }: ProfileLayoutProps) {
         <nav id="profile-sidebar" aria-label={navCopy.profile}
           className={`hidden lg:fixed lg:inset-y-0 lg:left-0 lg:top-[90px] lg:z-10 lg:flex lg:flex-col lg:bg-[#151515] xl:top-[105px] ${compact ? 'lg:w-[72px]' : 'lg:w-[250px]'} ${isMessagesPage ? 'motion-safe:transition-[width] motion-safe:duration-200' : ''}`}>
           <div className={`flex h-full flex-col justify-between overflow-y-auto ${compact ? 'px-3' : 'px-[30px]'}`}>
-            <div className="space-y-[14px] pt-7">
+            <div className={`space-y-[14px] ${isMessagesPage ? 'pt-4' : 'pt-7'}`}>
+              {isMessagesPage && (
+                <button type="button" aria-expanded={expanded} aria-controls="profile-sidebar"
+                  aria-label={toggleLabel} title={toggleLabel} onClick={() => setExpanded(value => !value)}
+                  className={`flex min-h-[45px] w-full items-center rounded-[5px] text-white hover:bg-[#2D2D2D] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#FF4199] ${compact ? 'justify-center' : 'px-5'}`}>
+                  {compact ? <PanelLeftOpen size={22} aria-hidden="true" /> : <PanelLeftClose size={22} className="mx-px shrink-0" aria-hidden="true" />}
+                </button>
+              )}
               <NavLink href={getLocalizedUrl("/profile/favorites")} isActive={isActive(getLocalizedUrl("/profile/favorites"))}
                 compact={compact} label={navLabel('nav_your_favorites', 'favorites')}>
                 <ProfileNavIcon name="favorites" compact={compact} />

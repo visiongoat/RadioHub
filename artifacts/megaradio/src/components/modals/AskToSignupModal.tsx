@@ -3,6 +3,7 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/compone
 import { Link } from 'wouter';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useSeoRouting } from '@/hooks/useSeoRouting';
+import { playerInvitationCopy } from '@/lib/listener-invitation';
 import './signup-invite.css';
 
 interface AskToSignupModalProps {
@@ -11,7 +12,9 @@ interface AskToSignupModalProps {
 }
 
 export default function AskToSignupModal({ isOpen, onClose }: AskToSignupModalProps) {
-  const { t } = useTranslation();
+  const translation = useTranslation();
+  const { t, language } = translation;
+  const copy = playerInvitationCopy('signup', translation, true);
   const { getLocalizedUrl } = useSeoRouting();
   const returnFocus = useRef<HTMLElement | null>(null);
   const later = useRef<HTMLButtonElement>(null);
@@ -33,15 +36,14 @@ export default function AskToSignupModal({ isOpen, onClose }: AskToSignupModalPr
           <img src="/images/ask-signup-modal-image.png" alt="" width="1800" height="1200" />
         </div>
         <div className="signup-invite__body">
-          <DialogTitle className="signup-invite__title">{t('signup_modal_title', 'You like MegaRadio?')}</DialogTitle>
-          <DialogDescription className="signup-invite__description">
-            {t('signup_modal_description', 'Sign up for MegaRadio for unlimited access and amazing features. Registration is completely free!')}
-          </DialogDescription>
-          <Link href={getLocalizedUrl('/signup')} className="signup-invite__signup" onClick={onClose} data-testid="signup-modal-signup-button">
-            {t('nav_signup', 'Sign Up')}
+          <DialogTitle className="signup-invite__title">{copy.title}</DialogTitle>
+          <DialogDescription className="signup-invite__description">{copy.description}</DialogDescription>
+          <Link href={getLocalizedUrl('/signup')} className="signup-invite__signup"
+            onClick={onClose} data-testid="signup-modal-signup-button">
+            {copy.action}
           </Link>
           <button ref={later} type="button" className="signup-invite__later" onClick={onClose} data-testid="signup-modal-later-button">
-            {t('remind_me_later', 'Remind me later')}
+            {t('remind_me_later', language === 'tr' ? 'Daha sonra hatırlat' : 'Remind me later')}
           </button>
         </div>
       </DialogContent>

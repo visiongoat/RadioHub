@@ -72,3 +72,16 @@
 @media (prefers-reduced-motion: reduce) {
   .home-signup-banner__button { transition: none; transform: none; }
 }
+
+.home-signup-banner--member { color: #0e1620; }
+.home-signup-banner__ad-free {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding-inline: 12px;
+  color: #0e1620;
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

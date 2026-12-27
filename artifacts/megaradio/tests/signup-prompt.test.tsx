@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, renderHook, screen } from '@testing-li
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const state = vi.hoisted(() => ({
-  auth: { isAuthenticated: false, isLoading: false, error: null as unknown },
+  auth: { user: null as { _id: string; subscription?: Record<string, unknown> } | null, isAuthenticated: false, isLoading: false, error: null as unknown },
   player: {
     currentStation: { _id: 'one', slug: 'radio-one', name: 'Radio One', country: 'Germany' } as any,
     isPlaying: true,
@@ -11,8 +11,13 @@ const state = vi.hoisted(() => ({
     pauseStation: vi.fn(), stopStation: vi.fn(), resumeStation: vi.fn(),
     playStation: vi.fn(), previousStation: vi.fn(), nextStation: vi.fn(),
   },
-  path: '/', mobile: false,
+  path: '/', mobile: false, checkout: vi.fn(),
 }));
+vi.mock('../src/hooks/useSubscriptionCheckout', () => ({ useSubscriptionCheckout: () => ({ checkout: state.checkout }) }));
+vi.mock('../src/hooks/useSubscriptionPlans', () => ({ useSubscriptionPlans: () => ({
+  plans: [{ planId: 'remove_ads', checkoutAvailable: true, amount: 599, currency: 'eur', billingInterval: null, billingFrequency: null }],
+  canCheckout: (id: string) => id === 'remove_ads',
+}) }));
 vi.mock('../src/hooks/useGlobalPlayer', () => ({ useGlobalPlayer: () => state.player }));
 vi.mock('../src/hooks/useAuth', () => ({ useAuth: () => state.auth }));
 vi.mock('../src/hooks/use-mobile', () => ({ useIsMobile: () => state.mobile }));
@@ -41,7 +46,7 @@ beforeEach(async () => {
   sessionStorage.clear();
   hidden = false;
   vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => hidden ? 'hidden' : 'visible');
-  Object.assign(state.auth, { isAuthenticated: false, isLoading: false, error: null });
+  Object.assign(state.auth, { user: null, isAuthenticated: false, isLoading: false, error: null });
   Object.assign(state.player, {
     currentStation: { _id: 'one', slug: 'radio-one', name: 'Radio One', country: 'Germany' },
     isPlaying: true, stationMeta: null, volume: .6,
@@ -72,6 +77,8 @@ const setVisible = (visible: boolean) => act(() => {
 const expectNoPrompt = () => {
   expect(screen.queryByTestId('player-signup-banner')).not.toBeInTheDocument();
   expect(screen.queryByTestId('ask-to-signup-modal')).not.toBeInTheDocument();
+  expect(screen.queryByTestId('remove-ads-offer')).not.toBeInTheDocument();
+  expect(screen.queryByTestId('player-premium-banner')).not.toBeInTheDocument();
 };
 const eligibleAt = () => Number(localStorage.getItem(policy.SIGNUP_PROMPT_STORAGE_KEY));
 
@@ -80,9 +87,8 @@ it('honors desktop Later across station changes, playback toggles, mobile/detail
   advance(policy.SIGNUP_MODAL_DELAY_MS - 1);
   expectNoPrompt();
   advance(1);
-  expect(screen.getByTestId('ask-to-signup-modal')).toBeInTheDocument();
-  expect(screen.queryByTestId('player-signup-banner')).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Remind me later' }));
+  expect(screen.getByTestId('player-signup-banner')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Later' }));
   expect(eligibleAt()).toBe(Date.now() + policy.SIGNUP_PROMPT_SNOOZE_MS);
   state.player.currentStation = { _id: 'two', name: 'Radio Two' };
   view.rerender(<GlobalPlayer />);
@@ -102,23 +108,29 @@ it('honors desktop Later across station changes, playback toggles, mobile/detail
   expectNoPrompt();
 });
 
-it('uses one invitation on desktop without adding a banner over the player', () => {
+it('keeps one nonmodal invitation above both desktop player layouts', () => {
   render(<GlobalPlayer />);
+  const toggle = screen.getByRole('button', { name: 'Collapse player' });
+  toggle.focus();
   advance(policy.SIGNUP_MODAL_DELAY_MS * 3);
-  expect(screen.getByTestId('ask-to-signup-modal')).toBeInTheDocument();
-  expect(screen.queryByTestId('player-signup-banner')).not.toBeInTheDocument();
+  expect(screen.getByTestId('player-signup-banner')).toBeInTheDocument();
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(toggle).toHaveFocus();
+  fireEvent.click(toggle);
+  expect(screen.getAllByTestId('player-signup-banner')).toHaveLength(1);
 });
 
-it.each(['later', 'signup', 'escape'] as const)('shares the mobile modal %s dismissal with desktop and station-detail prompts', (action) => {
+it.each(['later', 'signup'] as const)('shares the mobile banner %s dismissal across layouts and routes', (action) => {
   state.mobile = true;
   const view = render(<GlobalPlayer />);
   advance(policy.SIGNUP_MODAL_DELAY_MS - 1);
   expectNoPrompt();
   advance(1);
-  expect(screen.getByTestId('ask-to-signup-modal')).toBeInTheDocument();
-  expect(screen.queryByTestId('player-signup-banner')).not.toBeInTheDocument();
-  if (action === 'escape') fireEvent.keyDown(document, { key: 'Escape' });
-  else fireEvent.click(screen.getByTestId(action === 'later' ? 'signup-modal-later-button' : 'signup-modal-signup-button'));
+  expect(screen.getByTestId('player-signup-banner')).toBeInTheDocument();
+  if (action === 'later') {
+    fireEvent.click(screen.getByRole('button', { name: 'Later' }));
+    expect(screen.getByRole('button', { name: 'Collapse player' })).toHaveFocus();
+  } else fireEvent.click(screen.getByRole('link', { name: 'Sign Up' }));
   expect(eligibleAt()).toBe(Date.now() + policy.SIGNUP_PROMPT_SNOOZE_MS);
   expectNoPrompt();
   state.mobile = false;
@@ -147,17 +159,124 @@ it.each(['later', 'signup', 'escape'] as const)('shares the mobile modal %s dism
 it('snoozes the desktop signup action before navigating to signup', () => {
   render(<GlobalPlayer />);
   advance(policy.SIGNUP_MODAL_DELAY_MS);
-  fireEvent.click(screen.getByTestId('signup-modal-signup-button'));
+  fireEvent.click(screen.getByRole('link', { name: 'Sign Up' }));
   expect(eligibleAt()).toBe(Date.now() + policy.SIGNUP_PROMPT_SNOOZE_MS);
   expectNoPrompt();
 });
 
-it('leaves the station detail player and chat free of automatic invitations', () => {
+it.each([false, true])('uses a single signup dialog on the detail page after chat closes (mobile=%s)', mobile => {
+  state.mobile = mobile;
   state.path = '/station/radio-one';
-  render(<GlobalPlayer />);
+  const page = render(<><GlobalPlayer /><div id="station-live-chat" /></>);
   advance(policy.SIGNUP_MODAL_DELAY_MS * 2);
   expectNoPrompt();
+  expect(eligibleAt()).toBe(0);
+  page.rerender(<><GlobalPlayer /></>);
+  advance(1000);
+  expect(screen.getByTestId('ask-to-signup-modal')).toBeInTheDocument();
+  expect(screen.getByTestId('signup-modal-signup-button')).toHaveAttribute('href', '/en/signup');
   expect(screen.queryByTestId('global-player-wrapper')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByTestId('signup-modal-later-button'));
+  expect(eligibleAt()).toBe(Date.now() + policy.SIGNUP_PROMPT_SNOOZE_MS);
+  expectNoPrompt();
+});
+
+it('offers free members the plan page without a signup prompt or a playback action', () => {
+  state.auth.user = { _id: 'free-a' };
+  state.auth.isAuthenticated = true;
+  const page = render(<GlobalPlayer />);
+  advance(policy.SIGNUP_MODAL_DELAY_MS);
+  expect(screen.getByRole('dialog')).toHaveAccessibleName('Remove ads');
+  expect(screen.getByRole('link', { name: 'Go Premium' })).toHaveAttribute('href', '/en/premium');
+  expect(screen.getByRole('status')).toHaveTextContent('One-time payment');
+  expect(state.checkout).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Remove ads' }));
+  expect(state.checkout).toHaveBeenCalledWith('remove_ads');
+  expect(screen.queryByTestId('player-signup-banner')).toBeNull();
+  fireEvent.keyDown(document, { key: 'Escape' });
+  expectNoPrompt();
+  page.unmount();
+  render(<GlobalPlayer />);
+  advance(policy.SIGNUP_MODAL_DELAY_MS);
+  expectNoPrompt();
+});
+
+it('limits the dialog to once per 72 hours and falls back to a daily banner for free members', () => {
+  state.auth.user = { _id: 'free-a' };
+  state.auth.isAuthenticated = true;
+  const first = render(<GlobalPlayer />);
+  advance(policy.SIGNUP_MODAL_DELAY_MS);
+  expect(screen.getByTestId('remove-ads-offer')).toBeInTheDocument();
+  first.unmount();
+  const second = render(<GlobalPlayer />);
+  advance(policy.SIGNUP_MODAL_DELAY_MS);
+  expectNoPrompt();
+  second.unmount();
+  advance(policy.SIGNUP_PROMPT_INTERVAL_MS);
+  state.path = '/station/radio-one';
+  const detail = render(<GlobalPlayer />);
+  advance(policy.SIGNUP_MODAL_DELAY_MS);
+  expectNoPrompt();
+  state.path = '/radios';
+  detail.rerender(<GlobalPlayer />);
+  advance(policy.SIGNUP_MODAL_DELAY_MS);
+  expect(screen.getByTestId('player-premium-banner')).toHaveTextContent('Go Premium');
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+it('uses a separate quota when accounts change and closes immediately on upgrade', () => {
+  state.auth.user = { _id: 'free-a' };
+  state.auth.isAuthenticated = true;
+  const page = render(<GlobalPlayer />);
+  advance(policy.SIGNUP_MODAL_DELAY_MS);
+  fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+  state.auth.user = { _id: 'free-b' };
+  page.rerender(<GlobalPlayer />);
+  advance(policy.SIGNUP_MODAL_DELAY_MS);
+  expect(screen.getByTestId('remove-ads-offer')).toBeInTheDocument();
+  state.auth.user.subscription = { isActive: true, plan: 'premium_lifetime' };
+  page.rerender(<GlobalPlayer />);
+  expectNoPrompt();
+});
+
+it.each([
+  { plan: 'premium_lifetime', isActive: true },
+  { plan: 'remove_ads', isActive: true, platform: 'paddle', expiresAt: null, paddleBillingKind: 'one_time' },
+  { plan: 'premium_monthly', isActive: true, expiresAt: '2027-01-01' },
+])('skips all automatic invitations for $plan', subscription => {
+  state.auth.user = { _id: 'paid', subscription };
+  state.auth.isAuthenticated = true;
+  render(<GlobalPlayer />);
+  advance(policy.SIGNUP_MODAL_DELAY_MS * 3);
+  expectNoPrompt();
+});
+
+it('avoids covering an expanded mini-chat, a form field or an open dialog', () => {
+  const page = render(<><GlobalPlayer /><aside className="web-chat-dock" data-expanded="true" /></>);
+  advance(policy.SIGNUP_MODAL_DELAY_MS);
+  expectNoPrompt();
+  page.rerender(<><GlobalPlayer /><input aria-label="search" /></>);
+  screen.getByRole('textbox').focus();
+  advance(policy.SIGNUP_IDLE_MS);
+  expectNoPrompt();
+  page.rerender(<><GlobalPlayer /><div role="dialog" data-state="open" /></>);
+  advance(policy.SIGNUP_IDLE_MS);
+  expectNoPrompt();
+  page.rerender(<><GlobalPlayer /></>);
+  advance(1000);
+  expect(screen.getByTestId('player-signup-banner')).toBeInTheDocument();
+});
+
+it('rotates a guest from the mini-player banner to the catalog popup on a later visit', () => {
+  const first = render(<GlobalPlayer />);
+  advance(policy.SIGNUP_MODAL_DELAY_MS);
+  fireEvent.click(screen.getByRole('button', { name: 'Later' }));
+  first.unmount();
+  advance(policy.SIGNUP_PROMPT_SNOOZE_MS);
+  render(<GlobalPlayer />);
+  advance(policy.SIGNUP_MODAL_DELAY_MS);
+  expect(screen.getByTestId('ask-to-signup-modal')).toBeInTheDocument();
+  expect(screen.queryByTestId('player-signup-banner')).toBeNull();
 });
 
 it('waits for activity and an open country picker before showing the invitation', () => {
@@ -171,7 +290,7 @@ it('waits for activity and an open country picker before showing the invitation'
   expect(eligibleAt()).toBe(0);
   rerender(<><GlobalPlayer /></>);
   advance(1000);
-  expect(screen.getByTestId('ask-to-signup-modal')).toBeInTheDocument();
+  expect(screen.getByTestId('player-signup-banner')).toBeInTheDocument();
 });
 
 it('persists impressions for a day and Later for a week across reloads, then allows a new invitation', async () => {
@@ -220,7 +339,7 @@ it.each(['paused', 'loading', 'authenticated', 'auth-error', 'no-station', 'sign
     view.rerender(<GlobalPlayer />);
     advance(policy.SIGNUP_MODAL_DELAY_MS * 2);
     expectNoPrompt();
-    Object.assign(state.auth, { isAuthenticated: false, isLoading: false, error: null });
+    Object.assign(state.auth, { user: null, isAuthenticated: false, isLoading: false, error: null });
     state.player.isPlaying = true;
     state.player.currentStation = { _id: 'one', name: 'Radio One' };
     state.path = '/';
@@ -228,7 +347,7 @@ it.each(['paused', 'loading', 'authenticated', 'auth-error', 'no-station', 'sign
     advance(policy.SIGNUP_MODAL_DELAY_MS - 1);
     expectNoPrompt();
     advance(1);
-    expect(screen.getByTestId('ask-to-signup-modal')).toBeInTheDocument();
+    expect(screen.getByTestId('player-signup-banner')).toBeInTheDocument();
   },
 );
 
@@ -242,7 +361,7 @@ it('does not accumulate background time or reshow an invitation after hiding and
   advance(policy.SIGNUP_MODAL_DELAY_MS - 1);
   expectNoPrompt();
   advance(1);
-  expect(screen.getByTestId('ask-to-signup-modal')).toBeInTheDocument();
+  expect(screen.getByTestId('player-signup-banner')).toBeInTheDocument();
   setVisible(false);
   expectNoPrompt();
   setVisible(true);
@@ -329,12 +448,20 @@ it.each([false, true])('mini-player collapse preserves playback and exposes full
   const title = 'A very long track title that must not overlap the player controls';
   state.player.currentStation = { ...state.player.currentStation, name };
   state.player.stationMeta = { artist: 'Artist', title };
-  render(<GlobalPlayer />);
+  const { rerender } = render(<GlobalPlayer />);
   expect(screen.getByTitle(name)).toHaveAttribute('href', '/en/station/radio-one');
   expect(screen.getByTitle(`Artist - ${title}`)).toHaveTextContent(title);
   fireEvent.click(screen.getByRole('button', { name: 'Collapse player' }));
   expect(screen.getByRole('button', { name: 'Expand player' })).toHaveAttribute('aria-expanded', 'false');
   expect(screen.getByTitle(`Artist - ${title}`)).toBeVisible();
+  const indicator = screen.getByTestId('global-player').querySelector('.mini-player-equalizer');
+  expect(indicator).toHaveClass('mini-player-equalizer--playing');
+  state.player.isPlaying = false;
+  rerender(<GlobalPlayer />);
+  expect(indicator).not.toHaveClass('mini-player-equalizer--playing');
+  expect(screen.getByTitle('Paused')).toBeVisible();
+  state.player.isPlaying = true;
+  rerender(<GlobalPlayer />);
   fireEvent.click(screen.getByRole('button', { name: 'Expand player' }));
   expect(screen.getByRole('button', { name: 'Collapse player' })).toHaveAttribute('aria-expanded', 'true');
   expect(state.player.isPlaying).toBe(true);

@@ -1,6 +1,5 @@
 import { AccountAcquisitionBridge } from "@/components/layout/AccountAcquisitionBridge";
 import { CountryPickerAnchorContext } from '@/components/layout/country-picker-anchor';
-import { MessagesNavigationContext } from '@/components/layout/messages-navigation';
 import { MobileAppRecommendation, useMobileAppRecommendation } from '@/components/layout/mobile-app-recommendation';
 import { getRetiredRegionDirectoryRedirect } from '@workspace/seo-shared/region-breadcrumbs';
 import React, { Component, type ReactNode } from "react";
@@ -505,14 +504,6 @@ function PlayerWrapper() {
   const isStandaloneTvFlow = isTvPairingPage || isTvPurchasePage;
   const isAuthPage = /^(?:\/auth)?\/(?:login|signup|forgot-password|reset-password|change-password)$/.test(englishPath);
   const isMessagesPage = englishPath === '/profile/messages' || englishPath.startsWith('/profile/messages/');
-  const [messagesNavigationExpanded, setMessagesNavigationExpanded] = useState(false);
-  useEffect(() => {
-    if (!isMessagesPage) setMessagesNavigationExpanded(false);
-  }, [isMessagesPage]);
-  const messagesNavigation = isMessagesPage ? {
-    expanded: messagesNavigationExpanded,
-    toggle: () => setMessagesNavigationExpanded(current => !current),
-  } : null;
   const usesProfileDock = isProfilePage && !isMessagesPage;
   const isUsersDirectory = englishPath === '/users';
   const appRecommendation = useMobileAppRecommendation(!isProfilePage && !isAuthPage && !isStandaloneTvFlow);
@@ -526,7 +517,6 @@ function PlayerWrapper() {
     <CountryPickerAnchorContext.Provider value={{ anchor: countryPickerAnchor, setAnchor: setCountryPickerAnchor }}>
       <SeoPageWrapper pageType={getPageType()}>
       <BreadcrumbOverrideProvider>
-      <MessagesNavigationContext.Provider value={messagesNavigation}>
       <div className={`${isProfilePage ? 'h-dvh min-h-0 overflow-hidden' : 'min-h-screen overflow-x-hidden'} ${usesProfileDock ? headerInset : ''} ${appRecommendation.visible ? '[--app-recommendation-inset:66px]' : ''} bg-[#0E0E0E] radio-theme flex flex-col w-full`}>
         {appRecommendation.visible && <MobileAppRecommendation onDismiss={appRecommendation.dismiss} />}
         {/* Header with centered content - header itself is full-width for background */}
@@ -565,7 +555,6 @@ function PlayerWrapper() {
         {/* Notification System */}
         <NotificationContainer position="top-right" />
       </div>
-      </MessagesNavigationContext.Provider>
       </BreadcrumbOverrideProvider>
     </SeoPageWrapper>
     </CountryPickerAnchorContext.Provider>

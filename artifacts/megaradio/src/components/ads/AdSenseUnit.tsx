@@ -10,6 +10,8 @@ export interface AdSenseUnitProps {
   /** Responsive width with a reserved creative height (label above the slot). */
   creativeHeight?: number;
   className?: string;
+  /** Optional for in-grid units whose space can be returned to nearby items. */
+  onUnavailable?: () => void;
 }
 
 declare global { interface Window { adsbygoogle: unknown[] } }
@@ -19,7 +21,7 @@ export default function AdSenseUnit(props: AdSenseUnitProps) {
   return <AdSensePlacement key={JSON.stringify([props.adSlot, props.adFormat, props.fullWidthResponsive, props.creativeHeight])} {...props} />;
 }
 
-function AdSensePlacement({ adSlot = '3609188113', adFormat = 'auto', fullWidthResponsive = true, creativeHeight, className = '' }: AdSenseUnitProps) {
+function AdSensePlacement({ adSlot = '3609188113', adFormat = 'auto', fullWidthResponsive = true, creativeHeight, className = '', onUnavailable }: AdSenseUnitProps) {
   // Subscribe independently of the deferred public router. Its old editorial
   // page can remain mounted while the actual URL is already a private page.
   const [location] = useLocation();
@@ -38,11 +40,16 @@ function AdSensePlacement({ adSlot = '3609188113', adFormat = 'auto', fullWidthR
     let active = true;
     const stillEligible = () => active && isAdSensePage(window.location.pathname + window.location.search)
       && document.visibilityState !== 'hidden' && (containerRef.current?.getBoundingClientRect().width || 0) > 0;
+    const handleReady = (ready: boolean) => {
+      if (!stillEligible()) return;
+      setSdkReady(ready);
+      if (!ready) onUnavailable?.();
+    };
     const load = () => {
-      if (stillEligible()) void ensureAdSenseScript().then(ready => { if (stillEligible()) setSdkReady(ready); });
+      if (stillEligible()) void ensureAdSenseScript().then(handleReady);
     };
     const reconnect = () => {
-      if (stillEligible()) void ensureAdSenseScript(true).then(ready => { if (stillEligible()) setSdkReady(ready); });
+      if (stillEligible()) void ensureAdSenseScript(true).then(handleReady);
     };
     window.addEventListener('online', reconnect);
     // Yield only after an eligible placement actually enters the viewport.
@@ -55,7 +62,7 @@ function AdSensePlacement({ adSlot = '3609188113', adFormat = 'auto', fullWidthR
       if (idle !== undefined) window.cancelIdleCallback?.(idle);
       clearTimeout(timer);
     };
-  }, [allowed, visible]);
+  }, [allowed, visible, onUnavailable]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -91,6 +98,21 @@ function AdSensePlacement({ adSlot = '3609188113', adFormat = 'auto', fullWidthR
   }, [allowed]);
 
   useEffect(() => {
+    if (!onUnavailable || !allowed || !exposed) return;
+    const ins = containerRef.current?.querySelector('ins.adsbygoogle');
+    if (!ins) return;
+    // A pending or optimized slot can still display content. Only release
+    // a confirmed no-fill, even if it arrives after scrolling away.
+    const check = () => {
+      if (ins.getAttribute('data-ad-status') === 'unfilled') onUnavailable();
+    };
+    const observer = new MutationObserver(check);
+    observer.observe(ins, { attributes: true, attributeFilter: ['data-ad-status'] });
+    check();
+    return () => observer.disconnect();
+  }, [allowed, exposed, onUnavailable]);
+
+  useEffect(() => {
     if (!allowed || !visible || !sdkReady || !isAdSensePage(window.location.pathname + window.location.search) || document.visibilityState === 'hidden') return;
     const ins = containerRef.current?.querySelector<HTMLElement>('ins.adsbygoogle');
     if (!ins || pushedRef.current === ins || ins.hasAttribute('data-adsbygoogle-status') || ins.getBoundingClientRect().width <= 0) return;
@@ -99,8 +121,8 @@ function AdSensePlacement({ adSlot = '3609188113', adFormat = 'auto', fullWidthR
       // SDK may have partially handled it before throwing. Scroll is no retry.
       pushedRef.current = ins;
       (window.adsbygoogle = window.adsbygoogle || []).push({});
-    } catch { /* Blocked/no-fill ads must not crash the radio page. */ }
-  }, [allowed, visible, sdkReady]);
+    } catch { onUnavailable?.(); }
+  }, [allowed, visible, sdkReady, onUnavailable]);
 
   if (isAdFree || !routeAllowed) return null;
   return (

@@ -12,6 +12,7 @@ import StationCard from "@/components/ui/station-card";
 import CatalogStationItems from '@/components/ads/CatalogStationItems';
 import HomeHeroPicture from '@/components/HomeHeroPicture';
 import HomeSignupBanner from '@/components/HomeSignupBanner';
+import { listenerInvitation } from '@/lib/listener-invitation';
 import HomeHeroCopy from '@/components/HomeHeroCopy';
 import HomeStationGuide from '@/components/HomeStationGuide';
 import StationCardSkeleton from "@/components/ui/station-card-skeleton";
@@ -746,7 +747,9 @@ export default function RadioFrontend({
 
   // Use global player for proper audio handling - MOVE TO TOP TO FIX INITIALIZATION
   const { favorites } = useGlobalPlayer();
-  const { isAuthenticated, isLoading: authLoading, user } = useAuth();
+  const auth = useAuth();
+  const { isAuthenticated, user } = auth;
+  const invitation = listenerInvitation(auth);
   
   // Popular stations query gating state for TBT optimization
   
@@ -1327,79 +1330,12 @@ export default function RadioFrontend({
               )}
             </div>
 
-            {/* DOWNLOAD APP SECTION - DISABLED TO MATCH ORIGINAL Vue.js (v-if="false") */}
-            {false && (
-              <div className="container relative">
-                <div className="relative py-5 sm:my-20 lg:my-28 2xl:my-40">
-                  <div className="bg-gradient-to-l from-[#FF4199] to-[#AB41FF] rounded-[20px] p-5 sm:p-[30px] lg:p-[60px] lg:px-[70px] lg:py-[90px] flex flex-col">
-                    <div className="flex flex-col sm:flex-row h-full">
-                      <div className="w-full sm:w-1/2 md:w-1/3 xl:w-1/2">
-                        <h3 className="text-xl text-white sm:text-3xl md:text-4xl font-bold mb-6 sm:mb-14 whitespace-nowrap text-center sm:text-left">
-                          For more <span className="text-[#FFBF42]">freedom</span>
-                          <br />
-                          download the app
-                        </h3>
-                        <div className="flex flex-col gap-4 xl:flex-row text-center sm:text-left items-center sm:items-start">
-                          <a href="#" className="w-[172px] sm:w-[200px] lg:w-[225px] border-2 rounded-full space-x-2 sm:space-x-3 px-3 sm:px-5 py-2 flex items-center">
-                            <svg className="fill-white h-6 w-6 sm:h-7 sm:w-7" viewBox="0 0 384 512">
-                              <path d="M318.7 268.7c-.2-36.7 16.4-64.4 50-84.8-18.8-26.9-47.2-41.7-84.7-44.6-35.5-2.8-74.3 20.7-88.5 20.7-15 0-49.4-19.7-76.4-19.7C63.3 141.2 4 184.8 4 273.5q0 39.3 14.4 81.2c12.8 36.7 59 126.7 107.2 125.2 25.2-.6 43-17.9 75.8-17.9 31.8 0 48.3 17.9 76.4 17.9 48.6-.7 90.4-82.5 102.6-119.3-65.2-30.7-61.7-90-61.7-91.9zm-56.6-164.2c27.3-32.4 24.8-61.9 24-72.5-24.1 1.4-52 16.4-67.9 34.9-17.5 19.8-27.8 44.3-25.6 71.9 26.1 2 49.9-11.4 69.5-34.3z" />
-                            </svg>
-                            <div>
-                              <p className="text-xs sm:text-sm text-white">Download on the<br />App store</p>
-                            </div>
-                          </a>
-
-                          <a href="#" className="w-[172px] sm:w-[200px] lg:w-[225px] border-2 rounded-full space-x-2 sm:space-x-3 px-3 sm:px-5 py-2 flex items-center">
-                            <svg className="fill-white h-5 w-5 sm:h-7 sm:w-7" viewBox="0 0 512 512">
-                              <path d="M325.3 234.3L104.6 13l280.8 161.2-60.1 60.1zM47 0C34 6.8 25.3 19.2 25.3 35.3v441.3c0 16.1 8.7 28.5 21.7 35.3l256.6-256L47 0zm425.2 225.6l-58.9-34.1-65.7 64.5 65.7 64.5 60.1-34.1c18-14.3 18-46.5-1.2-60.8zM104.6 499l280.8-161.2-60.1-60.1L104.6 499z" />
-                            </svg>
-                            <div>
-                              <p className="text-xs sm:text-sm text-white">Download on the<br />Google Play</p>
-                            </div>
-                          </a>
-                        </div>
-                      </div>
-
-                      <a href="" className="text-white w-full sm:1/2 md:w-2/3 xl:w-1/2 z-10 self-end font-mono text-[18px] md:text-2xl relative text-center sm:text-left mt-6 sm:mt-0">
-                        Apple Watch Support
-                        <div className="hidden sm:block absolute top-[-85px] left-[50px] md:left-[110px]">
-                          <svg 
-                            className="w-8 h-8 text-white" 
-                            fill="currentColor" 
-                            viewBox="0 0 24 24"
-                            role="presentation"
-                          >
-                            <path d="M7 14l5-5 5 5z"/>
-                          </svg>
-                        </div>
-                      </a>
-                    </div>
-                  </div>
-
-                  {/* /images/devices-{400,600,800}w.webp variants were lost
-                      during the monorepo migration; only devices.png exists.
-                      Drop the broken srcSet so the browser falls back to the
-                      single PNG instead of 404'ing. */}
-                  <img loading="lazy"
-                    decoding="async"
-                    width={1200}
-                    height={750}
-                    className="hidden sm:block h-[420px] sm:h-[350px] md:h-[450px] lg:h-[600px] xl:h-[550px] 2xl:h-[630px] absolute top-[-40px] lg:top-[-90px] 2xl:top-[-130px] right-0 lg:right-[50px] 2xl:right-[120px] pointer-events-none"
-                    src="/images/devices.webp"
-                    alt="Radio streaming on multiple devices - phone, tablet, and desktop" />
-                </div>
-                <img loading="lazy" className="pointer-events-none absolute left-[-15%] top-[-50%]" src="/images/bg-gradient-blue.svg" alt="" role="presentation" />
-              </div>
-            )}
-
-        {/* LAYOUT WITH PROPER PADDING - EXACT from default.vue */}
-        <div className="flex-1 w-full mx-auto">
-            {!authLoading && !isAuthenticated && <div className="container pb-6">
-              <HomeSignupBanner />
-            </div>}
-            <HomeStationGuide />
-
-          </div>
+            <div className="flex-1 w-full mx-auto">
+              {invitation && <div className="container pb-6">
+                <HomeSignupBanner invitation={invitation} />
+              </div>}
+              <HomeStationGuide />
+            </div>
 
         </div>
         

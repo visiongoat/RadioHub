@@ -29,7 +29,8 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { StationStreamAvailability } from '@/components/StationStreamAvailability';
 import { StationArticle } from '@/components/stations/station-article';
 import { StationPanels } from '@/components/stations/station-panels';
-import { StationAppDownloads } from '@/components/stations/station-app-downloads';
+import { StationSimilarGrid } from '@/components/stations/station-similar-grid';
+import { StationAppDownloads, StationAppBanner } from '@/components/stations/station-app-downloads';
 import { StationEditorial } from '@/components/stations/station-editorial';
 import { StationPlaybackReportButton } from '@/components/stations/station-playback-report';
 import { RotateCcw, X } from 'lucide-react';
@@ -202,6 +203,7 @@ interface Station {
 export default function StationDetails({ selectedCountry }: { selectedCountry?: string }) {
   const isMobile = useIsMobile();
   const stackChat = useIsMobile(1024);
+  const wideStationGrid = !useIsMobile(1280);
   // Use useSeoRouting to get cleanPath which handles ALL translated URLs automatically
   const { cleanPath, getLocalizedUrl, navigateWithLanguage } = useSeoRouting();
   const [, setLocation] = useLocation();
@@ -243,6 +245,7 @@ export default function StationDetails({ selectedCountry }: { selectedCountry?: 
   const { isPremium, isActive: isAdFree, isLoading: premiumLoading, error: premiumError } = usePremiumStatus();
   const showAdvertisements = !isAdFree && !premiumLoading && !premiumError
     && getAdSensePageType(window.location.pathname + window.location.search) === 'station';
+  const hasMiddleSponsor = advertisements?.some((ad: any) => ad.position === 'middle_section' && ad.isActive);
   const { t, language, localeTranslations } = useTranslation();
   const controlLabels = useMemo(() => getStationControlLabels(language, localeTranslations), [language, localeTranslations]);
   const { toast } = useToast();
@@ -865,7 +868,11 @@ export default function StationDetails({ selectedCountry }: { selectedCountry?: 
                     {getStationRelatedHeading(language, 'country', '', localeTranslations)}
                   </h2>
                 </div>
-                <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-4 md:gap-6">
+                <StationSimilarGrid
+                  key={JSON.stringify([station._id, targetCountry])}
+                  withAd={showAdvertisements && wideStationGrid && !hasMiddleSponsor && !loadingSimilar}
+                  moreLabel={t('see_more', 'See More')}
+                >
                   {loadingSimilar ? (
                     // Skeleton loading - 12 placeholder cards
                     Array.from({ length: 12 }).map((_, idx) => (
@@ -953,20 +960,21 @@ export default function StationDetails({ selectedCountry }: { selectedCountry?: 
                       </div>
                     </div>
                   ))}
-                </div>
+                </StationSimilarGrid>
               </div>
             )}
 
-            {/* Desktop content ad: never stack this above the mobile slot. */}
-            {showAdvertisements && (
+            {/* Wide screens use the grid instead of a Google banner. Keep
+                direct sponsors in their original full-width format. */}
+            {showAdvertisements && !isMobile && (!wideStationGrid || hasMiddleSponsor) && (
               <div className="hidden md:block py-8" data-ad-section="station-content-desktop">
-                {advertisements && advertisements.some((ad: any) => ad.position === 'middle_section' && ad.isActive) ? (
+                {hasMiddleSponsor ? (
                   <Suspense fallback={null}>
                     <AdCarousel
                       ads={advertisements}
                       position="middle_section"
                       autoSwitchInterval={DIRECT_AD_ROTATION_MS}
-                      fallback={<AdSenseUnit adSlot={AD_SLOTS.stationContent} adFormat="auto" className="w-full mx-auto min-h-[90px] text-center [&>ins]:mx-auto" />}
+                      fallback={wideStationGrid ? null : <AdSenseUnit adSlot={AD_SLOTS.stationContent} adFormat="auto" className="w-full mx-auto min-h-[90px] text-center [&>ins]:mx-auto" />}
                     />
                   </Suspense>
                 ) : (
@@ -978,7 +986,7 @@ export default function StationDetails({ selectedCountry }: { selectedCountry?: 
             )}
 
             {/* Mobile Bottom Ad — hidden for premium users */}
-            {showAdvertisements && (
+            {showAdvertisements && isMobile && (
               <div className="md:hidden py-8" data-ad-section="station-content-mobile">
                 {advertisements && advertisements.some((ad: any) => ad.position === 'mobile_bottom' && ad.isActive) ? (
                   <Suspense fallback={null}>
@@ -1129,6 +1137,7 @@ export default function StationDetails({ selectedCountry }: { selectedCountry?: 
             )}
           </div>
           {stationEditorial && <StationEditorial content={stationEditorial} />}
+          {!isMobile && <StationAppBanner />}
         </>
       )}
       

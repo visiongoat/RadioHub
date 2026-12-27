@@ -8,7 +8,8 @@ import {
 import { useAuth } from "@/hooks/useAuth";
 import { usePremiumStatus } from "@/hooks/usePremiumStatus";
 import { useSubscriptionCheckout } from "@/hooks/useSubscriptionCheckout";
-import { useLocation } from "wouter";
+import { useLocation, useSearch } from "wouter";
+import { RemoveAdsOffer } from '@/components/modals/RemoveAdsOffer';
 import { useTranslation } from "@/hooks/useTranslation";
 import { PLAN_LABEL, fmtPrice, type PlanInfo } from "@/lib/premium";
 import { useSubscriptionPlans } from '@/hooks/useSubscriptionPlans';
@@ -317,6 +318,19 @@ function AlreadyPremium({ plan }: { plan: string }) {
 // ── Main page ─────────────────────────────────────────────────────────────────
 
 export default function PremiumPage() {
+  const dedicatedOffer = new URLSearchParams(useSearch()).get('plan') === 'remove_ads';
+  const [, navigate] = useLocation();
+  const { language } = useTranslation();
+  const { isActive, isLoading } = usePremiumStatus();
+  if (dedicatedOffer && !isActive) {
+    return <div className="min-h-screen bg-[#080808]">
+      {!isLoading && <RemoveAdsOffer open onClose={() => navigate('/' + language, { replace: true })} />}
+    </div>;
+  }
+  return <PremiumPlans />;
+}
+
+function PremiumPlans() {
   const { t, language } = useTranslation();
   const copy = subscriptionCopy(language);
   const { user, isLoading: authLoading, error: authError } = useAuth();

@@ -52,8 +52,9 @@ export default function DeferredAdSenseUnit(props: AdSenseUnitProps) {
   if (isAdFree || !routeAllowed) return null;
   // Match the unexposed unit's geometry and label without starting Google's SDK.
   const placeholder = <div ref={containerRef} className={`adsense-container ${props.className || ''}`}
-    style={{ minHeight: '90px' }} data-ad-placement={props.adSlot || '3609188113'}>
-    {allowed && <div className="mb-2 text-center text-xs leading-4 text-neutral-400">
+    style={{ minHeight: props.creativeHeight ?? 90, position: props.creativeHeight ? 'relative' : undefined }}
+    data-ad-placement={props.adSlot || '3609188113'}>
+    {allowed && <div className={`mb-2 text-center text-xs leading-4 text-neutral-400${props.creativeHeight ? ' absolute inset-x-0 bottom-full' : ''}`}>
       {getAdvertisementLabel(location.split('/')[1] || 'en')}
     </div>}
   </div>;
