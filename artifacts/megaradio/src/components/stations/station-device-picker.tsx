@@ -8,7 +8,7 @@ import type { useAirPlay } from '@/hooks/useAirPlay';
 import type { useChromecast } from '@/hooks/useChromecast';
 import { useSeoRouting } from '@/hooks/useSeoRouting';
 import { useTranslation } from '@/hooks/useTranslation';
-import { listTVs, online, type PairedTV } from '@/lib/paired-tv';
+import { listTVs, online, onlineTVs, type PairedTV } from '@/lib/paired-tv';
 import { withAuthReturnTo } from '@/lib/safe-auth-return';
 import { waitForDevicePicker } from '@/lib/device-picker';
 
@@ -38,6 +38,7 @@ export default function StationDevicePicker({ title, station, accountId, cast, w
   const copy = (key: string, tr: string, de: string, en: string) =>
     t(key, language === 'tr' ? tr : language === 'de' ? de : en);
   const [devices, setDevices] = useState<PairedTV[]>([]);
+  const targets = onlineTVs(devices);
   const [loading, setLoading] = useState(!!accountId);
   const [listError, setListError] = useState(false);
   const [pickerError, setPickerError] = useState<'empty' | 'failed' | 'timeout' | null>(null);
@@ -66,23 +67,46 @@ export default function StationDevicePicker({ title, station, accountId, cast, w
     };
   }, [native, cast.supported, canLoadCast, revision]);
 
+  const showTVs = !!accountId && !cast.station && !cast.busy && !picker && !wireless.connected;
   useEffect(() => {
-    if (!accountId || cast.station) return;
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 6500);
-    let current = true;
+    if (!showTVs) return;
+    let pending: AbortController | undefined;
+    let timeout: ReturnType<typeof setTimeout>;
+    const refresh = async () => {
+      if (document.hidden || pending) return;
+      const request = new AbortController();
+      pending = request;
+      timeout = setTimeout(() => request.abort(), 6500);
+      try {
+        const result = await listTVs(request.signal);
+        if (pending) {
+          setDevices(result);
+          setListError(false);
+        }
+      } catch {
+        if (pending) { setDevices([]); setListError(true); }
+      } finally {
+        clearTimeout(timeout);
+        if (pending) setLoading(false);
+        pending = undefined;
+      }
+    };
     setLoading(true);
     setListError(false);
-    listTVs(controller.signal).then(result => {
-      if (current) setDevices(result);
-    }).catch(() => {
-      if (current) { setDevices([]); setListError(true); }
-    }).finally(() => {
-      clearTimeout(timer);
-      if (current) setLoading(false);
-    });
-    return () => { current = false; clearTimeout(timer); controller.abort(); };
-  }, [accountId, revision, cast.station]);
+    void refresh();
+    // Let a TV opened while the dialog is visible appear without resetting focus.
+    const interval = setInterval(refresh, 8000);
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('online', refresh);
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('online', refresh);
+      clearTimeout(timeout);
+      pending?.abort();
+      pending = undefined;
+    };
+  }, [accountId, revision, showTVs]);
 
   async function pickWireless() {
     setPickerError(null);
@@ -164,14 +188,14 @@ export default function StationDevicePicker({ title, station, accountId, cast, w
         : !accountId ? <a className={row} href={withAuthReturnTo(getLocalizedUrl('/login'), window.location.pathname)}>
           <LogIn size={20} /><span className="flex-1">{copy('cast_account', 'TV’lerini görmek için giriş yap', 'Anmelden, um gekoppelte TVs zu sehen', 'Sign in to see paired TVs')}</span><ChevronRight size={16} /></a>
         : <>
-          {devices.map(tv => <button key={tv.deviceId} className={row} type="button" disabled={!online(tv)}
+          {targets.map(tv => <button key={tv.deviceId} className={row} type="button"
             onClick={() => online(tv) ? sendTV(tv) : retry()}>
-            <Tv className="shrink-0" size={21} /><span className="flex-1 break-words">{tv.deviceName}
-              {!online(tv) && <span className={hint}>{copy('cast_tv_offline', 'TV’de MegaRadio’yu aç', 'MegaRadio am TV öffnen', 'Open MegaRadio on the TV')}</span>}
-            </span><ChevronRight size={16} />
+            <Tv className="shrink-0" size={21} /><span className="flex-1 break-words">{tv.deviceName}</span><ChevronRight size={16} />
           </button>)}
-          {!devices.length && <p className={hint + ' mb-3'} role="status">{listError
+          {!targets.length && <p className={hint + ' mb-3'} role="status">{listError
             ? copy('cast_list_error', 'TV listesi alınamadı.', 'TV-Liste nicht verfügbar.', 'Could not load TVs.')
+            : devices.length
+            ? copy('cast_tv_none_online', 'Çevrimiçi TV yok. TV’de MegaRadio’yu aç.', 'Kein TV online. Öffne MegaRadio auf dem TV.', 'No TVs online. Open MegaRadio on your TV.')
             : copy('cast_tv_empty', 'Hesabında eşleşmiş TV yok.', 'Keine TVs gekoppelt.', 'No TVs paired with your account.')}</p>}
           <a className={row} href={getLocalizedUrl('/tv')}><Tv size={20} />
             {copy('cast_connect_tv', 'TV koduyla eşleştir', 'Mit TV-Code koppeln', 'Pair with TV code')}</a>
