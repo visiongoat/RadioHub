@@ -18,6 +18,13 @@ import { AdminPage, AdminSection } from "./AdminPage";
 type Message = { title: string; body: string };
 type Platform = "ios" | "android";
 type PlatformFilter = Platform | "all";
+type Kind = "members" | "guests";
+type Segment = { iosBuild?: number | null; platform: Platform; language: string | null; kind: Kind; devices: number;
+  status: "eligible" | "inactive" | "permission" | "guest-off" | "disabled" | "unconfirmed" | "unsupported" };
+type Delivery = Pick<Segment, "platform" | "language" | "kind" | "iosBuild"> & {
+  targeted: number; accepted: number; errors: number; opened: number;
+};
+const kindLabels = { all: "Members and guests", members: "Members", guests: "Guests" };
 type Draft = { name: string; fallbackLanguage: string; translations: Record<string, Message>; stationId: string | null };
 type Campaign = Draft & {
   id: string;
@@ -26,6 +33,10 @@ type Campaign = Draft & {
   scheduledAt: string | null;
   targetDeviceIds: string[];
   targetCount?: number;
+  audienceKind?: Kind | "all";
+  delivery?: Delivery[];
+  remainingIos?: number | null;
+  beforeIosBuild?: number | null;
   audienceLanguage?: string | null;
   audiencePlatform?: PlatformFilter | null;
   openedCount?: number;
@@ -35,10 +46,12 @@ type Campaign = Draft & {
   providerExpiredCount?: number;
   acceptedCount: number;
   failedCount: number;
+  skippedCount?: number;
   uncertainCount: number;
 };
 type Target = { id: string; label: string; platform: Platform; language: string };
 type Audiences = {
+  segments?: Segment[];
   platforms?: { platform: Platform; language: string | null; devices: number }[];
   languages: { language: string; devices: number }[];
   unknown: number;
@@ -157,28 +170,93 @@ function CampaignEditor({ campaign, close }: { campaign?: Campaign; close: () =>
   </AdminSection>;
 }
 
+// Build 52 is the first 1.0.81 archive. Exclude every build of the
+// current version, including earlier builds distributed through TestFlight.
+const firstBuild1081 = 52;
+function buildLabel(build?: number | null) {
+  if (!build) return "Build unknown";
+  if (build === 51) return "1.0.80 (51)";
+  if (build === 60 || (build >= 52 && build <= 58)) return `1.0.81 (${build})`;
+  return `Build ${build}`;
+}
+const beforeLabel = (build: number) => build === firstBuild1081 ? "Earlier than 1.0.81" : `Before iOS build ${build}`;
+
+const segmentLabels = { eligible: "Eligible", inactive: "Inactive", disabled: "Account off",
+  permission: "System permission off", "guest-off": "Guest turned off",
+  unconfirmed: "No guest consent", unsupported: "Unsupported" };
+
+function DeviceSummary({ rows }: { rows: Segment[] }) {
+  const count = (status: Segment["status"], platform?: Platform, kind?: Kind) =>
+    rows.reduce((sum, row) => sum + (row.status === status && (!platform || row.platform === platform)
+      && (!kind || row.kind === kind) ? row.devices : 0), 0);
+  const ios = rows.filter(r => r.platform === "ios" && r.status === "eligible");
+  const iosCount = (filter: (row: Segment) => boolean) => ios.reduce((n, r) => n + (filter(r) ? r.devices : 0), 0);
+  return <AdminSection title="Mobile reach"
+    description="Registered devices only. Permission changes appear when the app reconnects. Inactive includes expired and replaced registrations.">
+    <div className="grid gap-3 sm:grid-cols-3">
+      {(["all", "android", "ios"] as const).map(code => {
+        const platform = code === "all" ? undefined : code;
+        return <div key={code} className="rounded-lg border p-3">
+          <div className="text-sm text-muted-foreground">{platformLabels[code]}</div>
+          <div className="my-1 text-xl font-semibold tabular-nums">{count("eligible", platform).toLocaleString()} eligible</div>
+          <div className="text-sm">{count("eligible", platform, "members")} members · {count("eligible", platform, "guests")} guests</div>
+          {code === "ios" && <p className="mt-1 text-xs text-muted-foreground">
+            {iosCount(r => (r.iosBuild ?? Infinity) < firstBuild1081)} before 1.0.81 · {iosCount(r => (r.iosBuild ?? 0) >= firstBuild1081)} on 1.0.81 or later · {iosCount(r => !r.iosBuild)} unknown
+          </p>}
+        </div>;
+      })}
+    </div>
+    <details className="mt-3 text-sm">
+      <summary className="cursor-pointer">Registration details · {rows.reduce((n,r) => n + r.devices, 0)} records</summary>
+      <Table>
+        <TableHeader><TableRow>{["Platform", "Audience", "App language", "iOS version", "Status", "Devices"].map(label =>
+          <TableHead key={label}>{label}</TableHead>)}</TableRow></TableHeader>
+        <TableBody>{rows.map(row => <TableRow key={[row.platform,row.kind,row.language,row.status,row.iosBuild].join("-")}>
+          <TableCell>{platformLabels[row.platform]}</TableCell><TableCell>{kindLabels[row.kind]}</TableCell>
+          <TableCell>{row.language ? languages.of(row.language) : "Unknown"}</TableCell>
+          <TableCell>{row.platform === "ios" ? buildLabel(row.iosBuild) : "—"}</TableCell>
+          <TableCell>{segmentLabels[row.status]}</TableCell><TableCell>{row.devices}</TableCell>
+        </TableRow>)}</TableBody>
+      </Table>
+    </details>
+  </AdminSection>;
+}
+
 function ScheduleCampaign({ campaign, targets, audiences, close }: {
   campaign: Campaign; targets: Target[]; audiences?: Audiences; close: () => void;
 }) {
   const client = useQueryClient();
   const [selected, setSelected] = useState<string[]>([]);
-  const [test, setTest] = useState(true);
+  const [selection, setSelection] = useState<Kind | "all" | "test">("test");
+  const test = selection === "test";
+  const kind = selection === "test" ? "members" : selection;
   const [platform, setPlatform] = useState<PlatformFilter>("all");
   const [language, setLanguage] = useState("");
+  const [version, setVersion] = useState("all");
+  const [build, setBuild] = useState("");
+  const versioned = !test && platform === "ios" && version !== "all";
+  const beforeIosBuild = !versioned ? undefined : version === "older" ? firstBuild1081
+    : /^[1-9]\d{0,8}$/.test(build) ? Number(build) : 0;
   const [when, setWhen] = useState("");
   const [review, setReview] = useState<{ now: boolean; count: number } | null>(null);
   const languageOptions = Object.keys(campaign.translations).filter(code => /^[a-z]{2,3}$/.test(code));
-  const byPlatform = (audiences?.platforms ?? []).filter(row => platform === "all" || row.platform === platform);
-  const matching = byPlatform.filter(row => !language || row.language === language);
+  const available = audiences?.segments?.filter(row => row.status === "eligible" && (kind === "all" || row.kind === kind))
+    ?? audiences?.platforms ?? [];
+  const byPlatform = available.filter(row => platform === "all" || row.platform === platform);
+  const localized = byPlatform.filter(row => !language || row.language === language);
+  const knownBuild = (row: typeof localized[number]) => "iosBuild" in row && typeof row.iosBuild === "number" ? row.iosBuild : null;
+  const matching = localized.filter(row => beforeIosBuild === undefined || (knownBuild(row) ?? Infinity) < beforeIosBuild);
+  const unknownBuilds = localized.reduce((n, row) => n + (knownBuild(row) == null ? row.devices : 0), 0);
   const deviceCount = test ? selected.length : matching.reduce((total, row) => total + row.devices, 0);
   const fallbackCount = matching.filter(row => !row.language || !Object.hasOwn(campaign.translations, row.language))
     .reduce((total, row) => total + row.devices, 0);
   const deviceLabel = `${deviceCount.toLocaleString()} ${deviceCount === 1 ? "device" : "devices"}`;
-  const audienceLabel = [platformLabels[platform], language ? `${languages.of(language)} app language` : "any app language"].join(" · ");
+  const audienceLabel = [kindLabels[kind], platformLabels[platform], language ? `${languages.of(language)} app language` : "any app language",
+    beforeIosBuild ? beforeLabel(beforeIosBuild) : ""].filter(Boolean).join(" · ");
   const schedule = useMutation({
     mutationFn: ({ now, count }: { now: boolean; count: number }) => apiRequest("POST", `${path}/${campaign.id}/schedule`, {
       body: {
-        ...(test ? { targetDeviceIds: selected, keepDraft: true } : { audience: { platform, language: language || null, expectedCount: count } }),
+        ...(test ? { targetDeviceIds: selected, keepDraft: true } : { audience: { kind, platform, language: language || null, ...(beforeIosBuild ? { beforeIosBuild } : {}), expectedCount: count } }),
         scheduledAt: (now ? new Date() : new Date(when)).toISOString(),
       },
     }),
@@ -196,9 +274,11 @@ function ScheduleCampaign({ campaign, targets, audiences, close }: {
       submitSchedule(false);
     }}>
       <label className="block max-w-sm space-y-1 text-sm font-medium">Audience
-        <select className={selectClass} value={test ? "test" : "active"} onChange={event => { setTest(event.target.value === "test"); schedule.reset(); }}>
+        <select className={selectClass} value={selection} onChange={event => { setSelection(event.target.value as typeof selection); schedule.reset(); }}>
           <option value="test">Approved test devices</option>
-          {audiences?.platforms && <option value="active">All active devices</option>}
+          {audiences?.segments && <option value="all">Members and guests</option>}
+          {audiences?.platforms && <option value="members">Members only</option>}
+          {audiences?.segments && <option value="guests">Guests only</option>}
         </select>
       </label>
       {test ? <fieldset className="space-y-2">
@@ -212,7 +292,7 @@ function ScheduleCampaign({ campaign, targets, audiences, close }: {
       </fieldset> : <div className="space-y-3">
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="space-y-1 text-sm font-medium">Platform
-            <select className={selectClass} value={platform} onChange={event => setPlatform(event.target.value as PlatformFilter)}>
+            <select className={selectClass} value={platform} onChange={event => { setPlatform(event.target.value as PlatformFilter); setVersion("all"); setBuild(""); }}>
               {Object.entries(platformLabels).map(([code, label]) => <option key={code} value={code}>{label}</option>)}
             </select>
           </label>
@@ -223,12 +303,27 @@ function ScheduleCampaign({ campaign, targets, audiences, close }: {
             </select>
           </label>
         </div>
+        {platform === "ios" && audiences?.segments && <div className="grid gap-3 sm:grid-cols-2">
+          <label className="space-y-1 text-sm font-medium">iOS app version
+            <select className={selectClass} value={version} onChange={event => setVersion(event.target.value)}>
+              <option value="all">All versions, including unknown</option>
+              <option value="older">Earlier than 1.0.81</option>
+              <option value="custom">Before a specific build</option>
+            </select>
+          </label>
+          {version === "custom" && <label className="space-y-1 text-sm font-medium">iOS build (exclusive)
+            <Input required inputMode="numeric" pattern="[1-9][0-9]{0,8}" maxLength={9}
+              placeholder="First build to exclude" value={build} onChange={event => setBuild(event.target.value)} />
+          </label>}
+        </div>}
         <div className="rounded-lg border p-3 text-sm" aria-live="polite">
           <p className="font-medium">{deviceLabel} match</p>
           <p className="text-muted-foreground">
             {(["ios", "android"] as const).map(code => `${platformLabels[code]} ${matching.filter(row => row.platform === code)
               .reduce((total, row) => total + row.devices, 0).toLocaleString()}`).join(" · ")}
           </p>
+          {versioned && <p className="text-muted-foreground">Unknown builds excluded: {unknownBuilds}. Uses the last registered build.</p>}
+          {kind !== "members" && <p className="text-muted-foreground">Only guests who opted into announcements are included.</p>}
           {language ? <p className="text-muted-foreground">Devices without a recorded matching language are excluded.</p>
             : <p className="text-muted-foreground">{fallbackCount.toLocaleString()} receive the {languages.of(campaign.fallbackLanguage)} fallback.</p>}
         </div>
@@ -263,6 +358,39 @@ function ScheduleCampaign({ campaign, targets, audiences, close }: {
   </AdminSection>;
 }
 
+function RemainingIos({ campaign }: { campaign: Campaign }) {
+  const client = useQueryClient();
+  const [review, setReview] = useState<number | null>(null);
+  const count = campaign.remainingIos;
+  const send = useMutation({
+    mutationFn: (expectedCount: number) => apiRequest("POST", `${path}/${campaign.id}/remaining-ios`, { body: { expectedCount } }),
+    onSettled: async () => { await client.invalidateQueries({ queryKey }); },
+  });
+  if (count == null) return null;
+  return <div className="mt-1 text-sm">
+    <Button size="sm" variant="outline" disabled={!count || send.isPending} onClick={() => setReview(count)}>
+      {count} new iOS {count === 1 ? "device" : "devices"}
+    </Button>
+    {send.isError && <p role="alert">{errorMessage(send.error)}</p>}
+    <AlertDialog open={review !== null} onOpenChange={open => { if (!open) setReview(null); }}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Send to remaining iOS devices?</AlertDialogTitle>
+          <AlertDialogDescription>
+            {campaign.name} · {count} iOS {count === 1 ? "device" : "devices"} · all languages. Sends the same message now to eligible members and
+            opted-in guests. Previous recipients of this campaign are excluded.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Go back</AlertDialogCancel>
+          <AlertDialogAction disabled={!count || count !== review || send.isPending}
+            onClick={() => send.mutate(count)}>Send to remaining devices</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  </div>;
+}
+
 export default function PushCampaigns() {
   const client = useQueryClient();
   const [editing, setEditing] = useState<Campaign | "new" | null>(null);
@@ -288,6 +416,7 @@ export default function PushCampaigns() {
   return <AdminPage title="Push Campaigns" description="Draft, test and schedule mobile notifications by audience."
     actions={<><Button variant="outline" onClick={() => void query.refetch()} disabled={query.isFetching}>Refresh</Button>
       <Button onClick={() => { setScheduling(null); setEditing("new"); }}><Plus className="mr-1 size-4" />New campaign</Button></>}>
+    {!scheduling && !editing && audiences?.segments && <DeviceSummary rows={audiences.segments} />}
     {editing && <CampaignEditor key={editing === "new" ? "new" : editing.id}
       campaign={editing === "new" ? undefined : editing} close={() => setEditing(null)} />}
     {scheduling && <ScheduleCampaign key={scheduling.id} campaign={scheduling} targets={targets} audiences={audiences} close={() => setScheduling(null)} />}
@@ -312,17 +441,28 @@ export default function PushCampaigns() {
               <p className="max-w-56 truncate text-muted-foreground">{campaign.translations[campaign.fallbackLanguage].title}</p>
               <p className="text-xs text-muted-foreground">{Object.keys(campaign.translations).map(code => code.toUpperCase()).join(", ")}</p></TableCell>
             <TableCell>{campaign.targetCount ?? campaign.targetDeviceIds.length}
+              {campaign.audiencePlatform && <p>{kindLabels[campaign.audienceKind ?? "members"]}</p>}
               {campaign.audiencePlatform ? <p className="text-muted-foreground">{platformLabels[campaign.audiencePlatform]}</p>
                 : !campaign.audienceLanguage && campaign.state !== "draft" ? <p className="text-muted-foreground">Test devices</p> : null}
+              {campaign.beforeIosBuild && <p>{beforeLabel(campaign.beforeIosBuild)}</p>}
               {campaign.audienceLanguage && <p className="text-muted-foreground">{languages.of(campaign.audienceLanguage)}</p>}</TableCell>
             <TableCell>{campaign.stationId || "Notifications"}</TableCell>
             <TableCell><Badge variant="outline">{labels[campaign.state]}</Badge></TableCell>
             <TableCell className="whitespace-nowrap">
               <p>{campaign.acceptedCount} Expo accepted</p>
+              {!!campaign.delivery?.length && <details className="text-xs text-muted-foreground">
+                <summary className="cursor-pointer">Breakdown</summary>
+                {campaign.delivery.map(d => <p key={[d.platform,d.kind,d.language,d.iosBuild].join("-")} className="mt-1">
+                  {platformLabels[d.platform]} · {kindLabels[d.kind]} · {d.language ? languages.of(d.language) : "Unknown"}
+                  {d.platform === "ios" && ` · ${buildLabel(d.iosBuild)}`}<br/>
+                  {d.targeted} targeted · {d.accepted} provider accepted · {d.errors} provider errors · {d.opened} opened
+                </p>)}
+              </details>}
               {Boolean(campaign.providerAcceptedCount) && <p className="text-muted-foreground">{campaign.providerAcceptedCount} APNs/FCM accepted</p>}
               {Boolean(campaign.providerPendingCount) && <p className="text-muted-foreground">{campaign.providerPendingCount} awaiting receipts</p>}
-              {Boolean(campaign.failedCount || campaign.providerFailedCount) && <p className="text-muted-foreground">
-                {campaign.failedCount + (campaign.providerFailedCount ?? 0)} failed</p>}
+              {Boolean(campaign.skippedCount) && <p className="text-muted-foreground">{campaign.skippedCount} no longer eligible</p>}
+              {Boolean(campaign.failedCount - (campaign.skippedCount ?? 0) || campaign.providerFailedCount) && <p className="text-muted-foreground">
+                {campaign.failedCount - (campaign.skippedCount ?? 0) + (campaign.providerFailedCount ?? 0)} failed</p>}
               {Boolean(campaign.uncertainCount || campaign.providerExpiredCount) && <p className="text-muted-foreground">
                 {campaign.uncertainCount + (campaign.providerExpiredCount ?? 0)} unconfirmed</p>}
             </TableCell>
@@ -332,6 +472,7 @@ export default function PushCampaigns() {
                 <Button size="sm" variant="ghost" onClick={() => { setScheduling(null); setEditing(campaign); }}>Edit</Button>
                 <Button size="sm" variant="outline" disabled={!targets.length && !audiences} onClick={() => { setEditing(null); setScheduling(campaign); }}>Schedule or test</Button>
               </>}
+              {campaign.remainingIos != null && <RemainingIos campaign={campaign} />}
               {campaign.state === "scheduled" && <Button size="sm" variant="outline" disabled={cancel.isPending}
                 onClick={() => cancel.mutate(campaign.id)}>Cancel</Button>}
             </TableCell>
