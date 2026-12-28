@@ -63,6 +63,18 @@ test('only completed successful responses count; rejected, failed and aborted re
   assert.equal(calls.length, 6);
 });
 
+test('station share reports do not register visitor IPs or suppress subsequent station activity', async () => {
+  const calls: string[] = [];
+  const middleware = createUniqueVisitorTrackingMiddleware(async ip => { calls.push(ip); });
+  request(middleware, { method: 'POST', path: '/api/stations/radio/share' }).finish();
+  request(middleware, { method: 'POST', path: '/api/stations/radio/share/' }).finish();
+  await settle();
+  assert.deepEqual(calls, []);
+  request(middleware, { method: 'POST', path: '/api/stations/radio/click' }).finish();
+  await settle();
+  assert.deepEqual(calls, ['203.0.113.8']);
+});
+
 test('same IP across tabs, user accounts and mapped address notation coalesces; distinct IPs remain distinct', async () => {
   const calls: string[] = [];
   const middleware = createUniqueVisitorTrackingMiddleware(async ip => { calls.push(ip); });

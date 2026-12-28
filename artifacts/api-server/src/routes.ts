@@ -20,6 +20,7 @@ import { registerGamePeople } from './routes/game-people';
 import { gameSockets } from './games/tables';
 import { registerGameRoutes } from './routes/game-activity-routes';
 import { registerAdminListeningRoutes } from './routes/admin-listening-routes';
+import { registerStationShareRoutes } from './routes/station-share-routes';
 import { registerAdminPushCampaignRoutes } from './routes/admin-push-campaign-routes';
 import { createVisitorActivityMiddleware } from './middleware/visitor-activity';
 import { registerVisitorActivityRoutes } from './routes/visitor-activity-routes';
@@ -765,6 +766,7 @@ export async function registerRoutes(app: Express, options?: RegisterRoutesOptio
   registerCacheDashboardRoutes(app, deps);
   registerVisitorMetricsRoutes(app, requireAdmin);
   registerAdminListeningRoutes(app, requireAdmin);
+  registerStationShareRoutes(app, requireAdmin);
   registerGameRoutes(app, requireAdmin);
   registerAdminPushCampaignRoutes(app, requireAdmin);
   registerVisitorActivityRoutes(app, requireAdmin);
