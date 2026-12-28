@@ -41,7 +41,7 @@ import {
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useLocation, useSearch } from "wouter";
-import { MemberCountry, MemberAvatar, getSubscriptionBadge, DEVICE_LABELS, type UserProfile, type UserSubscription } from "./admin-member-ui";
+import { MemberCountry, MemberAvatar, getSubscriptionBadge, DEVICE_LABELS, signInLabel, type MemberPresence, type UserProfile, type UserSubscription } from "./admin-member-ui";
 import { AdminMemberDetails } from "./admin-member-details";
 import "./admin-members.css";
 
@@ -142,7 +142,7 @@ const COLUMN_KEYS = [
 type ColumnKey = (typeof COLUMN_KEYS)[number];
 
 const DEFAULT_COLUMN_WIDTHS: Record<ColumnKey, number> = {
-  name: 152, email: 130, country: 74, followers: 92, authMethod: 78, devices: 86,
+  name: 152, email: 130, country: 74, followers: 92, authMethod: 144, devices: 86,
   plan: 104, favorites: 87, createdAt: 94, userId: 105, actions: 110,
 };
 
@@ -389,7 +389,7 @@ export default function AdminUsers() {
   };
   const columnWidths = prefs.columnWidths;
   const columnWidth = (key: ColumnKey) => Math.max(
-    key === "actions" || key === "plan" || key === "country" || key === "createdAt" ? DEFAULT_COLUMN_WIDTHS[key] : MIN_COLUMN_WIDTH,
+    key === "authMethod" || key === "actions" || key === "plan" || key === "country" || key === "createdAt" ? DEFAULT_COLUMN_WIDTHS[key] : MIN_COLUMN_WIDTH,
     columnWidths[key] ?? DEFAULT_COLUMN_WIDTHS[key],
   );
   // When a drag starts we snapshot every column's currently-rendered width
@@ -833,19 +833,30 @@ export default function AdminUsers() {
     return date && Number.isFinite(date.getTime()) ? date.toLocaleDateString() : "—";
   };
 
-  const getAuthMethodBadge = (authProvider?: string) => {
-    const provider = authProvider || "Email";
-    const variants: Record<string, string> = {
-      "google": "bg-blue-100 text-blue-800",
-      "facebook": "bg-purple-100 text-purple-800",
-      "apple": "bg-gray-100 text-gray-800",
-      "email": "bg-green-100 text-green-800",
-    };
-    return variants[provider.toLowerCase()] || "bg-gray-100 text-gray-800";
-  };
+  // The list and the detail view share a single, page-scoped heartbeat.
+  const presenceIds = memberId ? [memberId] : users.filter(user => user.isActive !== false && !user.banned).map(user => user._id);
+  const presence = useQuery({
+    queryKey: ['/api/admin/users/presence', presenceIds],
+    enabled: presenceIds.length > 0,
+    refetchInterval: 30_000,
+    refetchIntervalInBackground: false,
+    staleTime: 15_000,
+    gcTime: 30_000,
+    refetchOnWindowFocus: true,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const response = await apiRequest('POST', '/api/admin/users/presence', { body: { ids: presenceIds }, signal });
+      const { online, active }: { online: string[]; active: string[] } = await response.json();
+      const status = new Map<string, MemberPresence>();
+      active.forEach(id => status.set(id, 'active'));
+      online.forEach(id => status.set(id, 'online'));
+      return status;
+    },
+  });
+  const status = presence.isError ? undefined : presence.data;
 
   if (memberId) {
-    return <AdminMemberDetails key={memberId} id={memberId} onBack={() => navigate("/admin/users", { replace: true })} />;
+    return <AdminMemberDetails presence={status?.get(memberId)} key={memberId} id={memberId} onBack={() => navigate("/admin/users", { replace: true })} />;
   }
 
   return (
@@ -1249,7 +1260,7 @@ export default function AdminUsers() {
                     <TableRow key={user._id} className="group hover:bg-gray-50">
                       <TableCell>
                         <div className="flex items-center gap-2">
-                          <MemberAvatar user={user} />
+                          <MemberAvatar user={user} presence={status?.get(user._id)} />
                           <div className="min-w-0">
                             <div className="truncate font-medium" title={user.fullName}>{user.fullName || user.username || user.email}</div>
                             <div className="member-handle truncate text-xs text-slate-500">{user.username && `@${user.username}`}</div>
@@ -1269,15 +1280,8 @@ export default function AdminUsers() {
                       <TableCell className="text-center">
                         <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700 tabular-nums">{user.followers ?? 0}</span>
                       </TableCell>
-                      <TableCell>
-                        <Badge className={"max-w-full !px-2 !text-xs " + getAuthMethodBadge(user.authProvider)}>
-                          {user.authProvider || "Email"}
-                        </Badge>
-                        {user.devices?.length ? (
-                          <div className="member-inline-devices mt-1 text-xs text-slate-500 [overflow-wrap:anywhere]">
-                            {user.devices.map(device => DEVICE_LABELS[device] ?? device).join(", ")}
-                          </div>
-                        ) : null}
+                      <TableCell className="member-sign-in whitespace-nowrap text-slate-800">
+                        {signInLabel(user)}
                       </TableCell>
                       <TableCell className="member-devices text-sm">
                         <div className="flex flex-wrap gap-1">
@@ -1424,6 +1428,10 @@ export default function AdminUsers() {
               </div>
             </div>
           )}
+          <p className="mt-4 text-xs text-slate-500">
+            Network countries are estimates. This product includes IP2Location LITE data available from{" "}
+            <a className="underline" href="https://lite.ip2location.com" target="_blank" rel="noreferrer">IP2Location</a>.
+          </p>
         </CardContent>
       </Card>
 

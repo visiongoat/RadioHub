@@ -623,6 +623,7 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
                     if (error || !user) return void browserOAuthFailure(res, 'google', attempt);
                     try {
                         await finishBrowserOAuth(req, res, user, attempt);
+                        void observeLoginDevice(String(user._id), req, 'web');
                         void logAuthEvent(req, { method: 'google', event: 'browser_session_created', ok: true });
                     } catch {
                         browserOAuthFailure(res, 'google', attempt);
@@ -661,6 +662,7 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
             try {
                 if (desktop) return void await finishDesktopOAuth(req, res, desktop, user._id.toString());
                 const token = await generateAuthToken(user._id.toString(), 'web');
+                void observeLoginDevice(String(user._id), req, 'web');
                 logger.log(`✅ Google OAuth token generated for: ${user.email} userId=${user._id} tokenIssued=true`);
                 void logAuthEvent(req, { method: 'google', event: 'token_issued', ok: true, email: user.email, userId: user._id?.toString(), message: `tokenLen=${token.length}` });
                 delete (req.session as any).oauthReturnTo;
@@ -861,10 +863,12 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
                 if (desktop) return void await finishDesktopOAuth(req, res, desktop, String(user._id));
                 if (attempt) {
                     await finishBrowserOAuth(req, res, user, attempt);
+                    void observeLoginDevice(String(user._id), req, 'web');
                     void logAuthEvent(req, { method: 'apple', event: 'browser_session_created', ok: true });
                     return;
                 }
                 const token = await generateAuthToken((user as any)._id.toString(), 'web');
+                void observeLoginDevice(String(user._id), req, 'web');
                 logger.log('✅ Apple OAuth token generated for:', (user as any).email);
                 void logAuthEvent(req, { method: 'apple', event: 'token_issued', ok: true, email: (user as any).email, userId: (user as any)._id?.toString(), message: `tokenLen=${token.length}` });
                 delete (req.session as any).oauthReturnTo;
@@ -972,7 +976,7 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
             }
             const deviceType = platform === 'tv' ? 'tv' : 'mobile';
             const token = await generateAuthToken(user._id.toString(), deviceType);
-            observeLoginDevice(String(user._id), req.headers, deviceType, platform);
+            void observeLoginDevice(String(user._id), req, deviceType, platform);
             res.json({
                 success: true,
                 token,
@@ -1062,7 +1066,7 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
             }
             const deviceType = platform === 'tv' ? 'tv' : 'mobile';
             const token = await generateAuthToken(user._id.toString(), deviceType);
-            observeLoginDevice(String(user._id), req.headers, deviceType, platform);
+            void observeLoginDevice(String(user._id), req, deviceType, platform);
             res.json({
                 success: true,
                 token,
@@ -1111,7 +1115,7 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
             user.lastLoginAt = new Date();
             Object.assign(user, await pgUpdateUser(String(user._id), { lastLoginAt: user.lastLoginAt }));
             const token = await generateAuthToken(user._id.toString(), deviceType, deviceName);
-            observeLoginDevice(String(user._id), req.headers, deviceType, req.body.platform);
+            void observeLoginDevice(String(user._id), req, deviceType, req.body.platform);
             void logAuthEvent(req, { method: 'mobile-email', event: 'token_issued', ok: true, email, userId: user._id?.toString(), message: `device=${deviceType} tokenLen=${token.length}` });
             res.json({
                 success: true,
@@ -1196,6 +1200,7 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
             };
             let newUser: any;
             newUser = await pgCreateUser(userValues);
+            void observeLoginDevice(String(newUser._id), req, 'web');
             logger.log(`✅ User created with slug: "${userSlug}" (${email})`);
             void logAuthEvent(req, { method: 'email', event: 'signup_user_created', ok: true, email: normalizedEmail, userId: newUser._id?.toString(), message: `slug=${userSlug}` });
             // Return user data (without sensitive fields)
@@ -1299,7 +1304,7 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
                 const deviceName = req.body.deviceName || req.headers['x-device-name'] as string;
                 if (deviceType === 'mobile' || deviceType === 'tv') {
                     const authToken = await generateAuthToken(user._id.toString(), deviceType, deviceName);
-                    observeLoginDevice(String(user._id), req.headers, deviceType, req.body.platform);
+                    void observeLoginDevice(String(user._id), req, deviceType, req.body.platform);
                     void logAuthEvent(req, { method: 'email', event: 'login_success_with_token', ok: true, email, userId: user._id?.toString(), message: `device=${deviceType} tokenLen=${authToken.length}` });
                     res.json({
                         message: 'Login successful',
@@ -1310,7 +1315,7 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
                     });
                 }
                 else {
-                    observeLoginDevice(String(user._id), req.headers, 'web');
+                    void observeLoginDevice(String(user._id), req, 'web');
                     void logAuthEvent(req, { method: 'email', event: 'login_success_session', ok: true, email, userId: user._id?.toString(), message: `sessionId=${req.sessionID?.slice(0, 12) || '?'}` });
                     res.json({
                         message: 'Login successful',
@@ -1435,7 +1440,7 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
                 return void res.json({ user: null, authenticated: false });
             }
             if (['inactive', 'suspended', 'banned', 'deleted'].includes(user.status) || user.isActive === false) return void res.status(403).json({ error: 'Account is not active' });
-            observeLoginDevice(String(user._id), req.headers, tokenType);
+            void observeLoginDevice(String(user._id), req, tokenType);
             if (needsGeneratedHandle(user.username, user)) {
                 Object.assign(user, await pgUpdateUser(String(user._id), {}));
             }

@@ -1,3 +1,5 @@
+import { memberPresence } from '../auth/member-presence';
+import { chatService } from '../services/chat-service';
 import type { Express, Request, Response } from 'express';
 import type { MiddlewareFn } from '../middleware/auth';
 import { pgAdminMemberDetails, pgAdminMemberSection } from '../data/admin-member-details';
@@ -6,6 +8,15 @@ import { pgAssignMemberProduct } from '../data/postgres-billing-store';
 import { adminMemberProduct } from '../utils/admin-member-product';
 
 export function registerAdminMemberRoutes(app: Express, requireAdmin: MiddlewareFn) {
+  app.post('/api/admin/users/presence', requireAdmin, (req, res) => {
+    res.set('Cache-Control', 'private, no-store');
+    const ids = req.body?.ids;
+    if (!Array.isArray(ids) || ids.length > 200 ||
+        ids.some(id => typeof id !== 'string' || !id || id.length > 128))
+      return void res.status(400).json({ error: 'Invalid member list' });
+    res.json(memberPresence(ids, id => chatService.isOnline(id)));
+  });
+
   const root = '/api/admin/users/:id';
   app.get(root + '/details', requireAdmin, async (req, res) => {
     res.set('Cache-Control', 'private, no-store');

@@ -41,6 +41,35 @@ it('isolates member activity, revokes banned sessions and serializes admin gifts
              ('3','b','t','s','Demo FM',2000,'listen',now());`);
     const summary = await pgAdminMemberDetails('a');
     assert.equal(summary?.seconds, 720);
+    assert.equal(summary?.loginCountryCode, null);
+    assert.equal(summary?.signInChannel, 'mobile');
+    await pool.query(`
+      INSERT INTO qualified_visitor_presence(ip_address, country_code) VALUES ('8.8.8.8','AT');
+      INSERT INTO auth_event_logs(id,method,event,ok,user_id,ip,ts) VALUES
+        ('failed','email','token_issued',false,'b','8.8.8.8',now()),
+        ('stale','email','token_issued',true,'b','8.8.8.8',now()-interval '31 days'),
+        ('bad','email','token_issued',true,'b','1.2.3.999',now()),
+        ('old','apple','token_issued',true,'a','8.8.8.8',now())`);
+    const historical = await pgAdminMemberDetails('a');
+    assert.equal(historical?.loginCountryCode, 'AT');
+    assert.equal(historical?.loginCountrySource, 'history');
+    assert.ok(!JSON.stringify(historical).includes('8.8.8.8'));
+    assert.equal((await pgAdminMemberDetails('b'))?.loginCountryCode, null);
+    await pool.query("DELETE FROM qualified_visitor_presence WHERE ip_address='8.8.8.8'");
+    const localLookup = await pgAdminMemberDetails('a');
+    assert.equal(localLookup?.loginCountryCode, 'US');
+    assert.ok(!JSON.stringify(localLookup).includes('8.8.8.8'));
+    const { observeLoginDevice } = await import('../src/auth/admin-device-history');
+    const request = (region?: string) => ({
+      headers: { 'x-megaradio-platform': 'ios', 'x-megaradio-region': region }
+    } as unknown as import('express').Request);
+    await observeLoginDevice('a', request(), 'mobile');
+    await observeLoginDevice('a', request('TR'), 'mobile');
+    await observeLoginDevice('a', request('XX'), 'mobile');
+    const mobile = await pgAdminMemberDetails('a');
+    assert.equal(mobile?.loginCountryCode, 'TR');
+    assert.equal(mobile?.loginCountrySource, 'device');
+    assert.equal(mobile?.profileCountryCode, null);
     assert.deepEqual(summary?.topStations, [{ name: 'Demo FM', seconds: 300 }]);
     assert.equal((await pgAdminMemberSection('a', 'listening', 1))?.items.length, 1);
     assert.equal((await pgAdminMemberSection('b', 'favorites', 1))?.items.length, 0);
@@ -56,7 +85,7 @@ it('isolates member activity, revokes banned sessions and serializes admin gifts
     assert.equal(await pgAssignMemberProduct('a', 'premium_yearly', 'admin'), false);
     assert.equal(await pgAssignMemberProduct('missing', 'premium_yearly', 'admin'), false);
     assert.equal((await pgAdminMemberDetails('a'))?.subscription?.plan, 'remove_ads');
-    assert.equal((await pgAdminMemberSection('a', 'logins', 1))?.items.length, 3);
+    assert.equal((await pgAdminMemberSection('a', 'logins', 1))?.items.length, 4);
   } finally {
     await closePostgres();
     await db.query('DROP SCHEMA IF EXISTS ' + schema + ' CASCADE');
