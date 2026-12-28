@@ -13,6 +13,7 @@ import { getStationImageAlt } from "@workspace/seo-shared/station-image-alt";
 import { getStationListenLabel } from '@/utils/station-accessible-text';
 import { getLocalizedCountryDisplayName } from '@/utils/localized-country';
 import { isExplicitlyFailedStation } from '@/utils/station-availability';
+import { stationCardCity } from '@/lib/station-card-subtitle';
 
 const formatVoteCount = (count: number): string => {
   if (count >= 1000000) {
@@ -75,6 +76,7 @@ interface StationCardProps {
   headingLevel?: 2 | 3 | 4;
   variant?: 'genre' | 'profile' | 'favorites';
   countryScoped?: boolean;
+  subtitleGenre?: string;
   showEngagement?: boolean;
   engagement?: StationEngagement;
 }
@@ -90,6 +92,7 @@ const StationCard = memo(function StationCard({
   headingLevel = 4,
   variant,
   countryScoped = false,
+  subtitleGenre,
 }: StationCardProps) {
   const Heading = `h${headingLevel}` as const;
   const inGenre = variant === 'genre';
@@ -239,26 +242,23 @@ const StationCard = memo(function StationCard({
             return subtitle ? <p className="truncate text-sm leading-4 text-white/75 md:text-[15px]" title={subtitle}>{subtitle}</p> : null;
           }
           if (inGenre) {
-            const city = [station.city, station.state].find(value => typeof value === 'string' && value.trim())?.trim();
+            const city = stationCardCity(station);
             const country = station.country && getLocalizedCountryDisplayName(station.country, language);
             const location = countryScoped ? city : [city, country].filter(Boolean).join(' · ');
             return location ? <p className="truncate text-sm leading-4 text-white/75 md:text-[15px] md:leading-[17px]"
               title={location}>{location}</p> : null;
           }
-          const originalCountry = station.country || 'Unknown';
-          const displayCountry = getDisplayCountryName(getLocalizedCountryDisplayName(originalCountry, language));
-          // Prefer state field (which contains city data in radio-browser API)
-          const city = station.state && station.state.trim() !== '' ? station.state.trim() : '';
-          
-          // Full location for tooltip (original country name)
-          const fullLocationOriginal = city ? `${originalCountry}, ${city}` : originalCountry;
+          const city = stationCardCity(station);
+          const country = station.country && getLocalizedCountryDisplayName(station.country, language);
+          const location = [country, city].filter(Boolean).join(', ');
+          if (!subtitleGenre && !location) return null;
           return (
-            <p 
+            <p
               className="truncate text-sm md:text-[15px] font-medium text-white leading-[16px] md:leading-[17px]"
-              title={fullLocationOriginal}
+              title={subtitleGenre ? [subtitleGenre, location].filter(Boolean).join(' · ') : location}
             >
-              {displayCountry}
-              {city && <span className="font-normal text-gray-400">, {city}</span>}
+              {subtitleGenre || (country && getDisplayCountryName(country))}
+              {!subtitleGenre && city && <span className="font-normal text-gray-400">{country && ', '}{city}</span>}
             </p>
           );
         })()}

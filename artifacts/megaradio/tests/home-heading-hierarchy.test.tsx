@@ -101,6 +101,33 @@ function mount(children: React.ReactNode = <RadioFrontend />) {
 
 const sectionHeading = (name: string) => screen.getByRole('heading', { level: 2, name, exact: true });
 
+it.each(['Germany', 'all'])('mixes genres into country lists and keeps worldwide locations (%s)', country => {
+  const rows = ['rock', 'pop', 'FM, HD', 'DAB+, news', 'jazz', 'dance'].map((tags, i) => ({
+    ...station, _id: String(i), name: `Station ${i}`, state: i === 5 ? '' : 'Berlin', tags, votes: 415,
+  }));
+  client.setQueryData(['/api/stations/precomputed', country, 1], {
+    stations: rows, pagination: { total: rows.length, pages: 1 },
+  });
+  client.setQueryData(['/api/stations/nearby', country, null, true, 'Germany'], {
+    stations: [{ ...rows[0], _id: 'local', name: 'Local Radio', distance: 5 }],
+  });
+  mount(<RadioFrontend selectedCountry={country} />);
+
+  const location = 'Germany, Berlin';
+  const expected = country === 'all'
+    ? [location, location, location, location, location, 'Germany']
+    : ['Rock', location, location, 'News', 'Jazz', 'Dance'];
+  rows.forEach(({ name }, i) => {
+    const headings = screen.getAllByRole('heading', { level: 3, name });
+    expect(headings).toHaveLength(2); // Popular and All Stations
+    for (const heading of headings) expect(heading.nextElementSibling?.textContent).toBe(expected[i]);
+  });
+  const nearby = screen.getByRole('heading', { name: 'Local Radio' });
+  expect(nearby.nextElementSibling?.textContent).toBe(expected[0]);
+  expect(nearby.parentElement).toHaveTextContent('5km');
+  expect(screen.getByTestId('home-popular-stations')).toHaveTextContent('415');
+});
+
 it('renders one hero H1, H2 catalog sections and H3 genre, station and community items', () => {
   const { container } = mount();
   expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
