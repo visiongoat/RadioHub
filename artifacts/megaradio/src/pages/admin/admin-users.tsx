@@ -27,6 +27,7 @@ import {
   Loader2,
   Search,
   Edit2,
+  Eye,
   Trash2,
   Crown,
   Ban,
@@ -39,43 +40,10 @@ import {
 } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
-import { getAvatarUrl } from "@/lib/utils";
-
-interface UserSubscription {
-  plan: 'none' | 'remove_ads' | 'premium_monthly' | 'premium_quarterly' | 'premium_yearly' | 'premium_lifetime';
-  platform: 'ios' | 'android' | 'tvos' | 'macos' | 'web' | 'stripe' | 'paddle' | 'admin';
-  productId?: string;
-  transactionId?: string;
-  originalTransactionId?: string;
-  expiresAt?: string | null;
-  startedAt?: string;
-  lastVerifiedAt?: string;
-  isTrial?: boolean;
-  isActive: boolean;
-  cancelledAt?: string;
-}
-
-interface UserProfile {
-  profileGender?: 'female' | 'male' | 'other' | 'undisclosed' | null;
-  profileCountryCode?: string | null;
-  _id: string;
-  email: string;
-  fullName?: string;
-  username?: string | null;
-  devices?: string[];
-  firstName?: string;
-  lastName?: string;
-  avatar?: string;
-  profilePicture?: string;
-  authProvider?: string;
-  googleId?: string;
-  followers?: number;
-  favorites?: number;
-  subscription?: UserSubscription | null;
-  createdAt?: string;
-  updatedAt?: string;
-  isActive?: boolean;
-}
+import { useLocation, useSearch } from "wouter";
+import { MemberCountry, MemberAvatar, getSubscriptionBadge, DEVICE_LABELS, type UserProfile, type UserSubscription } from "./admin-member-ui";
+import { AdminMemberDetails } from "./admin-member-details";
+import "./admin-members.css";
 
 // Namespaced under `admin-users:` so the same admin preferences endpoint
 // can serve other admin pages. The shared hook prefixes with `admin:` for
@@ -148,7 +116,6 @@ const PLATFORM_FILTER_VALUES: readonly PlatformFilter[] = [
 
 type SortColumn =
   | "createdAt"
-  | "updatedAt"
   | "plan"
   | "followers"
   | "name"
@@ -162,28 +129,21 @@ type SortDirection = "asc" | "desc";
 const COLUMN_KEYS = [
   "name",
   "email",
+  "country",
+  "createdAt",
   "followers",
   "authMethod",
   "devices",
   "plan",
   "favorites",
-  "createdAt",
-  "updatedAt",
   "userId",
   "actions",
 ] as const;
 type ColumnKey = (typeof COLUMN_KEYS)[number];
 
-const DEFAULT_COLUMN_WIDTHS: Record<ColumnKey, string> = {
-  name: "12%", email: "14%", followers: "8%", authMethod: "7%", devices: "10%",
-  plan: "8%", favorites: "8%", createdAt: "8%", updatedAt: "9%", userId: "8%", actions: "8%",
-};
-
-const DEVICE_LABELS: Record<string, string> = {
-  web: "Web", iphone: "iPhone", ipad: "iPad", ios: "iOS", android: "Android",
-  "android-tablet": "Android tablet", macos: "Mac", windows: "Windows", desktop: "Desktop",
-  tvos: "Apple TV", androidtv: "Android TV", firetv: "Fire TV", tizen: "Samsung TV",
-  webos: "LG TV", tv: "TV", mobile: "Mobile",
+const DEFAULT_COLUMN_WIDTHS: Record<ColumnKey, number> = {
+  name: 152, email: 130, country: 74, followers: 92, authMethod: 78, devices: 86,
+  plan: 104, favorites: 87, createdAt: 94, userId: 105, actions: 110,
 };
 
 const COLUMN_KEY_SET: ReadonlySet<string> = new Set(COLUMN_KEYS);
@@ -215,7 +175,6 @@ const DEFAULT_VIEW_PREFS: UsersViewPrefs = {
 
 const SORT_COLUMNS: ReadonlyArray<SortColumn> = [
   "createdAt",
-  "updatedAt",
   "plan",
   "followers",
   "name",
@@ -372,7 +331,7 @@ function useDebounce<T>(value: T, delay: number): T {
 }
 
 // Indexed PostgreSQL sorts are handled server-side.
-const SERVER_SORT_COLUMNS = new Set<SortColumn>(["createdAt", "updatedAt", "name", "email", "followers"]);
+const SERVER_SORT_COLUMNS = new Set<SortColumn>(["createdAt", "name", "email", "followers"]);
 
 export default function AdminUsers() {
   const {
@@ -429,7 +388,10 @@ export default function AdminUsers() {
     );
   };
   const columnWidths = prefs.columnWidths;
-  const hasCustomColumnWidths = Object.keys(columnWidths).length > 0;
+  const columnWidth = (key: ColumnKey) => Math.max(
+    key === "actions" || key === "plan" || key === "country" || key === "createdAt" ? DEFAULT_COLUMN_WIDTHS[key] : MIN_COLUMN_WIDTH,
+    columnWidths[key] ?? DEFAULT_COLUMN_WIDTHS[key],
+  );
   // When a drag starts we snapshot every column's currently-rendered width
   // and switch the table to fixed layout so subsequent drags only move the
   // dragged edge instead of reflowing the whole row.
@@ -448,7 +410,7 @@ export default function AdminUsers() {
       const measured: Partial<Record<ColumnKey, number>> = {};
       for (const cell of Array.from(tr.children) as HTMLTableCellElement[]) {
         const key = cell.dataset.columnKey;
-        if (key && COLUMN_KEY_SET.has(key)) {
+        if (key && COLUMN_KEY_SET.has(key) && cell.offsetWidth) {
           measured[key as ColumnKey] = Math.round(
             cell.getBoundingClientRect().width,
           );
@@ -504,7 +466,7 @@ export default function AdminUsers() {
     [setPrefs],
   );
   const columnStyle = (key: ColumnKey): CSSProperties => ({
-    width: columnWidths[key] ?? DEFAULT_COLUMN_WIDTHS[key],
+    width: columnWidth(key),
   });
   const renderResizeHandle = (key: ColumnKey) => (
     <span
@@ -526,8 +488,24 @@ export default function AdminUsers() {
     searchQuery.trim() !== "" ||
     hasActiveFilters ||
     sort !== null ||
-    hasCustomColumnWidths ||
+    Object.keys(columnWidths).length > 0 ||
     limitPerPage !== 50;
+  const [, navigate] = useLocation();
+  const memberId = new URLSearchParams(useSearch()).get("member");
+  const lastViewed = useRef<string | null>(null);
+  useEffect(() => {
+    if (memberId) {
+      lastViewed.current = memberId;
+      return;
+    }
+    if (!lastViewed.current) return;
+    const eye = document.getElementById("view-member-" + lastViewed.current);
+    if (eye) {
+      eye.focus({ preventScroll: true });
+      eye.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+      lastViewed.current = null;
+    }
+  }, [memberId]);
   const [editingUserId, setEditingUserId] = useState<string | null>(null);
   const [editData, setEditData] = useState<Partial<UserProfile>>({});
   // Local form state for the "Admin Overrides" section in the edit modal.
@@ -855,40 +833,6 @@ export default function AdminUsers() {
     return date && Number.isFinite(date.getTime()) ? date.toLocaleDateString() : "—";
   };
 
-  const getSubscriptionBadge = (sub?: UserSubscription | null) => {
-    const access = subscriptionAccess(sub);
-    if (access.status === 'expired') return <Badge className="bg-gray-100 text-gray-700 border text-xs">Expired</Badge>;
-    if (access.status === 'invalid_expiry') return <Badge className="bg-amber-100 text-amber-800 border text-xs">Missing or invalid expiry</Badge>;
-    if (!sub || !access.active) return null;
-    const colors: Record<string, string> = {
-      remove_ads: "bg-blue-100 text-blue-800 border-blue-300",
-      premium_monthly: "bg-yellow-100 text-yellow-800 border-yellow-300",
-      premium_quarterly: "bg-yellow-100 text-yellow-800 border-yellow-300",
-      premium_yearly: "bg-orange-100 text-orange-800 border-orange-300",
-      premium_lifetime: "bg-purple-100 text-purple-800 border-purple-300",
-    };
-    const labels: Record<string, string> = {
-      remove_ads: "No Ads",
-      premium_monthly: "Premium (M)",
-      premium_quarterly: "Premium (3M)",
-      premium_yearly: "Premium (Y)",
-      premium_lifetime: "Lifetime",
-    };
-    const icons: Record<string, string> = {
-      remove_ads: "🚫",
-      premium_monthly: "⭐",
-      premium_quarterly: "⭐",
-      premium_yearly: "⭐",
-      premium_lifetime: "💎",
-    };
-    return (
-      <Badge className={`${colors[sub.plan] || ''} border text-xs`}>
-        {icons[sub.plan] || ''} {labels[sub.plan] || sub.plan}
-        {sub.isTrial && " (Trial)"}
-      </Badge>
-    );
-  };
-
   const getAuthMethodBadge = (authProvider?: string) => {
     const provider = authProvider || "Email";
     const variants: Record<string, string> = {
@@ -900,8 +844,12 @@ export default function AdminUsers() {
     return variants[provider.toLowerCase()] || "bg-gray-100 text-gray-800";
   };
 
+  if (memberId) {
+    return <AdminMemberDetails key={memberId} id={memberId} onBack={() => navigate("/admin/users", { replace: true })} />;
+  }
+
   return (
-    <div className="mx-auto w-full max-w-[1600px] px-4 py-5 sm:px-6 sm:py-6 lg:px-8 space-y-5 sm:space-y-6">
+    <div className="member-page mx-auto w-full max-w-[1600px] px-4 py-5 sm:px-6 sm:py-6 lg:px-8 space-y-5 sm:space-y-6">
       <div>
         <h1 className="text-3xl font-bold tracking-tight">Users Management</h1>
         <p className="text-gray-600 mt-2">View and manage all registered users</p>
@@ -916,7 +864,7 @@ export default function AdminUsers() {
         </CardHeader>
         <CardContent>
           <div className="flex flex-wrap items-center gap-2">
-            <div className="relative flex-1 min-w-64">
+            <div className="relative min-w-0 basis-full sm:min-w-64 sm:flex-1">
               <Search className="absolute left-3 top-3 text-gray-400" size={20} />
               <Input
                 data-testid="input-search-users"
@@ -931,7 +879,7 @@ export default function AdminUsers() {
               onValueChange={(value) => setPlanFilter(value as PlanFilter)}
             >
               <SelectTrigger
-                className="w-48"
+                className="w-full sm:w-48"
                 data-testid="select-plan-filter"
                 aria-label="Filter by plan"
               >
@@ -955,7 +903,7 @@ export default function AdminUsers() {
               }
             >
               <SelectTrigger
-                className="w-48"
+                className="w-full sm:w-48"
                 data-testid="select-auth-method-filter"
                 aria-label="Filter by auth method"
               >
@@ -976,7 +924,7 @@ export default function AdminUsers() {
               }
             >
               <SelectTrigger
-                className="w-48"
+                className="w-full sm:w-48"
                 data-testid="select-platform-filter"
                 aria-label="Filter by subscription platform"
               >
@@ -1098,12 +1046,23 @@ export default function AdminUsers() {
                     : "No users match your search."}
             </div>
           ) : (
-            <div className="overflow-x-auto">
+            <div className="member-list">
+              <div className="member-sort">
+                <label htmlFor="mobile-member-sort">Sort by</label>
+                <select id="mobile-member-sort" className="min-w-0 flex-1 rounded-md border p-2" value={sort?.column || 'createdAt'}
+                  onChange={event => setSort({ column: event.target.value as SortColumn, direction: sort?.direction ?? 'desc' })}>
+                  <option value="createdAt">Created</option>
+                  <option value="name">Name</option><option value="email">Email</option>
+                  <option value="plan">Plan</option><option value="followers">Followers</option><option value="favorites">Favorites</option>
+                </select>
+                <Button variant="outline" aria-label="Reverse sort direction"
+                  onClick={() => setSort({ column: sort?.column || 'createdAt', direction: sort?.direction === 'asc' ? 'desc' : 'asc' })}>
+                  {sort?.direction === 'asc' ? <ChevronUp /> : <ChevronDown />}
+                </Button>
+              </div>
               <Table
-                className="min-w-[990px] table-fixed [&_th]:px-2 [&_td]:px-2"
-                style={hasCustomColumnWidths ? {
-                  minWidth: COLUMN_KEYS.reduce((sum, key) => sum + (columnWidths[key] ?? 90), 0),
-                } : undefined}
+                className="table-fixed [&_th]:px-2 [&_td]:px-2"
+                style={{ minWidth: COLUMN_KEYS.reduce((sum, key) => sum + columnWidth(key), 0) }}
               >
                 <TableHeader>
                   <TableRow className="bg-gray-50 hover:bg-gray-50">
@@ -1155,6 +1114,34 @@ export default function AdminUsers() {
                       </button>
                       {renderResizeHandle("email")}
                     </TableHead>
+                    <TableHead data-column-key="country" style={columnStyle("country")} className="relative font-bold">
+                      Country
+                      {renderResizeHandle("country")}
+                    </TableHead>
+                    <TableHead
+                      data-column-key="createdAt"
+                      style={columnStyle("createdAt")}
+                      className="font-bold relative"
+                      aria-sort={ariaSortFor("createdAt")}
+                    >
+                      <button
+                        type="button"
+                        data-testid="button-sort-created-at"
+                        onClick={() => handleToggleSort("createdAt")}
+                        aria-label={
+                          sort?.column === "createdAt" && sort.direction === "desc"
+                            ? "Sorted by joined date, newest first. Click to sort oldest first."
+                            : sort?.column === "createdAt" && sort.direction === "asc"
+                              ? "Sorted by joined date, oldest first. Click to sort newest first."
+                              : "Sort by joined date"
+                        }
+                        className={sortableHeaderClass}
+                      >
+                        <span>Created</span>
+                        {renderSortIcon("createdAt")}
+                      </button>
+                      {renderResizeHandle("createdAt")}
+                    </TableHead>
                     <TableHead
                       data-column-key="followers"
                       style={columnStyle("followers")}
@@ -1184,7 +1171,7 @@ export default function AdminUsers() {
                       style={columnStyle("authMethod")}
                       className="font-bold relative"
                     >
-                      Auth Method
+                      Sign-in
                       {renderResizeHandle("authMethod")}
                     </TableHead>
                     <TableHead data-column-key="devices" style={columnStyle("devices")} className="font-bold relative">
@@ -1240,54 +1227,6 @@ export default function AdminUsers() {
                       {renderResizeHandle("favorites")}
                     </TableHead>
                     <TableHead
-                      data-column-key="createdAt"
-                      style={columnStyle("createdAt")}
-                      className="font-bold relative"
-                      aria-sort={ariaSortFor("createdAt")}
-                    >
-                      <button
-                        type="button"
-                        data-testid="button-sort-created-at"
-                        onClick={() => handleToggleSort("createdAt")}
-                        aria-label={
-                          sort?.column === "createdAt" && sort.direction === "desc"
-                            ? "Sorted by joined date, newest first. Click to sort oldest first."
-                            : sort?.column === "createdAt" && sort.direction === "asc"
-                              ? "Sorted by joined date, oldest first. Click to sort newest first."
-                              : "Sort by joined date"
-                        }
-                        className={sortableHeaderClass}
-                      >
-                        <span>Created</span>
-                        {renderSortIcon("createdAt")}
-                      </button>
-                      {renderResizeHandle("createdAt")}
-                    </TableHead>
-                    <TableHead
-                      data-column-key="updatedAt"
-                      style={columnStyle("updatedAt")}
-                      className="font-bold relative"
-                      aria-sort={ariaSortFor("updatedAt")}
-                    >
-                      <button
-                        type="button"
-                        data-testid="button-sort-updated-at"
-                        onClick={() => handleToggleSort("updatedAt")}
-                        aria-label={
-                          sort?.column === "updatedAt" && sort.direction === "desc"
-                            ? "Sorted by last update, newest first. Click to sort oldest first."
-                            : sort?.column === "updatedAt" && sort.direction === "asc"
-                              ? "Sorted by last update, oldest first. Click to sort newest first."
-                              : "Sort by last update"
-                        }
-                        className={sortableHeaderClass}
-                      >
-                        <span>Last Update</span>
-                        {renderSortIcon("updatedAt")}
-                      </button>
-                      {renderResizeHandle("updatedAt")}
-                    </TableHead>
-                    <TableHead
                       data-column-key="userId"
                       style={columnStyle("userId")}
                       className="font-bold relative"
@@ -1307,38 +1246,49 @@ export default function AdminUsers() {
                 </TableHeader>
                 <TableBody>
                   {filteredUsers.map((user) => (
-                    <TableRow key={user._id} className="hover:bg-gray-50">
+                    <TableRow key={user._id} className="group hover:bg-gray-50">
                       <TableCell>
-                        <div className="flex items-center gap-3">
-                          <img
-                            src={getAvatarUrl(user)}
-                            alt=""
-                            className="h-8 w-8 shrink-0 rounded-full bg-slate-100 object-cover"
-                          />
-                          <span className="font-medium">
-                            {user.fullName || `${user.firstName} ${user.lastName}`}
-                          </span>
+                        <div className="flex items-center gap-2">
+                          <MemberAvatar user={user} />
+                          <div className="min-w-0">
+                            <div className="truncate font-medium" title={user.fullName}>{user.fullName || user.username || user.email}</div>
+                            <div className="member-handle truncate text-xs text-slate-500">{user.username && `@${user.username}`}</div>
+                            <div className="member-inline-email truncate text-xs text-slate-500" title={user.email}>{user.email}</div>
+                            {user.isActive === false && <span className="text-xs font-medium text-red-700">{user.banned ? "Banned" : "Inactive"}</span>}
+                          </div>
                         </div>
                       </TableCell>
-                      <TableCell className="truncate text-sm" title={user.email}>{user.email}</TableCell>
+                      <TableCell className="member-email truncate text-sm" title={user.email}>{user.email}</TableCell>
+                      <TableCell className="member-country"><MemberCountry user={user} /></TableCell>
+                      <TableCell className="member-created whitespace-nowrap tabular-nums">
+                        <span className="member-created-label">Created </span>
+                        {user.createdAt && Number.isFinite(Date.parse(user.createdAt))
+                          ? <time dateTime={user.createdAt}>{formatDate(user.createdAt)}</time>
+                          : "—"}
+                      </TableCell>
                       <TableCell className="text-center">
                         <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700 tabular-nums">{user.followers ?? 0}</span>
                       </TableCell>
                       <TableCell>
-                        <Badge className={getAuthMethodBadge(user.authProvider)}>
+                        <Badge className={"max-w-full !px-2 !text-xs " + getAuthMethodBadge(user.authProvider)}>
                           {user.authProvider || "Email"}
                         </Badge>
+                        {user.devices?.length ? (
+                          <div className="member-inline-devices mt-1 text-xs text-slate-500 [overflow-wrap:anywhere]">
+                            {user.devices.map(device => DEVICE_LABELS[device] ?? device).join(", ")}
+                          </div>
+                        ) : null}
                       </TableCell>
-                      <TableCell className="text-sm">
+                      <TableCell className="member-devices text-sm">
                         <div className="flex flex-wrap gap-1">
                           {user.devices?.length ? user.devices.map(device => (
-                            <span key={device} className="whitespace-nowrap rounded-md border border-slate-200 px-1.5 py-0.5 text-xs text-slate-700">
+                            <span key={device} className="max-w-full rounded-md border border-slate-200 px-1 py-0.5 text-slate-700 [overflow-wrap:anywhere] !text-xs">
                               {DEVICE_LABELS[device] ?? device}
                             </span>
                           )) : <span aria-label="No device history">—</span>}
                         </div>
                       </TableCell>
-                      <TableCell className="text-center">
+                      <TableCell className="member-tier text-center">
                         {getSubscriptionBadge(user.subscription) || (
                           <span className="text-gray-400 text-xs">-</span>
                         )}
@@ -1346,22 +1296,23 @@ export default function AdminUsers() {
                       <TableCell className="text-center">
                         <Badge variant="outline">{user.favorites || 0}</Badge>
                       </TableCell>
-                      <TableCell className="text-sm">{formatDate(user.createdAt)}</TableCell>
-                      <TableCell className="text-sm tabular-nums">
-                        {user.updatedAt && Number.isFinite(Date.parse(user.updatedAt)) ? (
-                          <time dateTime={user.updatedAt}>
-                            <span className="block whitespace-nowrap">{formatDate(user.updatedAt)}</span>
-                            <span className="text-xs text-muted-foreground">
-                              {new Date(user.updatedAt).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}
-                            </span>
-                          </time>
-                        ) : "—"}
-                      </TableCell>
                       <TableCell className="break-all text-sm text-gray-700">
                         {user.username ? `@${user.username}` : "—"}
                       </TableCell>
                       <TableCell className="text-center">
                         <div className="flex justify-center gap-1">
+                          <Button
+                            variant="outline"
+                            size="icon"
+                            className="size-7 shrink-0 text-slate-700 hover:border-blue-200 hover:bg-blue-50 hover:text-blue-700"
+                            onClick={() => navigate(`/admin/users?member=${encodeURIComponent(user._id)}`)}
+                            id={"view-member-" + user._id}
+                            title="View member"
+                            aria-label={`View details for ${user.fullName || user.email}`}
+                            disabled={accountBusy}
+                          >
+                            <Eye size={16} />
+                          </Button>
                           <Button
                             variant="outline"
                             size="icon"
@@ -1487,11 +1438,7 @@ export default function AdminUsers() {
               </div>
               <fieldset disabled={accountBusy} className="bg-white px-6 py-5 space-y-5 min-w-0">
                 <div className="flex items-center gap-4 pb-4 border-b border-gray-200">
-                  <img
-                    src={getAvatarUrl(editUser || editData as UserProfile)}
-                    alt="Avatar"
-                    className="w-16 h-16 rounded-full object-cover border-2 border-gray-200"
-                  />
+                  <MemberAvatar user={editUser || editData} large />
                   <div>
                     <p className="font-semibold text-gray-900">{editData.fullName || "No name"}</p>
                     <p className="text-sm text-gray-500">{editData.email}</p>
