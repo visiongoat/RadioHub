@@ -2,7 +2,7 @@ import { pgRecordStorePurchase, withReportedPurchaseDevice } from "../data/admin
 import { recordVerifiedGoogleOrder } from "../services/google-play-order-reporting";
 import { pgAdminOrders } from "../data/postgres-admin-orders";
 import { registerAdminOrderFinance } from "./admin-order-finance";
-import { adminProfileDiscovery } from '../utils/admin-profile-discovery';
+import { adminMemberSummary } from '../utils/admin-profile-discovery';
 import { subscriptionAccess } from '@workspace/db-shared/subscription-access';
 import { refreshAmazonSubscription } from "../services/amazon-subscription";
 import { adminSubscriptionPatch } from '../utils/admin-subscription-patch';
@@ -459,29 +459,7 @@ export function registerMiscRoutes(
           page,
           limit,
         });
-        const usersWithDetails = result.users.map((user: any) => {
-          const fullNameParts = (user.fullName || "User").split(" ");
-          return {
-            _id: user._id,
-            email: user.email,
-            fullName: user.fullName || "",
-            firstName: fullNameParts[0] || "",
-            lastName: fullNameParts.slice(1).join(" ") || "",
-            avatar: user.avatar || "",
-            profilePicture: user.profilePicture || "",
-            ...adminProfileDiscovery(user),
-            authProvider: user.authProvider || "email",
-            username: user.username || null,
-            devices: user.devices || [],
-            googleId: user.googleId || "",
-            followers: user.followersCount || 0,
-            favorites: user.favoriteCount || 0,
-            subscription: user.subscription || null,
-            createdAt: user.createdAt,
-            updatedAt: user.updatedAt,
-            isActive: user.isActive !== false,
-          };
-        });
+        const usersWithDetails = result.users.map(adminMemberSummary);
         return void res.json({
           users: usersWithDetails,
           total: result.total,

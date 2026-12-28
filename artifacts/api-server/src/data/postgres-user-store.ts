@@ -103,6 +103,7 @@ export async function pgFindUsersByIds(ids: string[]): Promise<any[]> {
 }
 
 export interface AdminUserListOptions {
+  userId?: string;
   search?: string;
   plan?: string;
   authMethod?: string;
@@ -120,6 +121,7 @@ export async function pgListAdminUsers(options: AdminUserListOptions): Promise<{
     values.push(candidate);
     return `$${values.length}`;
   };
+  if (options.userId !== undefined) conditions.push(`u.id=${bind(options.userId)}`);
   if (options.search) {
     const value = bind(options.search);
     conditions.push(`(u.email ILIKE '%' || ${value} || '%' OR u.full_name ILIKE '%' || ${value} || '%' OR u.username ILIKE '%' || ltrim(${value}, '@') || '%')`);
@@ -161,6 +163,9 @@ export async function pgListAdminUsers(options: AdminUserListOptions): Promise<{
        (SELECT count(*)::int FROM user_follows f WHERE f.following_id=u.id) followers_count,
        (SELECT count(*)::int FROM user_favorites f WHERE f.user_id=u.id) favorite_count,
        ${authExpression} auth_provider,
+       (SELECT upper(trim(p.country)) FROM push_tokens p
+          WHERE p.user_id=u.id AND p.is_active AND trim(p.country) ~ '^[A-Za-z]{2}$'
+          ORDER BY p.updated_at DESC,p.id LIMIT 1) device_country,
        ARRAY(SELECT d.device FROM (
          SELECT device,last_seen_at FROM user_login_devices WHERE user_id=u.id
          UNION ALL SELECT platform,last_seen_at FROM user_devices
@@ -192,7 +197,8 @@ export async function pgListAdminUsers(options: AdminUserListOptions): Promise<{
       return {
         ...shape(row), authProvider: row.auth_provider, followersCount: row.followers_count,
         favoriteCount: row.favorite_count, devices: [...devices],
-        isActive: typeof row.source?.isActive === "boolean" ? row.source.isActive : row.status !== "inactive",
+        deviceCountryCode: row.device_country,
+        isActive: row.status === "active" && row.source?.isActive !== false,
       };
     }),
     total: Number(count.rows[0]?.count || 0),

@@ -80,6 +80,7 @@ import { seedHomepageFaqTranslations } from './seo/homepage-faq-translations-see
 import { registerSeoSitemapRoutes } from './routes/seo-sitemap-routes';
 import { registerStreamProxyRoutes } from './routes/stream-proxy-routes';
 import { registerRegionsRecommendationsRoutes } from './routes/regions-recommendations-routes';
+import { registerAdminMemberRoutes } from './routes/admin-member-routes';
 import { registerMiscRoutes } from './routes/misc-routes';
 import { registerPublicFeedbackRoutes } from './routes/public-feedback-routes';
 import { registerStationRequestRoutes } from './routes/station-request-routes';
@@ -793,6 +794,7 @@ export async function registerRoutes(app: Express, options?: RegisterRoutesOptio
   registerRegionsRecommendationsRoutes(app, deps);
   registerWebPushRoutes(app, deps);
   registerAccountAcquisition(app);
+  registerAdminMemberRoutes(app, requireAdmin);
   registerMiscRoutes(app, deps, { apiOnly: isApiOnly });
   registerPublicFeedbackRoutes(app);
   registerStationSubmissionRoutes(app);

@@ -1,3 +1,5 @@
+import { adminMemberProduct } from '../utils/admin-member-product';
+import { recordMemberAction } from './admin-member-access';
 import crypto from "node:crypto";
 import type { PoolClient } from "pg";
 import { getPostgresPool } from "../postgres-runtime";
@@ -258,6 +260,29 @@ export async function pgApplyHuaweiSubscription(userId: string, receipt: HuaweiS
   });
 }
 
+class MissingSubscriptionOwner extends Error {}
+
+// Check eligibility inside the same lock used by store callbacks and other grants.
+export async function pgAssignMemberProduct(userId: string, plan: string, actor: string) {
+  try {
+    return await withLockedSubscription(userId, async (client, current) => {
+      const member = await client.query(
+        `SELECT 1 FROM users WHERE id=$1 AND role='user' AND status='active'
+         AND source->'isActive' IS DISTINCT FROM 'false'::jsonb`, [userId]);
+      const access = subscriptionAccess(current);
+      if (!member.rowCount || access.active || (current.isActive && access.status === 'invalid_expiry')) return false;
+      const grant = adminMemberProduct(plan);
+      if (!grant) return false;
+      await writeSubscription(client, userId, current, grant);
+      await recordMemberAction(client, userId, actor, 'product_assigned', plan);
+      return true;
+    });
+  } catch (error) {
+    if (error instanceof MissingSubscriptionOwner) return false;
+    throw error;
+  }
+}
+
 async function withLockedSubscription<T>(
   userId: string,
   operation: (client: PoolClient, current: Record<string, any>) => Promise<T>,
@@ -276,7 +301,7 @@ async function withLockedSubscription<T>(
     // The parent row exists even before the first subscription is inserted.
     // Locking it serializes the read/merge/write path for every billing writer.
     const owner = await client.query("SELECT id FROM users WHERE id=$1 FOR UPDATE", [userId]);
-    if (!owner.rowCount) throw new Error("Subscription owner no longer exists");
+    if (!owner.rowCount) throw new MissingSubscriptionOwner("Subscription owner no longer exists");
     const result = await client.query("SELECT * FROM subscriptions WHERE user_id=$1 FOR UPDATE", [userId]);
     const outcome = await operation(client, subscriptionFromRow(result.rows[0]) || {});
     await client.query("COMMIT");
