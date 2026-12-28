@@ -170,6 +170,7 @@ export const stationRequests = pgTable('station_requests', {
   contentUrl: text('content_url'),
   language: text('language').notNull().default('en'),
   removalRecord: jsonb('removal_record'),
+  proposedChanges: jsonb('proposed_changes'),
   stationName: text('station_name').notNull(),
   homepage: text('homepage'),
   kind: text('kind').notNull(),
@@ -185,6 +186,7 @@ export const stationRequests = pgTable('station_requests', {
   updatedAt: ts('updated_at').notNull().defaultNow(),
 }, t => [
   check('station_requests_kind_check', sql`${t.kind} IN ('claim','update','remove','rights')`),
+  check('station_requests_changes_check', sql`${t.proposedChanges} IS NULL OR (${t.kind} = 'update' AND jsonb_typeof(${t.proposedChanges}) = 'object' AND ${t.proposedChanges} <> '{}'::jsonb)`),
   check('station_requests_language_check', sql`${t.language} IN ('tr','de','en')`),
   check('station_requests_target', sql`(${t.stationId} IS NOT NULL AND ${t.contentUrl} IS NULL) OR (${t.kind}='rights' AND ${t.stationId} IS NULL AND ${t.contentUrl} IS NOT NULL)`),
   check('station_requests_status_check', sql`${t.status} IN ('pending','review','approved','rejected','revoked')`),
