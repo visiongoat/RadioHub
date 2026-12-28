@@ -83,6 +83,8 @@ export function isAutomatedVisitorAgent(userAgent: unknown): boolean {
 export function eligibleRequest(req: Request, includeAutomated = false): boolean {
   if (!['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)) return false;
   const path = req.path;
+  // Anonymous share reports must not create IP-based visitor records.
+  if (req.method === 'POST' && /^\/api\/stations\/[^/]+\/share\/?$/i.test(path)) return false;
   if (ADMIN_PATH.test(path) || EXCLUDED_PATH.test(path) || EXCLUDED_TV_PATH.test(path)
     || STATIC_EXTENSION.test(path) || adminRequest(req)) return false;
   const userAgent = req.get('user-agent');
