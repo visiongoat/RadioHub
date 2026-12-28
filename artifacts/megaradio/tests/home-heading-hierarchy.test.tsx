@@ -1,6 +1,6 @@
 import React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { Router } from 'wouter';
 import { memoryLocation } from 'wouter/memory-location';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -113,8 +113,9 @@ it('renders one hero H1, H2 catalog sections and H3 genre, station and community
     ['Your Favorites', 'section-header flex items-center space-x-2'],
     ['Discover Genres', 'section-header pb-4'],
     ['Community Favorites', 'section-header'],
-    ['All Stations', 'section-header pb-5 md:pb-[30px]'],
+    ['All Stations', 'section-header'],
   ];
+  expect(sectionHeading('All Stations').parentElement).toHaveClass('pb-5', 'md:pb-[30px]');
   for (const [name, className] of sections) expect(sectionHeading(name)).toHaveAttribute('class', className);
 
   for (const name of ['Catalog Radio', 'Recent Radio', 'Nearby Radio', 'Favorite Radio']) {
@@ -138,13 +139,10 @@ it('renders one hero H1, H2 catalog sections and H3 genre, station and community
   expect(container.querySelector('h4, h5, h6')).toBeNull();
 
   expect(screen.queryByTestId('home-faq')).not.toBeInTheDocument();
-  const guide = screen.getByTestId('home-station-guide');
-  expect(within(guide).getByRole('heading', { level: 2 })).toHaveClass('section-header');
-  expect(within(guide).getByRole('link', { name: 'ORF Hitradio Ö3 station guide (in German)' }))
-    .toHaveAttribute('href', '/de/sender/orf-hitradio-o3');
-  expect(guide.previousElementSibling).toContainElement(screen.getByTestId('premium-banner'));
+  expect(screen.queryByTestId('home-station-guide')).not.toBeInTheDocument();
+  expect(screen.queryByText(/Explore ORF Hitradio/)).not.toBeInTheDocument();
+  expect(screen.getByTestId('premium-banner')).toBeInTheDocument();
   expect(screen.queryByTestId('signup-banner')).not.toBeInTheDocument();
-  expect(guide).toBe(guide.parentElement?.lastElementChild);
 });
 
 it('keeps recently played, discovery and community viewport/loading placeholders at H2 with their original classes', () => {
@@ -186,7 +184,8 @@ it('shows the sign-up banner for guests after the authentication check', () => {
   view.unmount();
   state.authLoading = false;
   mount();
-  expect(screen.getByTestId('home-station-guide').previousElementSibling).toContainElement(screen.getByTestId('signup-banner'));
+  expect(screen.getByTestId('signup-banner')).toBeInTheDocument();
+  expect(screen.queryByTestId('home-station-guide')).not.toBeInTheDocument();
 });
 
 it('keeps the in-view community request placeholder at the same H2 level as the data state', () => {

@@ -1,0 +1,41 @@
+.station-edits { display: grid; grid-template-columns: minmax(0,1fr); gap: 12px; }
+.station-edits__fields { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; }
+.station-edits__fields button, .station-edits__chips button {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 42px; padding: 8px 10px;
+  background: #161616; border: 1px solid #353535; border-radius: 7px;
+  text-align: start; font-size: 14px; line-height: 18px; overflow-wrap: anywhere;
+}
+.station-edits svg { flex-shrink: 0; color: #bfbfc4; }
+.station-edits button:hover:not(:disabled) { border-color: #858589; color: white; }
+.station-edits button:focus-visible { outline: 2px solid #ff4199; outline-offset: 1px; }
+.station-edits button[aria-pressed=true] { border-color: #ff4199; background: #321023; color: #fff; }
+.station-edits button[aria-pressed=true] svg, .station-edits button:hover svg { color: #ff68ad; }
+.station-edits__more { display: inline-flex; align-items: center; justify-self: center; min-height: 32px; gap: 4px; color: #ccc; }
+.station-edits__more[aria-expanded=true] svg { transform: rotate(180deg); }
+.station-edits__editor { border-top: 1px solid #292929; padding-top: 10px; font-size: 15px; }
+.station-edits__editor > div:first-child button { padding: 6px; }
+.station-edits__current { color: #bfbfc4; font: 400 13px/18px Ubuntu, sans-serif; overflow-wrap: anywhere; max-height: 76px; overflow: auto; }
+.station-edits__genres { display: grid; gap: 10px; margin-top: 10px; }
+.station-edits__chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.station-edits__chips:empty { display: none; }
+.station-edits__chips button { font-size: 13px; padding: 6px 10px; border-radius: 18px; min-height: 32px; max-width: 100%; }
+.station-edits__chips button:disabled { opacity: .5; }
+.station-edits__search { display: flex; align-items: center; padding-inline: 12px; gap: 8px; background: #151515; border: 1px solid #3f3f3f; border-radius: 6px; }
+.station-edits__search:focus-within { border-color: #ff4199; }
+.station-edits__search input { width: 100%; min-width: 0; padding-block: 9px; border: 0; font: 400 16px/20px Ubuntu, sans-serif; background: transparent; outline: none; box-shadow: none; }
+@media (min-height: 480px) {
+  [data-station-edit] { scroll-padding-bottom: 100px; }
+  [data-station-edit] .station-request-actions {
+    position: sticky;
+    bottom: -20px;
+    z-index: 1;
+    margin-bottom: -12px;
+    padding-block: 6px 12px;
+    background: #000;
+    border-top: 1px solid #292929;
+  }
+}
+.station-edits__choices { max-height: 155px; overflow-y: auto; overscroll-behavior: contain; padding: 3px; align-content: start; }
+@media (max-width: 380px) {
+  .station-edits__fields button { font-size: 13px; padding-inline: 6px; gap: 3px; }
+}

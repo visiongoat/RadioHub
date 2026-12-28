@@ -119,7 +119,7 @@ it.each(['canonical', 'percent-encoded'])(
     await waitFor(() => expect(document.title).toBe(variant === 'canonical' ? 'Reviewed station title' : 'Original station title'));
     if (variant === 'canonical') {
       expect(screen.getAllByText(content.summary)).toHaveLength(1);
-      expect(screen.getByTestId('station-editorial')).toBeInTheDocument();
+      expect(screen.queryByTestId('station-editorial')).not.toBeInTheDocument();
     } else {
       expect(screen.queryByTestId('station-editorial')).not.toBeInTheDocument();
       expect(screen.getAllByText(record.descriptions.en)).toHaveLength(1);
@@ -340,23 +340,41 @@ it('keeps the matching SSR article and head while the complete API request is sl
   expect(client.getQueryData(['/api/station/fixture-radio'])).toBeUndefined();
 });
 
-it('keeps the Ö3 summary above recommendations and all detailed editorial below both station lists', async () => {
+it.each([false, true])('omits imported website fields and extra guides before and after the full station loads (mobile: %s)', async mobile => {
+  state.mobile = mobile;
+  const homepage = 'https://fixture-radio.example/';
+  const station = { ...seed, homepage };
+  const withWebsite = (text: string) => ({ ...station, descriptions: { en: text + ' Listed website: ' + homepage } });
+  const checkArticle = (text: string) => {
+    expect(screen.getByText(text)).toBeInTheDocument();
+    expect(screen.queryByText(/Listed website:|fixture-radio\.example/)).not.toBeInTheDocument();
+    expect(document.querySelector(`a[href="${homepage}"]`)).toBeNull();
+    expect(screen.queryByTestId('station-editorial')).not.toBeInTheDocument();
+  };
+  bootstrap(withWebsite(article), 'en');
+  mount();
+  checkArticle(article);
+  const updated = article + ' The weekend show covers local music.';
+  await act(async () => { finish(Response.json(withWebsite(updated))); });
+  await waitFor(() => checkArticle(updated));
+});
+
+it('keeps the short Ö3 summary and recommendations without a station guide or FAQs', async () => {
   state.language = 'de'; state.slug = 'orf-hitradio-o3';
   window.history.replaceState({}, '', '/de/sender/orf-hitradio-o3');
   state.similar = [{ _id: 'related-id', slug: 'related-jazz', name: 'Related Jazz', country: 'Austria' }];
   state.country = [{ _id: 'country-id', name: 'Country News', country: 'Austria' }];
-  const oe3 = { ...seed, _id: '68a8c483bd66579311ab2ffe', slug: state.slug, name: 'ORF Hitradio Ö3 | HQ', country: 'Austria', countryCode: 'AT' };
+  const oe3 = { ...seed, _id: '68a8c483bd66579311ab2ffe', slug: state.slug, name: 'ORF Hitradio Ö3', country: 'Austria', countryCode: 'AT' };
   const content = getStationEditorial(oe3, 'de')!;
   bootstrap(oe3, 'de'); mount();
-  const editorial = screen.getByTestId('station-editorial');
-  expect(editorial).toContainElement(screen.getByTestId('station-editorial-intro'));
-  for (const paragraph of content.paragraphs) expect(screen.getByText(paragraph)).toBeInTheDocument();
+  expect(screen.queryByTestId('station-editorial')).not.toBeInTheDocument();
+  expect(screen.queryByText(content.faqHeading)).not.toBeInTheDocument();
+  expect(screen.queryByText(content.programmeHeading)).not.toBeInTheDocument();
   const summary = screen.getByText(content.summary);
   expect(screen.queryByText(article)).not.toBeInTheDocument();
   for (const name of [/Related Jazz/, /Country News/]) {
     const link = screen.getByRole('link', { name });
     expect(summary.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(link.compareDocumentPosition(editorial) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   }
   expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
   await act(async () => { finish(Response.json({ ...oe3, descriptions: { de: 'Stored station description.' } })); });
@@ -609,6 +627,11 @@ it.each([true, false])('keeps a single vote, chat and owner action in the intend
   const { container } = mount();
   await act(async () => { finish(Response.json(station)); });
   const vote = screen.getByTestId('button-vote-station');
+  expect(vote).toHaveTextContent('907');
+  expect(vote).toHaveClass('station-vote-count');
+  expect(vote).toHaveAccessibleName(/907/);
+  expect(screen.getByRole('heading', { level: 1 }).nextElementSibling).toBe(vote);
+  expect(container.querySelectorAll('.station-vote-count')).toHaveLength(1);
   const chat = screen.getByRole('button', { name: mobile ? 'Live chat' : 'Minimize chat' });
   expect(chat).toHaveAttribute('aria-expanded', String(!mobile));
   const owner = container.querySelectorAll('.station-about__owner');
@@ -622,15 +645,12 @@ it.each([true, false])('keeps a single vote, chat and owner action in the intend
   expect(container.querySelector('[data-testid="station-desktop-ad-frame"] [data-ad]')).toBeNull();
   if (mobile) {
     const actions = screen.getByTestId('station-playing-actions');
-    expect(vote).toHaveTextContent('907');
-    expect(vote.closest('.station-playing-info')).toBeTruthy();
     expect(chat.closest('.station-playing-info')).toBeTruthy();
     expect(actions).toContainElement(screen.getByTestId('station-share-mobile'));
     expect(actions).not.toContainElement(vote);
     expect(owner[0].closest('.station-owner-footer')).toBeTruthy();
   } else {
-    expect(screen.getByTestId('station-share-desktop').nextElementSibling).toBe(vote);
-    expect(vote).toHaveClass('station-playing-vote-disc');
+    expect(screen.getByTestId('station-share-desktop').parentElement).not.toContainElement(vote);
     expect(container.querySelector('.station-chat-trigger')).toBeNull();
     expect(chat).toHaveClass('station-chat-handle');
     expect(screen.queryByTestId('station-share-mobile')).toBeNull();

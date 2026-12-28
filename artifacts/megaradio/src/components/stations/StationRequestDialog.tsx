@@ -16,6 +16,8 @@ import { StationLogo } from '@/components/ui/station-logo';
 import { useTranslation } from '@/hooks/useTranslation';
 import { apiFetch } from '@/lib/queryClient';
 import { requestCopy } from './station-request-copy';
+import { StationChangeFields } from './StationChangeFields';
+import { asText, changeFields, changeLabels, changedFields, currentInfo, type Changes, type StationInfo as Station } from './station-changes';
 
 const options = { claim: ShieldCheck, update: PencilLine, remove: Unlink, rights: Flag };
 type Kind = keyof typeof options;
@@ -33,7 +35,6 @@ const primary = pill + ' bg-[#ff4199] px-3 py-1.5 group-hover:bg-[#e32c83]';
 const secondary = pill + ' border-2 border-[#3f3f3f] px-2.5 py-1 group-hover:border-[#777]';
 const link =
   'flex items-center justify-center gap-1 text-[13px] text-[#ccc] hover:text-white focus-visible:outline-[#ff4199]';
-type Station = { _id: string; name: string; favicon?: string; country?: string; slug?: string };
 
 export function FooterRightsDialog({
   stationKey,
@@ -64,9 +65,11 @@ export function FooterRightsDialog({
 export default function StationRequestDialog({
   station: initialStation,
   reportTrigger,
+  suggest,
 }: {
   station?: Station;
   reportTrigger?: HTMLButtonElement;
+  suggest?: boolean;
 }) {
   const [station, setStation] = useState(initialStation);
   const [contentUrl, setContentUrl] = useState('');
@@ -74,7 +77,15 @@ export default function StationRequestDialog({
   const locale = language === 'tr' || language === 'de' ? language : 'en';
   const copy = (key: Copy) =>
     t('station_request_' + key, requestCopy[key][locale === 'tr' ? 0 : locale === 'de' ? 2 : 1]);
-  const [kind, setKind] = useState<Kind | undefined>(reportTrigger || !station ? 'rights' : undefined);
+  const [kind, setKind] = useState<Kind | undefined>(reportTrigger || !station ? 'rights' : suggest ? 'update' : undefined);
+  const label = (key: keyof Changes) =>
+    t('station_change_' + key, changeLabels[key][locale === 'tr' ? 0 : locale === 'de' ? 2 : 1]);
+  const [draft, setDraft] = useState<Changes>({});
+  const [sourceUrl, setSourceUrl] = useState('');
+  const [review, setReview] = useState(false);
+  const current = station ? currentInfo(station) : {};
+  const changes = changedFields(current, draft);
+  const editing = kind === 'update' && !review;
   const [form, setForm] = useState({ name: '', email: '', details: '', attested: false });
   const [challenge, setChallenge] = useState<Check>();
   const [retry, setRetry] = useState(0);
@@ -86,7 +97,7 @@ export default function StationRequestDialog({
   const [busy, setBusy] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const modal = useRef<HTMLDivElement>(null);
-  const stage = receipt ? 'done' : verification ? 'otp' : kind || 'choose';
+  const stage = receipt ? 'done' : verification ? 'otp' : kind === 'update' && review ? 'reviewChanges' : kind || 'choose';
 
   useEffect(() => {
     if (modal.current) modal.current.scrollTop = 0;
@@ -94,7 +105,7 @@ export default function StationRequestDialog({
   }, [stage]);
 
   useEffect(() => {
-    if (!kind || verification || receipt) return;
+    if (!kind || verification || receipt || editing) return;
     const abort = new AbortController();
     setAnswer('');
     setChallenge(undefined);
@@ -111,25 +122,41 @@ export default function StationRequestDialog({
         if (!abort.signal.aborted) setError('unavailable');
       });
     return () => abort.abort();
-  }, [kind, verification, receipt, retry]);
+  }, [kind, verification, receipt, retry, editing]);
 
   function back() {
     setError(undefined);
     setCode('');
     if (verification) setVerification('');
-    else {
+    else if (review) {
+      setReview(false);
+      setChallenge(undefined);
+      setForm(prev => ({ ...prev, attested: false }));
+    } else {
       setKind(undefined);
+      setDraft({});
+      setSourceUrl('');
       setForm((prev) => ({ ...prev, attested: false, details: '' }));
     }
   }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (editing) {
+      if (draft.genres && !draft.genres.length) return setError('chooseGenre');
+      if (!Object.keys(changes).length) return setError('changeRequired');
+      setError(undefined);
+      setReview(true);
+      return;
+    }
     if (busy || !kind || (!verification && !challenge)) return;
     setBusy(true);
     setError(undefined);
     try {
-      const input = { ...form, kind, ...(station ? { stationId: station._id } : { contentUrl }) };
+      const input = {
+        ...form, kind, ...(station ? { stationId: station._id } : { contentUrl }),
+        ...(kind === 'update' ? { changes: { ...changes, ...(sourceUrl.trim() ? { sourceUrl: sourceUrl.trim() } : {}) } } : {}),
+      };
       const response = await apiFetch(endpoint + (verification ? '/verify' : ''), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -167,6 +194,8 @@ export default function StationRequestDialog({
       overlayClassName="bg-black/40 backdrop-blur-none"
       className="radio-theme w-[calc(100%-48px)] max-w-[302px] max-h-[calc(100dvh-32px)] grid-cols-[minmax(0,1fr)] gap-4 overflow-y-auto overscroll-contain rounded-[6px] border-[#292929] bg-black p-5 text-white shadow-none sm:rounded-[6px] data-[step=form]:max-w-[396px]"
       data-step={kind && !verification && !receipt ? 'form' : stage}
+      data-station-edit={(editing && !receipt) || undefined}
+      style={kind === 'update' && !verification && !receipt ? { width: 'min(452px, calc(100% - 32px))', maxWidth: 'none' } : undefined}
       dismiss={
         <DialogClose
           aria-label={copy('close')}
@@ -192,7 +221,7 @@ export default function StationRequestDialog({
           tabIndex={-1}
           className="break-words text-[20px] font-bold leading-[23px] tracking-normal outline-none"
         >
-          {copy(stage === 'choose' ? 'title' : stage)}
+          {copy(stage === 'choose' ? 'title' : stage === 'update' && suggest ? 'suggest' : stage)}
         </DialogTitle>
         <DialogDescription className={kind ? 'sr-only' : 'mx-auto mt-2.5 max-w-[252px] text-balance text-[15px] font-medium leading-[17px] text-white'}>
           {copy(kind ? 'manual' : 'choose')}
@@ -237,7 +266,10 @@ export default function StationRequestDialog({
               if (!verification && error === 'duplicate') setError(undefined);
             }}
           >
-            {verification ? (
+            {editing ? (
+              <StationChangeFields current={current} draft={draft} language={language} copy={copy} label={label}
+                fieldClass={field} onChange={next => { setDraft(next); setError(undefined); }} />
+            ) : verification ? (
               <>
                 <div className="break-all text-sm font-normal leading-6 text-[#ccc]">
                   <strong className="text-white">{form.email}</strong>
@@ -262,7 +294,23 @@ export default function StationRequestDialog({
               </>
             ) : (
               <>
-                <p className="text-sm font-normal leading-5 text-[#ccc]">{copy(`${kind}Hint`)}</p>
+                {kind === 'update' ? (
+                  <>
+                    <dl className="grid gap-3 rounded-md border border-[#292929] bg-[#111] p-3">
+                      {changeFields.filter(key => key in changes).map(key => (
+                        <div key={key} className="min-w-0">
+                          <dt className="text-[#ff82bd]">{label(key)}</dt>
+                          <dd dir="auto" className="break-words text-sm [overflow-wrap:anywhere]">{asText(changes[key], language)}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                    <label>
+                      {label('sourceUrl')} · {copy('sourceHint')}
+                      <input type="url" pattern="https?://.+" maxLength={2048} className={field}
+                        placeholder="https://" dir="ltr" value={sourceUrl} onChange={e => setSourceUrl(e.target.value)} />
+                    </label>
+                  </>
+                ) : <p className="text-sm font-normal leading-5 text-[#ccc]">{copy(`${kind}Hint`)}</p>}
                 {reportTrigger && station && (
                   <button
                     type="button"
@@ -316,18 +364,18 @@ export default function StationRequestDialog({
                     value={form.email}
                     onChange={(e) => setForm({ ...form, email: e.target.value })}
                   />
-                  {kind !== 'rights' && (
+                  {kind !== 'rights' && kind !== 'update' && (
                     <span className="mt-1 block text-xs font-normal leading-4 text-[#aaa]">
                       {copy('contact')}
                     </span>
                   )}
                 </label>
                 <label>
-                  {copy('details')}
+                  {copy('details')}{kind === 'update' && ' · ' + copy('sourceHint')}
                   <textarea
                     className={field + ' min-h-[82px] resize-y'}
-                    required
-                    minLength={12}
+                    required={kind !== 'update'}
+                    minLength={kind === 'update' ? undefined : 12}
                     maxLength={3000}
                     rows={3}
                     value={form.details}
@@ -375,17 +423,17 @@ export default function StationRequestDialog({
                     checked={form.attested}
                     onChange={(e) => setForm({ ...form, attested: e.target.checked })}
                   />
-                  {copy(kind === 'rights' ? 'rightsConfirm' : 'confirm')}
+                  {copy(kind === 'rights' ? 'rightsConfirm' : kind === 'update' ? 'suggestionConfirm' : 'confirm')}
                 </label>
               </>
             )}
-            {error && (
-              <p role="alert" className="text-sm text-[#ff97c5]">
-                {copy(error)}
-              </p>
-            )}
-            <div className="flex flex-wrap items-center justify-center gap-x-[30px]">
-              {!reportTrigger && station && (
+            <div className="station-request-actions flex flex-wrap items-center justify-center gap-x-[30px]">
+              {error && (
+                <p role="alert" className="basis-full py-1 text-center text-sm text-[#ff97c5]">
+                  {copy(error)}
+                </p>
+              )}
+              {!reportTrigger && station && !(suggest && editing) && (
                 <button type="button" className={action} disabled={busy} onClick={back}>
                   <span className={secondary}>{copy('back')}</span>
                 </button>
@@ -393,11 +441,11 @@ export default function StationRequestDialog({
               <button
                 className={action}
                 type="submit"
-                disabled={busy || (!verification && !challenge) || error === 'expired' || error === 'duplicate'}
+                disabled={busy || (!editing && !verification && !challenge) || error === 'expired' || error === 'duplicate'}
               >
                 <span className={primary}>
                   {busy && <Loader2 className="animate-spin" size={16} />}
-                  {copy(verification ? 'finish' : kind === 'rights' ? 'submit' : 'send')}
+                  {copy(editing ? 'continue' : verification ? 'finish' : kind === 'rights' ? 'submit' : 'send')}
                 </span>
               </button>
               {verification && !reportTrigger && station && (

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { selectStationVisibleDescription } from '@workspace/seo-shared/station-description-template';
 import { buildTemplateDescription, missingEnglishDescriptionPatch } from '../src/services/station-description-template';
 import { getLocalizedStationDescription, getStationMetaDescription } from '@workspace/seo-shared/seo-config';
 import { getIndexableLanguagesForStation } from '../src/seo/junk-station-rules';
@@ -14,6 +15,20 @@ test('catalogue summaries contain supplied facts without inventing editorial or 
   assert.match(summary.full, /Listed website: https:\/\/example\.test\//);
   assert.doesNotMatch(summary.full + summary.meta, /music|reliable|popular|established|audience|regional scene|high.fidelity|100,?000|signup/i);
   assert.ok(summary.meta.length <= 160);
+});
+
+test('public summaries omit generated website fields while retaining catalogue data and ordinary prose', () => {
+  const station = { name: 'Test Radio', country: 'Austria', homepage: 'https://radio.example/' };
+  const full = buildTemplateDescription(station).full;
+  const stored = { ...station, descriptions: { en: { full } } };
+  for (const record of [station, stored]) {
+    const visible = selectStationVisibleDescription(record, 'en', station.country);
+    assert.match(visible, /Austria/);
+    assert.doesNotMatch(visible, /Listed website|https:/);
+  }
+  assert.equal(stored.descriptions.en.full, full);
+  const prose = 'Archived programmes are on the station website.';
+  assert.equal(selectStationVisibleDescription({ ...station, description: prose }, 'en', station.country), prose);
 });
 
 test('sparse metadata stays sparse instead of being expanded with filler', () => {

@@ -169,7 +169,6 @@ export function generateRadioStationSchema(
     "@type": "Organization",
     "@id": `${stationUrl}#broadcaster`,
     "name": station.name,
-    ...(station.homepage && { "url": station.homepage }),
   };
 
   const schema: StructuredDataConfig = {

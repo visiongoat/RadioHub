@@ -35,9 +35,28 @@ it('returns from a request to the same station, then restores focus to the owner
   await user.click(screen.getByRole('button', { name: 'Geri' }));
   expect(screen.getByRole('heading', { name: 'Radyo başvurusu' })).toHaveFocus();
   expect(screen.getByText('Demo FM')).toBeVisible();
-  expect(request).toHaveBeenCalledOnce();
+  expect(request).not.toHaveBeenCalled();
   await user.keyboard('{Escape}');
   await waitFor(() => expect(owner).toHaveFocus());
+});
+
+it('lets listeners propose a genre correction and preserves it when returning from review', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (url: string) => url.includes('/genres/precomputed')
+    ? Response.json({ data: [{ slug: 'jazz', name: 'Jazz' }], totalPages: 1 })
+    : Response.json({ question: '3 + 2', challenge: 'test' })));
+  const user = userEvent.setup();
+  render(<Dialog open><StationRequestDialog suggest station={{ _id: 'demo', name: 'Demo FM', tags: 'pop,rock' }} /></Dialog>);
+  await user.click(screen.getByRole('button', { name: 'Türler' }));
+  await user.click(screen.getByRole('button', { name: 'Devam et' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('En az bir bilgiyi değiştir.');
+  await user.click(screen.getByRole('button', { name: /rock/i, pressed: true }));
+  await user.click(await screen.findByRole('button', { name: /caz|jazz/i, pressed: false }));
+  await user.click(screen.getByRole('button', { name: 'Devam et' }));
+  expect(screen.getByText(/pop, (caz|jazz)/i)).toBeVisible();
+  expect(screen.getByRole('checkbox', { name: /Önerdiğim bilgiler/ })).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Geri' }));
+  expect(screen.getByRole('button', { name: /caz|jazz/i, pressed: true })).toBeVisible();
+  expect(screen.queryByRole('button', { name: /rock/i, pressed: true })).toBeNull();
 });
 
 it.each([
@@ -64,6 +83,12 @@ it.each([
     </Dialog>,
   );
   await user.click(screen.getByRole('button', { name: button }));
+  if (kind === 'update') {
+    await user.click(screen.getByRole('button', { name: 'Radyo adı' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Radyo adı' }), { target: { value: 'Demo Music' } });
+    await user.click(screen.getByRole('button', { name: 'Devam et' }));
+    expect(screen.queryByText(/talepte bulunmaya yetkili/)).toBeNull();
+  }
   if (kind === 'rights') {
     expect(screen.getByRole('checkbox', { name: /iyi niyetle/ })).toBeInTheDocument();
     expect(screen.queryByText(/talepte bulunmaya yetkili/)).toBeNull();
@@ -82,6 +107,7 @@ it.each([
   );
   expect(calls[0].url).toBe('/api/station-rights');
   expect(calls[0].body.input).toMatchObject({ kind, stationId: 'demo', attested: true });
+  if (kind === 'update') expect(calls[0].body.input.changes).toEqual({ name: 'Demo Music' });
   if (kind !== 'rights') {
     expect(screen.queryByText('Başvurunuz alındı')).toBeNull();
     await user.type(await screen.findByLabelText('6 haneli kod'), '123456');
@@ -132,6 +158,26 @@ it('allows new evidence after a repeated report without erasing the original for
   });
   await user.click(send);
   expect(await screen.findByText('next-report')).toBeInTheDocument();
+});
+
+it('shows structured listener suggestions and their source to reviewers without requiring a note', async () => {
+  const request = {
+    id: 'proposal', station_id: 'demo', station_name: 'Demo FM', kind: 'update',
+    name: 'Listener', email: 'listener@demo.test', details: '', status: 'pending', history: [],
+    listed: true, domain_match: false, created_at: '2026-12-19T13:00:00Z', email_verified_at: '2026-12-19T13:00:00Z',
+    proposed_changes: { name: 'Demo Music', genres: ['jazz', 'pop'], sourceUrl: 'https://radio.test/about' },
+  };
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ requests: [request], total: 1, limit: 25 })));
+  const user = userEvent.setup();
+  render(<QueryClientProvider client={new QueryClient()}><StationRequests /></QueryClientProvider>);
+  await user.click(await screen.findByRole('button', { name: 'Demo FM' }));
+  const summary = screen.getByRole('region', { name: 'Proposed changes' });
+  expect(summary).toHaveTextContent('Demo Music');
+  expect(summary).toHaveTextContent(/jazz, pop/i);
+  expect(summary).toHaveTextContent('https://radio.test/about');
+  await user.selectOptions(screen.getByRole('combobox', { name: /Decision/ }), 'approved');
+  expect(screen.getByRole('checkbox', { name: /verified the proposed edits/ })).not.toBeChecked();
+  expect(screen.getByRole('button', { name: 'Save review' })).toBeDisabled();
 });
 
 it('opens the exact station and requires an independent check before recording removal approval', async () => {

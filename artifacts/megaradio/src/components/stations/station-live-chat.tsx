@@ -269,7 +269,7 @@ function StationRoom({ stationId, docked, compact, draft, onClose, user, authLoa
     {showJump && <button type="button" className="station-chat__jump" onClick={jumpToLatest}
       aria-label={label('station_chat_latest', 'Jump to latest message', 'Son mesaja git')}><ArrowDown size={18} /></button>}
     {notice && <p className="station-chat__notice" role="status">{notice}</p>}
-    {picker && <ChatMediaPicker language={language} disabled={isSending} closeIcon={closeIcon}
+    {picker && <ChatMediaPicker language={language} disabled={isSending} closeIcon={closeIcon} expandGifsOnScroll
       onClose={() => { setPicker(false); (input.current ?? sendButton.current)?.focus({ preventScroll: true }); }}
       onEmoji={emoji => {
         setGif(null);

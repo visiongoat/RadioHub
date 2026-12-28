@@ -134,7 +134,7 @@ function extractLocalBusinessSchema(head: string): any {
 
 const DOMAIN = 'https://themegaradio.com';
 
-test('official station links use the homepage, never the audio stream, across locales', () => {
+test('public station details omit website fields and never substitute the stream across locales', () => {
   const renderer = new SeoRenderer();
   for (const language of ['en', 'de', 'tr', 'ar']) {
     const stationData = { _id: 'website-test', slug: 'website-test', name: 'Website FM', url: 'https://stream.example.test/live.mp3', homepage: 'https://radio.example.test/?a=1&b=2' };
@@ -142,8 +142,12 @@ test('official station links use the homepage, never the audio stream, across lo
       pageType: 'station', language, translations: {}, seoTags: {},
       stationData: { ...stationData, homepage }, additionalData: {},
     });
-    const body = render(stationData.homepage);
-    assert.ok(body.includes('href="https://radio.example.test/?a=1&amp;b=2"'));
+    const { head, body } = renderStationPage(stationData, language);
+    assert.doesNotMatch(body, /radio\.example\.test|Listed website:/);
+    const [service] = extractRadioStationSchema(head);
+    assert.ok(service);
+    assert.doesNotMatch(JSON.stringify(service), /radio\.example\.test/);
+    assert.equal(stationData.homepage, 'https://radio.example.test/?a=1&b=2');
     assert.ok(!body.includes('href="https://stream.example.test/live.mp3"'));
     for (const bad of [undefined, '', '/relative', 'javascript:alert(1)', 'data:text/html,x', 'https://user:password@radio.example.test']) {
       const invalid = render(bad);
@@ -405,20 +409,20 @@ for (const c of STATION_CASES) {
 // 1b. Station pages omit retired rating markup and retain broadcast metadata.
 // ===========================================================================
 
-function renderStationPage(stationData: any) {
+function renderStationPage(stationData: any, language = 'en') {
   const renderer = new SeoRenderer();
   const cleanPath = `/station/${stationData.slug}`;
   const seoTags = {
     title: `${stationData.name} — Listen Live | Mega Radio`,
     description: 'd',
-    canonical: `${DOMAIN}/en${cleanPath}`,
+    canonical: `${DOMAIN}/${language}${cleanPath}`,
     domain: DOMAIN,
   };
   const head = renderer.generateHtmlHead(
-    seoTags, 'en', {}, cleanPath, stationData, new Map(), { pageType: 'station' },
+    seoTags, language, {}, cleanPath, stationData, new Map(), { pageType: 'station' },
   );
   const body = renderer.generateHtmlBody({
-    pageType: 'station', language: 'en', translations: {}, seoTags,
+    pageType: 'station', language, translations: {}, seoTags,
     stationData, additionalData: { pageType: 'station' },
     urlTranslations: new Map(), cleanPath,
   });

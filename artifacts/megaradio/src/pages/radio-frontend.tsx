@@ -14,7 +14,6 @@ import HomeHeroPicture from '@/components/HomeHeroPicture';
 import HomeSignupBanner from '@/components/HomeSignupBanner';
 import { listenerInvitation } from '@/lib/listener-invitation';
 import HomeHeroCopy from '@/components/HomeHeroCopy';
-import HomeStationGuide from '@/components/HomeStationGuide';
 import StationCardSkeleton from "@/components/ui/station-card-skeleton";
 import GenreCardSkeleton from "@/components/ui/genre-card-skeleton";
 import VirtualizedStationList from "@/components/ui/virtualized-station-list";
@@ -1330,12 +1329,9 @@ export default function RadioFrontend({
               )}
             </div>
 
-            <div className="flex-1 w-full mx-auto">
-              {invitation && <div className="container pb-6">
-                <HomeSignupBanner invitation={invitation} />
-              </div>}
-              <HomeStationGuide />
-            </div>
+            {invitation && <div className="container pb-6">
+              <HomeSignupBanner invitation={invitation} />
+            </div>}
 
         </div>
         
