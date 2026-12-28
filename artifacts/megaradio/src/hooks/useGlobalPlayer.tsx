@@ -6,7 +6,8 @@ import { createMetadataClient } from '@/services/metadata-client';
 import { trackStationFavorite } from '../lib/analytics';
 import {analyticsSession} from '../lib/analytics-runtime';
 import { logger } from '@/lib/logger';
-import { getStreamProxyUrl, resolveStreamUrl } from '@/lib/utils';
+import { getStreamProxyUrl } from '@/lib/utils';
+import { startWebPlayback } from '@/lib/web-playback-session';
 import { addRecentlyPlayed } from '@/utils/recently-played';
 import { availableStations } from '@/utils/station-availability';
 import { findNextStation, getStationHistoryStep, pickStationCandidate, recordStationVisit, stationPlaybackScope, type StationHistory } from '@/lib/station-playback-navigation';
@@ -63,26 +64,12 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
     const audio = audioRef.current;
     if (audio) audio.volume = gain * preferredVolume.current;
   }), []);
-  const hlsRef = useRef<any>(null);
-  const reconnectTimeoutRef = useRef<NodeJS.Timeout | null>(null);
-  const [reconnectAttempts, setReconnectAttempts] = useState(0);
-  const maxReconnectAttempts = 10; // Radio streams need more attempts due to instability
-  
-  // CHROME FIX: Track pending play promises to prevent interruptions
-  const playPromiseRef = useRef<Promise<void> | null>(null);
-  const isPlayPendingRef = useRef(false);
-  
-  // RECONNECTION DEBOUNCING: Prevent multiple concurrent reconnection attempts
-  const reconnectionInProgressRef = useRef(false);
-  const lastReconnectTimeRef = useRef(0);
-  
-  // MANUAL PAUSE TRACKING: Prevent auto-restart when user manually pauses
-  const isManuallyPausedRef = useRef(false);
-  
+  const localSession = useRef<AbortController | null>(null);
+  const isPlayingRef = useRef(false);
+
   // Simple listening timer
   const [globalListeningTime, setGlobalListeningTime] = useState(0);
-  const globalTimerRef = useRef<NodeJS.Timeout | null>(null);
-  
+
   // METADATA CLIENT: Real-time track information
   const metadataClientRef = useRef<any>(null);
   
@@ -95,12 +82,6 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
   // SERVICE WORKER: Keep-alive for background playback
   const serviceWorkerKeepAliveInterval = useRef<NodeJS.Timeout | null>(null);
   
-  // WATCHDOG TIMER: Detect stalled streams (no timeupdate for 15s)
-  const lastTimeUpdateRef = useRef<number>(Date.now());
-  const watchdogTimerRef = useRef<NodeJS.Timeout | null>(null);
-  const isPlayingRef = useRef(false); // Track playing state for watchdog closure
-  
-  // PROFESSIONAL RADIO APPROACH: Web Audio API for background resistance  
   const getPlayerElement = (): HTMLAudioElement => {
     const existingPlayer = document.getElementById('global-radio-player') as HTMLAudioElement;
     
@@ -285,20 +266,10 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
       navigator.mediaSession.setActionHandler('play', () => {
         if (receiver.current.station) return receiver.current.play();
         logger.log('📱 Media Session: Play requested (user-initiated from media controls)');
-        isManuallyPausedRef.current = false;
-        if (audioRef.current && !isPlayPendingRef.current) {
-          safePlay('media-session').catch(console.error);
-        }
+        void playStation(station);
       });
 
-      navigator.mediaSession.setActionHandler('pause', () => {
-        if (receiver.current.station) return receiver.current.pause();
-        logger.log('📱 Media Session: Pause requested (user-initiated from media controls)');
-        isManuallyPausedRef.current = true;
-        if (audioRef.current) {
-          audioRef.current.pause();
-        }
-      });
+      navigator.mediaSession.setActionHandler('pause', () => pause());
 
       navigator.mediaSession.setActionHandler('stop', () => {
         logger.log('📱 Media Session: Stop requested');
@@ -310,259 +281,11 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  // RADIOLISE APPROACH: Simple audio element initialization
+  // Component lifetime is separate from the lifetime of a stream attempt.
   useEffect(() => {
-    logger.log('🎯 RADIOLISE APPROACH: Simple audio element setup (no background monitoring)');
     const audio = getPlayerElement();
-    
     audioRef.current = audio;
     setAudioElement(audio);
-
-    // RADIOLISE STYLE: Simple event handlers without aggressive monitoring
-    const handleLoadStart = () => {
-      // Resetting the element on manual pause may also dispatch loadstart.
-      if (receiver.current.station || (isManuallyPausedRef.current && !audio.getAttribute('src'))) return;
-      logger.log('🔄 Audio: Loading started');
-      setIsLoading(true);
-      setHasError(false);
-    };
-    
-    const handleCanPlay = () => {
-      logger.log('✅ Audio: Can play');
-      setIsLoading(false);
-      setHasError(false);
-    };
-    
-    const handlePlay = () => {
-      if (receiver.current.station) { audio.pause(); return; }
-      logger.log('▶️ SIMPLE AUDIO: Playing');
-      setIsPlaying(true);
-      isPlayingRef.current = true; // Update ref for watchdog closure
-      setHasError(false);
-      setReconnectAttempts(0);
-      
-      // BACKGROUND AUDIO PREVENTION: Activate all APIs on play
-      requestWakeLock();
-      initializeAudioSession();
-      startServiceWorkerKeepAlive();
-      
-      // WATCHDOG: Start monitoring for stalled streams
-      lastTimeUpdateRef.current = Date.now();
-      startWatchdog();
-      
-      // Simple listening timer - Defer to requestIdleCallback to avoid TBT
-      if (globalTimerRef.current) {
-        clearInterval(globalTimerRef.current);
-      }
-      // Non-blocking timer initialization
-      if ('requestIdleCallback' in window) {
-        requestIdleCallback(() => {
-          globalTimerRef.current = setInterval(() => {
-            setGlobalListeningTime(prev => prev + 1);
-          }, 1000);
-        }, { timeout: 2000 });
-      } else {
-        globalTimerRef.current = setInterval(() => {
-          setGlobalListeningTime(prev => prev + 1);
-        }, 1000);
-      }
-      
-      if (currentStation) {
-        updateMediaSession(currentStation, 'playing');
-      }
-    };
-    
-    const handlePause = (event?: any) => {
-      const isStreamEnded = audioRef.current?.ended;
-      const isPageHidden = document.hidden;
-      
-      logger.log('⏸️ Audio: Paused - checking if browser background pause');
-      logger.log('🔍 Page hidden?', isPageHidden, 'Stream ended?', isStreamEnded);
-      
-      // If stream ended naturally, handle as ended event
-      if (isStreamEnded) {
-        logger.log('⏹️ Stream ended naturally - triggering reconnect');
-        setIsPlaying(false);
-        isPlayingRef.current = false;
-        stopWatchdog();
-        handleEnded();
-        return;
-      }
-      
-      // 🎯 KEY FIX: If page is hidden AND NOT manually paused, this is likely browser background pause - auto-reconnect with debouncing
-      if (isPageHidden && currentStation && !isStreamEnded && !isManuallyPausedRef.current) {
-        logger.log('🔄 BACKGROUND PAUSE DETECTED - Attempting smart reconnect (keeping isPlaying=true for UI)');
-        
-        // Debounce reconnection attempts
-        const now = Date.now();
-        if (reconnectionInProgressRef.current || (now - lastReconnectTimeRef.current) < 2000) {
-          logger.log('🚫 Reconnection blocked: Too recent or already in progress');
-          return;
-        }
-        
-        reconnectionInProgressRef.current = true;
-        lastReconnectTimeRef.current = now;
-        
-        // Delayed reconnect to allow current operations to complete
-        setTimeout(() => {
-          if (currentStation && audioRef.current && document.hidden && !isPlayPendingRef.current) {
-            logger.log('🔄 Background reconnect: Starting fresh stream');
-            
-            // Fresh stream URL with cache busting
-            const baseUrl = currentStation.url || currentStation.urlResolved || '';
-            if (!baseUrl) return;
-            const cacheBuster = Date.now();
-            const separator = baseUrl.includes('?') ? '&' : '?';
-            const streamUrl = `${baseUrl}${separator}_t=${cacheBuster}`;
-            
-            const finalUrl = resolveStreamUrl(streamUrl, currentStation);
-
-            audioRef.current.src = finalUrl;
-            audioRef.current.load();
-            
-            safePlay('background-reconnect').catch(e => {
-              logger.log('❌ Background reconnect failed:', e);
-              // Exponential backoff for retries
-              const retryDelay = Math.min(5000, 1000 * Math.pow(2, reconnectAttempts));
-              setTimeout(() => {
-                if (currentStation && audioRef.current && document.hidden && !isPlayPendingRef.current) {
-                  safePlay('background-retry').catch(console.error);
-                }
-              }, retryDelay);
-            }).finally(() => {
-              reconnectionInProgressRef.current = false;
-            });
-          } else {
-            reconnectionInProgressRef.current = false;
-          }
-        }, 500); // Give current operations time to complete
-        return;
-      }
-      
-      // For user-initiated pauses when page is visible, pause normally and release resources
-      logger.log('⏸️ User-initiated pause detected (page is visible)');
-      setIsPlaying(false);
-      isPlayingRef.current = false; // Update ref for watchdog closure
-      
-      if (globalTimerRef.current) {
-        clearInterval(globalTimerRef.current);
-        globalTimerRef.current = null;
-      }
-      
-      // Stop watchdog when paused
-      stopWatchdog();
-      
-      // BACKGROUND AUDIO PREVENTION: Release resources on manual pause to save battery
-      // Don't release on background pause - we want to maintain playback
-      if (!isPageHidden) {
-        releaseWakeLock();
-        stopServiceWorkerKeepAlive();
-      }
-      
-      if (currentStation) {
-        updateMediaSession(currentStation, 'paused');
-      }
-    };
-    
-    const handleEnded = () => {
-      logger.log('⏹️ Stream ended - smart reconnect with debouncing');
-      setIsPlaying(false);
-      isPlayingRef.current = false;
-      stopWatchdog();
-      
-      // Prevent concurrent reconnection attempts
-      const now = Date.now();
-      if (reconnectionInProgressRef.current || (now - lastReconnectTimeRef.current) < 1000) {
-        logger.log('🚫 Stream ended reconnection blocked: Too recent or already in progress');
-        return;
-      }
-      
-      // Only reconnect if we haven't exceeded attempts and station is still active
-      if (currentStation && audioRef.current && reconnectAttempts < maxReconnectAttempts) {
-        logger.log('🔄 Stream ended, reconnecting with backoff...');
-        
-        reconnectionInProgressRef.current = true;
-        lastReconnectTimeRef.current = now;
-        setReconnectAttempts(prev => prev + 1);
-        
-        // Exponential backoff: 1s, 2s, 4s, 8s, max 10s
-        const backoffDelay = Math.min(10000, 1000 * Math.pow(2, reconnectAttempts));
-        
-        setTimeout(() => {
-          if (currentStation && audioRef.current && !isPlayPendingRef.current) {
-            // Fresh stream URL with cache busting
-            const baseUrl = currentStation.url || currentStation.urlResolved || '';
-            if (!baseUrl) return;
-            const cacheBuster = Date.now();
-            const separator = baseUrl.includes('?') ? '&' : '?';
-            const streamUrl = `${baseUrl}${separator}_t=${cacheBuster}`;
-            
-            const finalUrl = resolveStreamUrl(streamUrl, currentStation);
-
-            audioRef.current.src = finalUrl;
-            audioRef.current.load();
-            
-            safePlay('stream-ended-reconnect').catch(e => {
-              console.error('❌ Stream ended reconnect failed:', e);
-              // Don't retry here - let the next ended event handle it with backoff
-            }).finally(() => {
-              reconnectionInProgressRef.current = false;
-            });
-          } else {
-            reconnectionInProgressRef.current = false;
-          }
-        }, backoffDelay);
-      } else {
-        logger.log('❌ Stream ended: Max reconnect attempts reached or no station');
-        setHasError(true);
-        reconnectionInProgressRef.current = false;
-      }
-    };
-
-    const handleTimeUpdate = () => {
-      setCurrentTime(audio.currentTime);
-      setDuration(audio.duration || 0);
-      // Update watchdog timestamp - stream is alive
-      lastTimeUpdateRef.current = Date.now();
-    };
-    
-    // WATCHDOG: Start monitoring for stalled streams
-    const startWatchdog = () => {
-      if (watchdogTimerRef.current) {
-        clearInterval(watchdogTimerRef.current);
-      }
-      watchdogTimerRef.current = setInterval(() => {
-        if (!isPlayingRef.current || isManuallyPausedRef.current) return;
-        
-        const timeSinceLastUpdate = Date.now() - lastTimeUpdateRef.current;
-        // If no timeupdate for 15 seconds while playing, stream is stalled
-        if (timeSinceLastUpdate > 15000 && currentStation && !reconnectionInProgressRef.current) {
-          logger.log('⚠️ WATCHDOG: Stream stalled for 15s, attempting reconnect');
-          
-          // Try to reconnect with fresh URL
-          if (audioRef.current) {
-            const baseUrl = currentStation.url || currentStation.urlResolved || '';
-            if (!baseUrl) return;
-            const cacheBuster = Date.now();
-            const separator = baseUrl.includes('?') ? '&' : '?';
-            const finalUrl = resolveStreamUrl(`${baseUrl}${separator}_t=${cacheBuster}`, currentStation);
-
-            audioRef.current.src = finalUrl;
-            audioRef.current.load();
-            lastTimeUpdateRef.current = Date.now();
-            safePlay('watchdog-reconnect').catch(console.error);
-          }
-        }
-      }, 5000); // Check every 5 seconds
-    };
-    
-    const stopWatchdog = () => {
-      if (watchdogTimerRef.current) {
-        clearInterval(watchdogTimerRef.current);
-        watchdogTimerRef.current = null;
-      }
-    };
-
     const handleVolumeChange = () => {
       // volumechange also fires during the temporary table fade.
       const level = Math.min(1, audio.volume / tableRadioMix.gain());
@@ -573,201 +296,41 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
       }
       setIsMuted(audio.muted || level === 0);
     };
-
-    // COMPREHENSIVE ERROR DETECTION AND LOGGING
-    const handleError = (event: any) => {
-      const error = event.target?.error;
-      
-      // Log error details for developers
-      logger.log('❌ AUDIO ERROR DETECTED');
-      logger.log('🔍 ERROR: Code:', error?.code, 'Message:', error?.message);
-      logger.log('🔍 ERROR: Network state:', audioRef.current?.networkState);
-      logger.log('🔍 ERROR: Ready state:', audioRef.current?.readyState);
-      logger.log('🔍 ERROR: Audio source:', audioRef.current?.src);
-      logger.log('🔍 ERROR: Current position:', audioRef.current?.currentTime);
-      
-      setIsLoading(false);
-      setIsPlaying(false);
-      isPlayingRef.current = false;
-      stopWatchdog();
-      
-      // Only set error state if it's NOT a manual pause
-      if (!isManuallyPausedRef.current) {
-        setHasError(true);
-      } else {
-        logger.log('🔇 Manual pause detected - skipping error state');
-      }
-      
-      // Clear any existing timeouts to prevent conflicts
-      if (reconnectTimeoutRef.current) {
-        clearTimeout(reconnectTimeoutRef.current);
-        reconnectTimeoutRef.current = null;
-      }
-      
-      // VLC-LIKE CANDIDATE FALLBACK: Try next candidate in the list
-      if (currentStation && !isManuallyPausedRef.current) {
-        const candidates = streamCandidatesRef.current;
-        const currentIdx = currentCandidateIndexRef.current;
-        
-        // Try next candidate if available
-        if (currentIdx + 1 < candidates.length) {
-          currentCandidateIndexRef.current = currentIdx + 1;
-          const nextCandidate = candidates[currentIdx + 1];
-          
-          logger.log(`🔄 Trying next candidate ${currentIdx + 2}/${candidates.length}:`, nextCandidate);
-          
-          // Debounce candidate switching
-          const now = Date.now();
-          if (!reconnectionInProgressRef.current && (now - lastReconnectTimeRef.current) >= 1000) {
-            reconnectionInProgressRef.current = true;
-            lastReconnectTimeRef.current = now;
-            setHasError(false);
-            setIsLoading(true);
-            
-            reconnectTimeoutRef.current = setTimeout(() => {
-              if (audioRef.current && currentStation && !isPlayPendingRef.current) {
-                const finalUrl = resolveStreamUrl(nextCandidate, currentStation);
-
-                audioRef.current.src = finalUrl;
-                audioRef.current.load();
-                safePlay('candidate-fallback').catch(console.error).finally(() => {
-                  reconnectionInProgressRef.current = false;
-                });
-              } else {
-                reconnectionInProgressRef.current = false;
-              }
-            }, 500);
-          }
-        } else if (reconnectAttempts < maxReconnectAttempts) {
-          // All candidates exhausted - try proxy fallback with original URL
-          logger.log('🔄 All candidates exhausted, trying proxy fallback');
-          setReconnectAttempts(prev => prev + 1);
-          
-          const originalUrl = currentStation.url || currentStation.urlResolved || '';
-          if (!originalUrl) return;
-          const encodedUrl = btoa(originalUrl).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
-          const proxyUrl = getStreamProxyUrl(`/api/stream/${encodedUrl}`);
-          
-          const now = Date.now();
-          if (!reconnectionInProgressRef.current && (now - lastReconnectTimeRef.current) >= 2000) {
-            reconnectionInProgressRef.current = true;
-            lastReconnectTimeRef.current = now;
-            
-            reconnectTimeoutRef.current = setTimeout(() => {
-              if (audioRef.current && currentStation && !isPlayPendingRef.current) {
-                audioRef.current.src = proxyUrl;
-                audioRef.current.load();
-                safePlay('error-fallback').catch(console.error).finally(() => {
-                  reconnectionInProgressRef.current = false;
-                });
-              } else {
-                reconnectionInProgressRef.current = false;
-              }
-            }, 2000);
-          }
-        } else {
-          logger.log('❌ Max reconnect attempts reached');
-          toast({
-            title: 'Connection Failed',
-            description: 'Unable to connect to this radio station. Please try again or choose another station.',
-            variant: 'destructive'
-          });
-        }
-      } else if (!isManuallyPausedRef.current) {
-        logger.log('❌ No station or max attempts reached');
-        toast({
-          title: 'Connection Failed',
-          description: 'Unable to connect to this radio station. Please try again or choose another station.',
-          variant: 'destructive'
-        });
-      }
-    };
-
-    // Simple event listeners
-    // Use passive listeners for non-blocking event handling
-    audio.addEventListener('loadstart', handleLoadStart, { passive: true });
-    audio.addEventListener('canplay', handleCanPlay, { passive: true });
-    audio.addEventListener('play', handlePlay, { passive: true });
-    audio.addEventListener('pause', handlePause, { passive: true });
-    audio.addEventListener('ended', handleEnded, { passive: true });
-    audio.addEventListener('timeupdate', handleTimeUpdate, { passive: true });
-    audio.addEventListener('volumechange', handleVolumeChange, { passive: true });
-    audio.addEventListener('error', handleError, { passive: true });
-
-    // ENHANCED PAGE VISIBILITY: Maintain playback and re-acquire wake lock
-    const handleVisibilityChange = async () => {
-      if (document.hidden) {
-        logger.log('📱 Page hidden - maintaining background playback');
-        // Keep wake lock and service worker active for background playback
-        // Media Session API will handle lock screen controls
-      } else {
-        logger.log('📱 Page visible - re-acquiring wake lock if playing');
-        // Re-acquire wake lock when page becomes visible
-        if (isPlaying && currentStation) {
-          await requestWakeLock();
-          // Ensure Media Session is still active
-          updateMediaSession(currentStation, 'playing');
-        }
-      }
-    };
-
-    // Passive listener for visibility changes (no preventDefault needed)
-    document.addEventListener('visibilitychange', handleVisibilityChange, { passive: true });
-
+    audio.addEventListener('volumechange', handleVolumeChange);
     return () => {
-      // Clean up event listeners
-      audio.removeEventListener('loadstart', handleLoadStart);
-      audio.removeEventListener('canplay', handleCanPlay);
-      audio.removeEventListener('play', handlePlay);
-      audio.removeEventListener('pause', handlePause);
-      audio.removeEventListener('ended', handleEnded);
-      audio.removeEventListener('timeupdate', handleTimeUpdate);
+      playbackRequest.current++;
+      localSession.current?.abort();
+      pendingStationChange.current?.abort();
+      metadataClientRef.current?.disconnect();
       audio.removeEventListener('volumechange', handleVolumeChange);
-      audio.removeEventListener('error', handleError);
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-      
-      // Clean up background audio prevention resources
-      releaseWakeLock();
-      stopServiceWorkerKeepAlive();
-      stopWatchdog();
-      
-      // Clean up timers and reset state
-      if (globalTimerRef.current) {
-        clearInterval(globalTimerRef.current);
-        globalTimerRef.current = null;
+      if (audio.hasAttribute('src')) {
+        audio.removeAttribute('src');
+        audio.load();
       }
-      if (reconnectTimeoutRef.current) {
-        clearTimeout(reconnectTimeoutRef.current);
-        reconnectTimeoutRef.current = null;
-      }
-      
-      // Reset play promise tracking
-      isPlayPendingRef.current = false;
-      playPromiseRef.current = null;
-      reconnectionInProgressRef.current = false;
-      
-      // NOTE: Do NOT disconnect metadata client here - it should persist across station changes
-      // Metadata client cleanup happens in a separate effect on actual component unmount
     };
-  }, [currentStation, isPlaying]);
-  
-  // SEPARATE EFFECT: Cleanup metadata client ONLY on actual component unmount
-  // This ensures WebSocket stays connected during navigation and station changes
+  }, []);
+
   useEffect(() => {
+    if (cast.station) return;
+    if (currentStation) updateMediaSession(currentStation, isPlaying && !isLoading ? 'playing' : 'paused');
+  }, [currentStation, isPlaying, isLoading, stationMeta, cast.station]);
+
+  useEffect(() => {
+    if (!isPlaying || isLoading || cast.station) return;
+    initializeAudioSession();
+    startServiceWorkerKeepAlive();
+    const timer = setInterval(() => setGlobalListeningTime(prev => prev + 1), 1000);
+    const onVisibilityChange = () => { if (!document.hidden) void requestWakeLock(); };
+    onVisibilityChange();
+    document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
-      logger.log('🧹 Component unmounting - cleaning up metadata client');
-      if (metadataClientRef.current) {
-        metadataClientRef.current.disconnect();
-        metadataClientRef.current = null;
-      }
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      void releaseWakeLock();
+      stopServiceWorkerKeepAlive();
     };
-  }, []); // Empty deps = only runs on unmount
+  }, [isPlaying, isLoading, cast.station]);
 
-  // Stream candidates ref for fallback iteration
-  const streamCandidatesRef = useRef<string[]>([]);
-  const currentCandidateIndexRef = useRef(0);
-
-  // The same live metadata subscription follows local and remote station changes.
   const trackMetadata = (station: Station, request: number) => {
     if (metadataClientRef.current) {
       logger.log('🧹 METADATA: Disconnecting previous metadata client');
@@ -851,31 +414,10 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
     receiver.current.cancelTransfer();
     pendingStationChange.current?.abort();
     const request = ++playbackRequest.current;
-    const startPlayback = (source: string) => {
-      if (request !== playbackRequest.current) return;
-      void safePlay(source).catch(error => {
-        if (error?.name === 'NotAllowedError' && request === playbackRequest.current) {
-          setIsLoading(false);
-          setIsPlaying(false);
-        }
-      });
-    };
-    // Health controls discovery lists, not explicit playback attempts. A user
-    // opening a detail URL (or an admin reviewing it) can always try the stream.
+    localSession.current?.abort();
+    const session = new AbortController();
+    localSession.current = session;
     try {
-      logger.log('🎯 VLC-LIKE APPROACH: Resolving stream for', station.name);
-      
-      // CHROME FIX: Cancel any pending play operations before starting new ones
-      if (isPlayPendingRef.current && playPromiseRef.current) {
-        logger.log('🚫 Cancelling previous play request before new station');
-        isPlayPendingRef.current = false;
-        playPromiseRef.current = null;
-      }
-      
-      // Reset reconnection state for new station
-      reconnectionInProgressRef.current = false;
-      lastReconnectTimeRef.current = 0;
-      
       // MARK PLAY TIME FOR DEBUGGING
       (window as any).lastPlayTime = Date.now();
       
@@ -890,22 +432,18 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
         country: typeof station.country === 'string' ? station.country : undefined,
         genre: typeof station.genre === 'string' ? station.genre : undefined });
 
-      // Clean up any existing HLS
-      if (hlsRef.current) {
-        hlsRef.current.destroy();
-        hlsRef.current = null;
-      }
-      
       rememberStation(station, pageStations, step);
       setCurrentStation(station);
       setStationMeta(null); // Clear previous station's metadata immediately
       setHasError(false);
       setIsLoading(true);
-      setReconnectAttempts(0);
-      
-      // Clear manual pause flag since user is starting new playback
-      isManuallyPausedRef.current = false;
-      
+      isPlayingRef.current = false;
+      setIsPlaying(false);
+      if (audio.hasAttribute('src')) {
+        audio.removeAttribute('src');
+        audio.load();
+      }
+
       // Track recently played - localStorage for all users + API for authenticated
       try {
         const updated = addRecentlyPlayed(localStorage.getItem('recentlyPlayed'), station);
@@ -915,151 +453,25 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
         void apiRequest('POST', '/api/recently-played', { body: { stationId: station._id } }).catch(() => {});
       } catch (e) {}
       
-      // VLC-LIKE: Resolve stream URL (parse PLS/M3U playlists)
-      // Priority: urlResolved (pre-resolved by radio-browser) > url (original)
-      const baseStreamUrl = station.urlResolved || station.url || '';
-      if (!baseStreamUrl) {
-        logger.log('❌ No stream URL available for station');
-        setHasError(true);
-        setIsLoading(false);
-        return;
-      }
-      let candidates: string[] = [baseStreamUrl];
-      
-      // Try to resolve playlist if it looks like PLS/M3U
-      const urlLower = baseStreamUrl.toLowerCase();
-      if (urlLower.includes('.pls') || urlLower.includes('.m3u') || urlLower.includes('listen.pls')) {
-        try {
-          logger.log('🎵 Resolving playlist:', baseStreamUrl);
-          const resolveResponse = await fetch(getStreamProxyUrl(`/api/stream/resolve?url=${encodeURIComponent(baseStreamUrl)}`));
-          if (resolveResponse.ok) {
-            const resolved = await resolveResponse.json();
-            if (resolved.candidates && resolved.candidates.length > 0) {
-              candidates = resolved.candidates;
-              logger.log(`🎵 Playlist resolved: ${resolved.playlistType} with ${candidates.length} candidates`);
-            }
-          }
-        } catch (e) {
-          logger.log('⚠️ Playlist resolution failed, using original URL');
+      const options = { signal: session.signal };
+      audio.addEventListener('play', () => {
+        if (receiver.current.station) { audio.pause(); return; }
+        isPlayingRef.current = true;
+        setIsPlaying(true);
+      }, options);
+      audio.addEventListener('timeupdate', () => {
+        setCurrentTime(audio.currentTime);
+        setDuration(audio.duration || 0);
+      }, options);
+      startWebPlayback(audio, station, session.signal, state => {
+        if (request !== playbackRequest.current || receiver.current.station) return;
+        setIsLoading(state === 'connecting');
+        setHasError(state === 'failed');
+        if (state !== 'connecting') {
+          isPlayingRef.current = state === 'playing';
+          setIsPlaying(isPlayingRef.current);
         }
-      }
-      if (request !== playbackRequest.current) return;
-      
-      // Store candidates for fallback iteration
-      streamCandidatesRef.current = candidates;
-      currentCandidateIndexRef.current = 0;
-      
-      // Add cache-busting timestamp to first candidate
-      const cacheBuster = Date.now();
-      const firstCandidate = candidates[0];
-      const separator = firstCandidate.includes('?') ? '&' : '?';
-      const streamUrl = `${firstCandidate}${separator}_t=${cacheBuster}`;
-      
-      logger.log('🎵 Playing candidate 1/' + candidates.length + ':', streamUrl);
-      
-      // Check if it's an HLS stream
-      const isHLSStream = streamUrl.includes('.m3u8');
-      
-      // Track final URL for metadata service
-      let finalStreamUrl = streamUrl;
-      
-      if (isHLSStream) {
-        logger.log('🎬 HLS Stream: Using dynamic HLS.js for optimization');
-        
-        // 🚀 LAZY LOAD HLS.JS: Only import when actually streaming HLS (reduces payload by 226.7 KiB)
-        import('hls.js').then(({ default: Hls }) => {
-          if (request !== playbackRequest.current) return;
-          if (Hls.isSupported()) {
-            // Simple HLS configuration
-            const hls = new Hls({
-              enableWorker: false,
-              lowLatencyMode: true,
-              backBufferLength: 30
-            });
-            
-            hls.loadSource(streamUrl);
-            hls.attachMedia(audio);
-            
-            hls.on(Hls.Events.MANIFEST_PARSED, () => {
-              logger.log('✅ HLS manifest loaded - Safari iOS simple play');
-              startPlayback('hls-manifest-ready');
-            });
-            
-            hls.on(Hls.Events.ERROR, (event, data) => {
-              if (request !== playbackRequest.current) return;
-              if (data.fatal) {
-                console.error('❌ Fatal HLS error:', data);
-                
-                // Try fallback: convert HLS URL to direct stream through proxy
-                if (currentStation && reconnectAttempts < maxReconnectAttempts) {
-                  logger.log('🔄 HLS failed, trying proxy fallback...');
-                  setReconnectAttempts(prev => prev + 1);
-                  
-                  // Clean up failed HLS instance
-                  if (hlsRef.current) {
-                    hlsRef.current.destroy();
-                    hlsRef.current = null;
-                  }
-                  
-                  // Try proxy fallback after delay
-                  setTimeout(() => {
-                    if (request === playbackRequest.current && audioRef.current && currentStation && !isPlayPendingRef.current) {
-                      const originalUrl = currentStation.url || currentStation.urlResolved || '';
-                      if (!originalUrl) return;
-                      const encodedUrl = btoa(originalUrl).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
-                      const proxyUrl = getStreamProxyUrl(`/api/stream/${encodedUrl}`);
-                      
-                      logger.log('🎯 HLS fallback: Using proxy stream');
-                      audioRef.current.src = proxyUrl;
-                      audioRef.current.load();
-                      startPlayback('hls-proxy-fallback');
-                    }
-                  }, 1000);
-                } else {
-                  setHasError(true);
-                  setIsLoading(false);
-                }
-              } else {
-                logger.warn('⚠️ Non-fatal HLS error:', data);
-              }
-            });
-            
-            hlsRef.current = hls;
-          } else if (audio.canPlayType('application/vnd.apple.mpegurl')) {
-            logger.log('🍎 Safari iOS HLS: Simple setAttribute approach');
-            audio.setAttribute('src', streamUrl);
-            startPlayback('safari-hls');
-          } else {
-            console.error('❌ HLS not supported');
-            setHasError(true);
-            setIsLoading(false);
-            return;
-          }
-        }).catch(error => {
-          if (request !== playbackRequest.current) return;
-          logger.error('❌ Failed to load HLS.js:', error);
-          setHasError(true);
-          setIsLoading(false);
-        });
-        
-      } else {
-        logger.log('🎵 Direct Stream: Smart proxy routing');
-
-        finalStreamUrl = resolveStreamUrl(streamUrl, station);
-        if (finalStreamUrl !== streamUrl) {
-          logger.log('🔒 Routing through stream proxy (mixed-content / bad-port / sslError)');
-        } else {
-          logger.log('✅ HTTPS stream → direct connection (no proxy needed)');
-        }
-        
-        // SAFARI iOS: Simple setAttribute like working radio players
-        audio.setAttribute('src', finalStreamUrl);
-        
-        // Keep play() in the click's activation when the stream is already known.
-        startPlayback('direct-stream');
-        
-        logger.log('✅ Safari iOS simple play approach started');
-      }
+      });
 
       trackMetadata(station, request);
       // Simple metadata setup (fallback while waiting for real metadata)
@@ -1080,41 +492,6 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
         description: 'Unable to play this radio station. Please try another station.',
         variant: 'destructive'
       });
-    }
-  };
-
-  // CHROME FIX: Safe play function that prevents interrupted requests
-  const safePlay = async (context: string = 'unknown'): Promise<void> => {
-    if (receiver.current.station) return;
-    if (!audioRef.current) {
-      throw new Error('No audio element available');
-    }
-    
-    // Don't start new play if one is already pending
-    if (isPlayPendingRef.current) {
-      logger.log(`🚫 Play blocked (${context}): Previous play still pending`);
-      return;
-    }
-    
-    logger.log(`🎵 Safe play starting (${context})`);
-    isPlayPendingRef.current = true;
-    
-    let promise: Promise<void> | null = null;
-    try {
-      // Store the promise to track it
-      promise = audioRef.current.play();
-      playPromiseRef.current = promise;
-      await promise;
-      logger.log(`✅ Play succeeded (${context})`);
-    } catch (error) {
-      logger.log(`❌ Play failed (${context}):`, error);
-      throw error;
-    } finally {
-      // Always clear pending status
-      if (playPromiseRef.current === promise) {
-        isPlayPendingRef.current = false;
-        playPromiseRef.current = null;
-      }
     }
   };
 
@@ -1139,35 +516,27 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
   // RADIOLISE STYLE: Radio pause = kill station completely  
   const pauseLocal = () => {
     setIsLoading(false);
-    hlsRef.current?.destroy();
-    hlsRef.current = null;
+    localSession.current?.abort();
+    localSession.current = null;
     playbackRequest.current++;
     pendingStationChange.current?.abort();
     listeningHistory.suspend();
+    metadataClientRef.current?.disconnect();
+    metadataClientRef.current = null;
     logger.log('⏸️ Radio pause - KILLING STATION (live radio doesn\'t pause)');
     logger.log('🔍 Manual pause called from:', new Error().stack?.split('\n')[2]);
     
     // Mark as manually paused to prevent auto-restart
-    isManuallyPausedRef.current = true;
-    
     if (audioRef.current) {
       audioRef.current.pause();
-      audioRef.current.src = ''; // Clear source to kill stream
+      audioRef.current.removeAttribute('src');
       audioRef.current.load();
     }
-    // Keep station info but mark as not playing so resume can restart it fresh
     setIsPlaying(false);
     isPlayingRef.current = false;
-    // Stop watchdog timer directly using ref
-    if (watchdogTimerRef.current) {
-      clearInterval(watchdogTimerRef.current);
-      watchdogTimerRef.current = null;
-    }
     setHasError(false);
-    setReconnectAttempts(0); // Reset reconnection attempts
   };
 
-  // Only a confirmed receiver PLAYING event can take over local playback.
   useEffect(() => {
     if (!cast.station) return;
     pauseLocal();
@@ -1203,9 +572,6 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
     if (receiver.current.station) return receiver.current.play();
     logger.log('▶️ Radio resume - STARTING FRESH STREAM (no resume for live radio)');
     
-    // Clear manual pause flag since user is resuming
-    isManuallyPausedRef.current = false;
-    
     // For radio, resume means restart the current station with fresh stream
     if (currentStation) {
       playStation(currentStation);
@@ -1232,25 +598,18 @@ export function GlobalPlayerProvider({ children }: { children: ReactNode }) {
   const stop = () => {
     if (receiver.current.station) {
       receiver.current.stopCasting();
-      metadataClientRef.current?.disconnect();
-      metadataClientRef.current = null;
     } else receiver.current.cancelTransfer();
-    playbackRequest.current++;
-    pendingStationChange.current?.abort();
-    logger.log('⏹️ Manual stop (simple) - USER INITIATED');
-    logger.log('🔍 Manual stop called from:', new Error().stack?.split('\n')[2]);
-    
+    pauseLocal();
     listeningHistory.selectStation(null);
-    
-    // BACKGROUND AUDIO PREVENTION: Release all resources on stop
-    releaseWakeLock();
-    stopServiceWorkerKeepAlive();
-    
-    if (audioRef.current) {
-      audioRef.current.pause();
-      audioRef.current.currentTime = 0;
-    }
+    setStationMeta(null);
     setCurrentStation(null);
+    if ('mediaSession' in navigator) {
+      navigator.mediaSession.playbackState = 'none';
+      navigator.mediaSession.metadata = null;
+      for (const action of ['play', 'pause', 'stop'] as const) {
+        try { navigator.mediaSession.setActionHandler(action, null); } catch { /* Unsupported action. */ }
+      }
+    }
     setGlobalListeningTime(0); // Reset listening timer
   };
   const stopStation = () => stop();

@@ -2,6 +2,43 @@
 .playback-volume__mute { display: grid; place-items: center; width: 30px; min-height: 36px; flex-shrink: 0; border-radius: 5px; color: #fff; }
 .playback-volume__mute:focus-visible { outline: 2px solid white; outline-offset: 2px; }
 .playback-volume__track { position: relative; flex: 1; min-width: 0; height: 10px; border-radius: 10px; background: white; }
-.playback-volume__fill { position: absolute; inset: 0 auto 0 0; background: #ff4199; border-radius: inherit; pointer-events: none; }
-.playback-volume input { position: absolute; inset: -17px 0; width: 100%; height: 44px; margin: 0; opacity: 0; cursor: pointer; }
-.playback-volume__track:focus-within { outline: 2px solid white; outline-offset: 4px; }
+.playback-volume__fill {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  background: #ff4199;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.playback-volume input {
+  position: absolute;
+  inset: -17px 0;
+  width: 100%;
+  height: 44px;
+  margin: 0;
+  padding: 0;
+  appearance: none;
+  opacity: 0;
+  cursor: ew-resize;
+}
+/* Keep the native range's travel aligned with the full visual track. */
+.playback-volume input::-webkit-slider-thumb { appearance: none; width: 0; height: 44px; }
+.playback-volume input::-moz-range-thumb { width: 0; height: 44px; border: 0; }
+.playback-volume__fill::after {
+  content: '';
+  position: absolute;
+  inset-inline-end: -7px;
+  top: -2px;
+  width: 14px;
+  height: 14px;
+  background: white;
+  border: 2px solid #ff4199;
+  border-radius: 50%;
+  box-shadow: 0 1px 4px #0006;
+  opacity: 0;
+}
+.playback-volume__track:is(:hover, :active, :has(input:focus-visible)) .playback-volume__fill::after { opacity: 1; }
+.playback-volume__track:has(input:focus-visible):not(:active) {
+  outline: 2px solid #ff94c7;
+  outline-offset: 5px;
+}
