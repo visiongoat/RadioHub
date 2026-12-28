@@ -13,7 +13,7 @@ import { SeoPageWrapper } from '../src/components/SeoPageWrapper';
 
 const state = vi.hoisted(() => ({
   mobile: false, language: 'en', slug: 'fixture-radio', playStation: vi.fn(),
-  hasError: false, isPlaying: false, currentStation: null as Record<string, unknown> | null,
+  hasError: false, isPlaying: false, stationMeta: null as {title:string} | null, currentStation: null as Record<string, unknown> | null,
   pauseStation: vi.fn(), stopStation: vi.fn(),
   similar: [] as Record<string, unknown>[], country: [] as Record<string, unknown>[],
 }));
@@ -30,7 +30,7 @@ vi.mock('@/hooks/usePremiumStatus', () => ({ usePremiumStatus: () => ({ isPremiu
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
 vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => state.mobile }));
 vi.mock('@/hooks/useGlobalPlayer', () => ({ useGlobalPlayer: () => ({
-  currentStation: state.currentStation, isPlaying: state.isPlaying, stationMeta: null, hasError: state.hasError,
+  currentStation: state.currentStation, isPlaying: state.isPlaying, stationMeta: state.stationMeta, hasError: state.hasError,
   playStation: state.playStation, pauseStation: state.pauseStation, stopStation: state.stopStation,
 }) }));
 vi.mock('@/hooks/useStationRatings', () => ({ useStationRatings: () => ({ statsStatus: 'ready' }) }));
@@ -56,7 +56,7 @@ let fail: (error: Error) => void;
 beforeEach(() => {
   state.mobile = false; state.language = 'en'; state.slug = seed.slug;
   state.similar = []; state.country = []; state.playStation.mockReset();
-  state.hasError = false; state.isPlaying = false; state.currentStation = null;
+  state.hasError = false; state.isPlaying = false; state.currentStation = null; state.stationMeta = null;
   state.pauseStation.mockReset(); state.stopStation.mockReset();
   window.history.replaceState({}, '', '/en/station/fixture-radio');
   document.head.innerHTML = `<title>Fixture Radio live</title>
@@ -682,4 +682,20 @@ it.each([true, false])('keeps a single vote, chat and owner action in the intend
     expect(row.querySelector('[data-testid="station-desktop-ad-frame"] [data-ad]')).toBeNull();
     expect(layout()).toEqual(initial);
   }
+});
+
+it.each([true, false])('shares the viewed station without the other playing station’s song or page parameters (mobile %s)', async mobile => {
+  const share = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal('navigator', {share, language: 'en-US'});
+  window.history.replaceState({}, '', '/en/station/fixture-radio?ref=friend#chat');
+  state.mobile = mobile;
+  state.currentStation = { ...seed, _id: 'different-station', name: 'Another Station' };
+  state.stationMeta = {title:'Wrong song'};
+  state.isPlaying = true;
+  bootstrap();
+  mount();
+  fireEvent.click(await screen.findByTestId(mobile ? 'station-share-mobile' : 'station-share-desktop'));
+  expect(share).toHaveBeenCalledWith({title: 'Fixture Radio - MegaRadio',
+    text: '🎶 Fixture Radio\nListen live on MegaRadio\nhttps://themegaradio.com/en/station/fixture-radio'});
+  await waitFor(() => expect(fetch).toHaveBeenCalledWith('/api/stations/fixture-id/share', expect.objectContaining({method:'POST'})));
 });

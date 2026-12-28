@@ -1,3 +1,4 @@
+import { useStationShare } from '@/hooks/useStationShare';
 import {PlaybackSubtitle,playbackTrack} from '@/components/playback-subtitle';
 import { useRoute, Link, useLocation, useSearch } from "wouter";
 import { useQueries, useQuery } from "@tanstack/react-query";
@@ -470,26 +471,7 @@ export default function StationDetails({ selectedCountry }: { selectedCountry?: 
   }) });
   const genreByTag = new Map(genreSlugs.map((slug, index) => [slug, genreQueries[index].data]));
 
-  const handleShare = async () => {
-    const url = window.location.href;
-    if (navigator.share && station) {
-      try {
-        await navigator.share({ title: station.name, url });
-        return;
-      } catch (error) {
-        if (error instanceof DOMException && error.name === 'AbortError') return;
-      }
-    }
-    try {
-      await navigator.clipboard.writeText(url);
-      toast({
-        title: t('success_link_copied', 'Link Copied'),
-        description: t('success_station_link_copied', 'Station link copied to clipboard'),
-      });
-    } catch {
-      toast({ variant: 'destructive', title: t('profile_copy_failed', 'Could not copy the link.') });
-    }
-  };
+  const handleShare = useStationShare(station);
 
   if (stationLoading) {
     return (

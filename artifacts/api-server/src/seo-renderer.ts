@@ -3729,10 +3729,17 @@ export class SeoRenderer {
     const structuredData = this.generateStructuredData(seoTags, language, translations, cleanPath, stationData, urlTranslations, additionalData);
     let ogDomain = 'themegaradio.com';
     if (seoTags.domain) ogDomain = seoTags.domain.replace(/^https?:\/\//, '');
-    let ogImage = seoTags.ogImage || `https://${ogDomain}/api/og-image`;
-    if (stationData?.slug) ogImage = `https://${ogDomain}/api/og-image/${stationData.slug}`;
+    // Both card formats should use the public JPEG, even when the station's
+    // source logo is a small WebP or a favicon on a third-party host.
+    const stationImage = isSafeStationDetailSlug(stationData?.slug)
+      ? `https://${ogDomain}/api/og-image/${encodeURIComponent(stationData.slug)}`
+      : undefined;
+    const stationAlt = stationImage && getStationImageAlt(stationData, language, (key, fallback) => translations[key] || fallback);
+    const ogImage = stationImage || seoTags.ogImage || `https://${ogDomain}/api/og-image`;
     const ogImageDimensions = getKnownOgImageDimensions(ogImage, `https://${ogDomain}`);
-    const twitterImage = seoTags.twitterImage || ogImage;
+    const twitterImage = stationImage || seoTags.twitterImage || ogImage;
+    const ogImageAlt = stationAlt || seoTags.ogImageAlt;
+    const twitterImageAlt = stationAlt || seoTags.twitterImageAlt;
 
     // SAFETY NET: cap descriptions at the same 160-character word boundary
     // used in page-data (including hydration). The legacy English padding tail
@@ -3795,7 +3802,9 @@ export class SeoRenderer {
     <meta property="og:type" content="${safeOgType}">
     <meta property="og:url" content="${safeCanonical}">
     <meta property="og:image" content="${safeOgImage}">
-    ${seoTags.ogImageAlt ? `<meta property="og:image:alt" content="${esc(seoTags.ogImageAlt)}">` : ''}
+    ${stationImage ? `<meta property="og:image:secure_url" content="${safeOgImage}">
+    <meta property="og:image:type" content="image/jpeg">` : ''}
+    ${ogImageAlt ? `<meta property="og:image:alt" content="${esc(ogImageAlt)}">` : ''}
     ${seoTags.ogType === 'article' && seoTags.articlePublishedTime ? `<meta property="article:published_time" content="${esc(seoTags.articlePublishedTime)}">` : ''}
     ${seoTags.ogType === 'article' && seoTags.articleModifiedTime ? `<meta property="article:modified_time" content="${esc(seoTags.articleModifiedTime)}">` : ''}
     ${ogImageDimensions ? `<meta property="og:image:width" content="${ogImageDimensions.width}">\n    <meta property="og:image:height" content="${ogImageDimensions.height}">` : ''}
@@ -3808,7 +3817,7 @@ export class SeoRenderer {
     <meta name="twitter:title" content="${safeTwitterTitle}">
     <meta name="twitter:description" content="${safeTwitterDescription}">
     <meta name="twitter:image" content="${safeTwitterImage}">
-    ${seoTags.twitterImageAlt ? `<meta name="twitter:image:alt" content="${esc(seoTags.twitterImageAlt)}">` : ''}
+    ${twitterImageAlt ? `<meta name="twitter:image:alt" content="${esc(twitterImageAlt)}">` : ''}
     <meta name="twitter:site" content="@MegaRadio">
     <meta name="twitter:creator" content="@MegaRadio">
     
