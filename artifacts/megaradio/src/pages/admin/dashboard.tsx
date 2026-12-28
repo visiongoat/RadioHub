@@ -5,6 +5,7 @@ import type { VisitorWindow } from '@/lib/admin-visitor-details';
 import { apiFetch } from "@/lib/queryClient";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { StatCard } from "./StatCard";
+import { StationShares, stationSharesKey, useStationShares } from './StationShares';
 import { ListeningTotals, listeningTotalsKey, useListeningTotals } from './ListeningTotals';
 import { Button } from "@/components/ui/button";
 import { BarChart, Bar, LineChart, Line, PieChart, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from "recharts";
@@ -122,6 +123,7 @@ export default function AdminDashboard() {
   });
   const { data: stats, isLoading, isError, refetch, dataUpdatedAt } = statsQuery;
   const listeningQuery = useListeningTotals();
+  const sharesQuery = useStationShares();
 
   const visitorQuery = useQuery<VisitorMetrics>({
     queryKey: ['/api/admin/visitor-metrics'],
@@ -199,7 +201,7 @@ export default function AdminDashboard() {
     refetchOnWindowFocus: false,
   });
   const { data: backfillRunsData } = historyQuery;
-  const dashboardQueries = [statsQuery, visitorQuery, listeningQuery, languagesQuery, autoFlaggedQuery, backfillQuery, historyQuery];
+  const dashboardQueries = [statsQuery, visitorQuery, listeningQuery, sharesQuery, languagesQuery, autoFlaggedQuery, backfillQuery, historyQuery];
   const refreshing = dashboardQueries.some(query => query.isFetching);
   const unavailablePanels = [
     languagesQuery.isError && 'language configuration',
@@ -208,7 +210,7 @@ export default function AdminDashboard() {
     historyQuery.isError && 'activity history',
   ].filter(Boolean);
   const refreshDashboard = () => Promise.all([
-    ['/api/dashboard/stats'], ['/api/admin/visitor-metrics'], listeningTotalsKey, ['/api/admin/translation-languages'],
+    ['/api/dashboard/stats'], ['/api/admin/visitor-metrics'], listeningTotalsKey, stationSharesKey, ['/api/admin/translation-languages'],
     ['/api/admin/sync/auto-flagged-report'], ['/api/admin/maintenance/scheduled-backfill/status'],
     ['/api/admin/maintenance/scheduled-backfill/runs', 'trend'],
   ].map(queryKey => queryClient.invalidateQueries({ queryKey })));
@@ -467,6 +469,7 @@ export default function AdminDashboard() {
       {visitorWindow && <VisitorDetailsDialog initialWindow={visitorWindow} onClose={() => setVisitorWindow(null)} restoreFocus={() => visitorTrigger.current?.focus()} />}
 
       <ListeningTotals query={listeningQuery} />
+      <StationShares query={sharesQuery} />
 
       {/* Secondary Stats Row */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">

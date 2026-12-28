@@ -31,10 +31,35 @@ for (const language of ['en', 'de', 'tr', 'es', 'fr', 'pt', 'it', 'ru', 'ar', 'z
     assert.equal(broadcast.image, origin + ownPath);
     assert.equal(broadcast.logo, origin + ownPath);
     const head = renderer.generateHtmlHead(tags, language, {}, '/station/mangoradio', station);
-    assert.ok(head.includes(`content="${origin}/api/og-image/mangoradio"`));
-    assert.ok(head.includes(`content="${origin}${ownPath}"`));
+    const preview = `${origin}/api/og-image/mangoradio`;
+    assert.ok(head.includes(`<meta property="og:image" content="${preview}">`));
+    assert.ok(head.includes(`<meta property="og:image:secure_url" content="${preview}">`));
+    assert.ok(head.includes('<meta property="og:image:type" content="image/jpeg">'));
+    assert.ok(head.includes('<meta property="og:image:width" content="1200">'));
+    assert.ok(head.includes('<meta property="og:image:height" content="630">'));
+    assert.ok(head.includes(`<meta name="twitter:image" content="${preview}">`));
+    assert.match(head, /property="og:image:alt" content="[^"]*MANGO &amp; Friends/);
+    assert.match(head, /name="twitter:image:alt" content="[^"]*MANGO &amp; Friends/);
   });
 }
+
+test('Turkish station cards keep the canonical page and one public JPEG for favicon-only records', () => {
+  const slug = 'pegadera-digital-radio';
+  const canonical = `${origin}/tr/istasyon/${slug}`;
+  for (const favicon of [source, 'https://logos.example/icon.jpg', 'https://logos.example/favicon.ico']) {
+    const fixture = { ...station, slug, name: 'La Pegadera Digital', logoAssets: undefined, favicon };
+    const translations = { seo_station_logo_alt_with_country: '{name} logosu' };
+    const tags = generateSeoTags('station', 'tr', translations, `/station/${slug}`, origin, fixture, `/tr/istasyon/${slug}?source=whatsapp`);
+    const head = renderer.generateHtmlHead(tags, 'tr', translations, `/station/${slug}`, fixture);
+    assert.ok(head.includes(`<link rel="canonical" href="${canonical}"`));
+    assert.ok(head.includes(`<meta property="og:url" content="${canonical}">`));
+    assert.ok(head.includes('<meta property="og:image:alt" content="La Pegadera Digital logosu">'));
+    for (const tag of ['og:image', 'og:image:secure_url', 'twitter:image']) {
+      const cardUrls = [...head.matchAll(new RegExp(`(?:property|name)="${tag}" content="([^"]*)"`, 'g'))];
+      assert.deepEqual(cardUrls.map(match => match[1]), [`${origin}/api/og-image/${slug}`]);
+    }
+  }
+});
 
 test('home popular-station SSR and structured image entries agree on the same owned source', () => {
   const tags = generateSeoTags('home', 'en', {}, '/', origin);

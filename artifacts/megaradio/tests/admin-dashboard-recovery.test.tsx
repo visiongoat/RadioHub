@@ -11,6 +11,7 @@ import { visitorDetails } from './fixtures/visitor-details';
 let client: QueryClient;
 let values: Record<string, unknown>;
 const statsPath = '/api/dashboard/stats';
+const sharesPath = '/api/admin/station-shares';
 const visitorsPath = '/api/admin/visitor-metrics';
 const listeningPath = '/api/admin/listening-totals';
 const languagePath = '/api/admin/translation-languages';
@@ -19,6 +20,7 @@ const statusPath = '/api/admin/maintenance/scheduled-backfill/status';
 const runsPath = '/api/admin/maintenance/scheduled-backfill/runs';
 beforeEach(() => {
   values = {
+    [sharesPath]: { native: 0, clipboard: 0, todayNative: 0, todayClipboard: 0, startedAt: null },
     [statsPath]: { totalStations: 20, totalCountries: 3, totalGenres: 4, totalUsers: 2, openFeedback: 3, unresolvedErrors: 7,
       health: { database: 'online', radioBrowser: 'online', translations: 'active' },
       syncStatus: { isRunning: false, lastSync: null, lastSyncStatus: 'completed' } },
@@ -209,3 +211,29 @@ it.each([['Active unique IPs', 'active'], ['Unique IPs today', 'today'], ['Uniqu
     expect(vi.mocked(fetch).mock.calls.filter(([url]) => String(url).startsWith(path))).toHaveLength(1);
   },
 );
+
+it('keeps web shares and clipboard copies separate and includes both in the dashboard refresh', async () => {
+  values[sharesPath] = { native: 48, clipboard: 27, todayNative: 6, todayClipboard: 2, startedAt: '2026-12-01T22:15:00Z' };
+  show();
+  const panel = await screen.findByRole('region', {name: 'Station sharing on the web'});
+  await waitFor(() => expect(cardValue('Total shares')).toHaveTextContent('48'));
+  expect(cardValue('Total copies')).toHaveTextContent('27');
+  expect(within(panel).getByText('6 today')).toBeInTheDocument();
+  expect(within(panel).getByText('2 today')).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByRole('button', {name:'Refresh dashboard'})).toBeEnabled());
+  values[sharesPath] = { native: 49, clipboard: 27, todayNative: 7, todayClipboard: 2, startedAt: '2026-12-01T22:15:00Z' };
+  fireEvent.click(screen.getByRole('button', {name:'Refresh dashboard'}));
+  await waitFor(() => expect(cardValue('Total shares')).toHaveTextContent('49'));
+});
+
+it('does not present a broken share counter as zero and can retry just that panel', async () => {
+  values[sharesPath] = { native: -5 };
+  show();
+  const retry = await screen.findByRole('button', { name: 'Retry shares' });
+  expect(cardValue('Total shares')).toHaveTextContent('—');
+  expect(cardValue('Total copies')).toHaveTextContent('—');
+  values[sharesPath] = { native: 0, clipboard: 0, todayNative: 0, todayClipboard: 0, startedAt: null };
+  fireEvent.click(retry);
+  await waitFor(() => expect(cardValue('Total shares')).toHaveTextContent('0'));
+  expect(cardValue('Total copies')).toHaveTextContent('0');
+});
