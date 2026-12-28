@@ -2,6 +2,7 @@ import { genreDisplayName } from '@workspace/seo-shared/genre-localization';
 import { useState, useEffect, useRef, useCallback, useMemo, Suspense, lazy } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { homeStationPageOptions } from '@/lib/home-station-query';
+import { homeStationGenreFor } from '@/lib/station-card-subtitle';
 import { homeSearchUsesMobileOverlay, OPEN_HOME_SEARCH, revealSearchResult, type HomeSearchOpenEvent } from '@/lib/home-search';
 import { stationQueryFreshness } from '@/lib/station-query-policy';
 import { useAvailableStationSnapshots } from '@/hooks/useAvailableStationSnapshots';
@@ -774,6 +775,7 @@ export default function RadioFrontend({
   // PROGRESSIVE DATA: Use extended data if available, fallback to initial
   const stations = (extendedStationsData as any)?.stations || (stationsData as any)?.stations || [];
   const popularStations = popularStationsData || [];
+  const subtitleGenre = homeStationGenreFor(selectedCountry, language);
   const userFavoriteStations = (userFavoritesData as any)?.stations || [];
   
   const initialAllStations = stations.slice(0, 18);
@@ -1202,7 +1204,8 @@ export default function RadioFrontend({
                 </h2>
                 <div className="home-station-grid">
                   {(nearbyStationsData as any).stations.slice(0, 6).map((station: any, i: number) => (
-                    <StationCard key={`nearby-${station._id || i}`} station={station} onPlay={handlePlay} headingLevel={3} />
+                    <StationCard key={`nearby-${station._id || i}`} station={station} onPlay={handlePlay} headingLevel={3}
+                      subtitleGenre={subtitleGenre(station, i)} />
                   ))}
                 </div>
               </div>
@@ -1295,7 +1298,8 @@ export default function RadioFrontend({
               {/* All Stations Grid - Always use 3-column grid layout for consistent design */}
               <div className="home-station-grid">
                 <CatalogStationItems stations={availableLoadedStations} getKey={(station: any, i) => `all-stations-${station._id || i}`}>
-                  {(station: any) => <StationCard station={station} onPlay={handlePlay} headingLevel={3} />}
+                  {(station: any, i) => <StationCard station={station} onPlay={handlePlay} headingLevel={3}
+                    subtitleGenre={subtitleGenre(station, i)} />}
                 </CatalogStationItems>
               </div>
               

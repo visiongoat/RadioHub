@@ -5,6 +5,7 @@ import { InView } from '@/components/ui/in-view';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { HOME_STATION_PAGE_SIZE, homeStationPageOptions, selectPopularHomeStations } from '@/lib/home-station-query';
+import { homeStationGenreFor } from '@/lib/station-card-subtitle';
 
 interface PopularStationsSectionProps {
   stations: any[];
@@ -30,6 +31,7 @@ export default function PopularStationsSection({ stations, isPending, country, p
     select: selectPopularHomeStations,
   });
   const visibleStations = rotatedStations?.length ? rotatedStations : stations;
+  const subtitleGenre = homeStationGenreFor(country, language);
 
   function rememberPage(nextPage: number) {
     setRequestedPage(nextPage);
@@ -77,7 +79,8 @@ export default function PopularStationsSection({ stations, isPending, country, p
             <div className="relative">
               <div className="home-station-grid" data-testid="home-popular-stations" aria-busy={isRefreshing || isPending}>
                 {!isPending && inView ? visibleStations.map((station, i) => (
-                  <StationCard key={`popular-${station._id || i}`} station={station} onPlay={onPlay} showVotes={true} headingLevel={3} />
+                  <StationCard key={`popular-${station._id || i}`} station={station} onPlay={onPlay} showVotes={true} headingLevel={3}
+                    subtitleGenre={subtitleGenre(station, i)} />
                 )) : Array.from({ length: isPending ? HOME_STATION_PAGE_SIZE : visibleStations.length }, (_, index) => (
                   <div key={index} aria-hidden="true" className="h-[102px] motion-safe:animate-pulse rounded-[10px] bg-[#2f2f2f] lg:h-[130px]" />
                 ))}

@@ -8,6 +8,7 @@ import { Dialog, DialogTrigger } from '@/components/ui/dialog';
 import ownerIcon from '@/components/stations/assets/owner.svg';
 import { useToast } from "@/hooks/use-toast";
 import { stationBaseName, stationGenres } from '@/lib/similar-stations';
+import { stationCardCity, stationCardGenre } from '@/lib/station-card-subtitle';
 import { useStationRelatedStations, useStationDetailExpansion } from '@/hooks/useStationRelatedStations';
 import { usePremiumStatus } from "@/hooks/usePremiumStatus";
 import { getAdSensePageType } from '@/lib/adsense-runtime';
@@ -126,25 +127,12 @@ const RelatedStationSubtitle = memo(function RelatedStationSubtitle({ station, l
 }) {
   const identity = getStationCountryIdentity(station);
   const country = identity ? getNativeCountryName(identity.name, language, identity.code) : '';
-  const city = station.city?.trim() || station.state?.trim();
+  const city = stationCardCity(station);
   const location = [country, city].filter(Boolean).join(', ');
   const foreign = similarTo?.countryCode && identity?.code && similarTo.countryCode !== identity.code;
 
-  // Keep the mix stable across re-renders and expansion. The country heading
-  // already supplies the country, so reserve fewer slots for local cities there.
-  const citySlot = similarTo ? index % 2 === 1 : index % 4 === 1;
-  if (!foreign && (!citySlot || !city)) {
-    const genres = stationGenres(station);
-    const shared = similarTo?.genres.filter(genre => genres.includes(genre));
-    const slug = shared?.length ? shared[Math.floor(index / 2) % shared.length] : genres[0];
-    if (slug) {
-      // Slim station rows only carry slugs. Keep niche genres readable
-      // when the localization table doesn't have a display name.
-      const name = slug.replace(/-/g, ' ').trim();
-      const genre = genreDisplayName({ slug, name: name.charAt(0).toUpperCase() + name.slice(1) }, language);
-      return <p className="station-card-location" title={[genre, location].filter(Boolean).join(' · ')}>{genre}</p>;
-    }
-  }
+  const genre = !foreign && stationCardGenre(station, index, language, similarTo?.genres);
+  if (genre) return <p className="station-card-location" title={[genre, location].filter(Boolean).join(' · ')}>{genre}</p>;
 
   if (!location) return null;
   const label = country.replace(/^(the )?united states of america$/i, 'United States');
