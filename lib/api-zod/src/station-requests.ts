@@ -3,6 +3,29 @@ import { publicFeedbackInput } from './public-feedback';
 
 export const stationRequestKind = z.enum(['claim', 'update', 'remove', 'rights']);
 export const stationCaseStatus = z.enum(['pending', 'review', 'approved', 'rejected', 'revoked']);
+const proposedText = (limit: number) => z.string().trim().min(1).max(limit).regex(/^[^\x00-\x1f\x7f]+$/);
+const proposedUrl = proposedText(2048).url().regex(/^https?:\/\/[^\s/@?#\\]+(?:[/?#][^\s\\]*)?$/i);
+
+// Listener suggestions are evidence for review. Only public descriptive fields belong here.
+export const stationChanges = z.object({
+  name: proposedText(160),
+  genres: z.array(proposedText(100)).min(1).max(24).refine(tags => new Set(tags).size === tags.length),
+  logoUrl: proposedUrl,
+  streamUrl: proposedUrl,
+  website: proposedUrl,
+  country: proposedText(100),
+  city: proposedText(100),
+  language: proposedText(100),
+  description: z.string().trim().min(1).max(2000).refine(value => !value.includes('\0')),
+  frequency: proposedText(60),
+  codec: proposedText(40),
+  bitrate: z.number().int().positive().max(9999),
+  mediaGroup: proposedText(160),
+  socialUrl: proposedUrl,
+  other: proposedText(500),
+  sourceUrl: proposedUrl,
+}).partial().strict().refine(fields => Object.entries(fields).some(([key, value]) => key !== 'sourceUrl' && value !== undefined));
+
 export const stationCaseInput = z
   .object({
     stationId: z
@@ -18,6 +41,7 @@ export const stationCaseInput = z
       .regex(/^https?:\/\/[^\s/@?#\\]+(?:[/?#][^\s\\]*)?$/i)
       .optional(),
     kind: stationRequestKind,
+    changes: stationChanges.optional(),
     name: z
       .string()
       .trim()
@@ -28,12 +52,12 @@ export const stationCaseInput = z
     details: z
       .string()
       .trim()
-      .min(12)
       .max(3000)
       .refine((v) => !v.includes('\0')),
     attested: z.literal(true),
   })
   .strict()
+  .refine(input => input.changes ? input.kind === 'update' : input.details.length >= 12)
   .refine((input) => (input.stationId ? !input.contentUrl : input.kind === 'rights' && !!input.contentUrl));
 
 export const stationCaseStart = z

@@ -21,6 +21,17 @@ const claim = {
   details: 'I represent this station.',
   attested: true,
 };
+test('only updates accept nonempty, bounded changes to public metadata', () => {
+  const update = { ...claim, kind: 'update', details: '' };
+  assert.ok(stationCaseInput.safeParse({ ...update, changes: { genres: ['pop', 'acoustic'], bitrate: 128 } }).success);
+  assert.ok(!stationCaseInput.safeParse({ ...claim, changes: { name: 'Radio' } }).success);
+  for (const changes of [
+    undefined, {}, { sourceUrl: 'https://radio.test' }, { votes: 800 }, { name: '  ' },
+    { logoUrl: 'javascript:example' }, { streamUrl: 'https://pass@radio.test' },
+    { bitrate: -2 }, { genres: [] }, { genres: ['pop', 'pop'] },
+  ]) assert.ok(!stationCaseInput.safeParse({ ...update, changes }).success);
+});
+
 test('station submissions accept no self-asserted approval, domain or contact verification', () => {
   assert.equal(stationCaseInput.parse(claim).email, 'desk@radio.test');
   for (const extra of [
@@ -121,6 +132,9 @@ test(
         'utf8',
       ),
     );
+    await pool.query(await readFile(
+      new URL('../../../lib/db/migrations/0102_station_request_changes.sql', import.meta.url), 'utf8',
+    ));
     const app = express(),
       codes = new Map<string, string>();
     app.use(express.json());
@@ -283,9 +297,15 @@ test(
     const fourth = await start(update).then((r) => r.json());
     for (let i = 0; i < 5; i++) assert.equal((await verify(fourth.id, update, '000000')).status, 400);
     assert.equal((await verify(fourth.id, update)).status, 400);
-    const correction = { ...update, email: 'correction@radio.test' };
+    const changes = { genres: ['acoustic', 'pop'], name: 'Radio Acoustic', streamUrl: 'https://radio.test/new' };
+    const correction = { ...update, email: 'correction@radio.test', details: '', changes };
     const fifth = await start(correction).then((r) => r.json());
+    const changed = { ...correction, changes: { name: 'Swapped' } };
+    assert.equal((await verify(fifth.id, changed)).status, 400);
     assert.equal((await verify(fifth.id, correction)).status, 201);
+    const [proposal] = (await fetch(admin + '?kind=update').then(r => r.json())).requests;
+    assert.deepEqual(proposal.proposed_changes, changes);
+    assert.equal(proposal.status, 'pending');
     assert.equal((await decide(fifth.id, 'approved', 0)).status, 200);
     const direct = await start(
       { ...claim, stationId: undefined, kind: 'rights', contentUrl: 'https://example.test/clip' },

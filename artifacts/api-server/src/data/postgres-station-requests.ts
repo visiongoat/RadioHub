@@ -47,8 +47,8 @@ async function insertRequest(db: PoolClient, id: string, input: Submission, lang
   const matches = verified && homepageDomain(station.homepage) === input.email.split('@')[1];
   const result = await db.query(
     `
-    INSERT INTO station_requests (id,station_id,station_name,homepage,kind,name,email,details,email_verified_at,domain_match,language,content_url)
-    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,CASE WHEN $9 THEN now() END,$10,$11,$12)
+    INSERT INTO station_requests (id,station_id,station_name,homepage,kind,name,email,details,email_verified_at,domain_match,language,content_url,proposed_changes)
+    VALUES ($1,$2,$3,$4,$5,$6,$7,$8,CASE WHEN $9 THEN now() END,$10,$11,$12,$13::jsonb)
     ON CONFLICT DO NOTHING`,
     [
       id,
@@ -63,6 +63,7 @@ async function insertRequest(db: PoolClient, id: string, input: Submission, lang
       matches,
       language,
       input.contentUrl,
+      input.changes ? JSON.stringify(input.changes) : null,
     ],
   );
   if (!result.rowCount) return 'duplicate';
