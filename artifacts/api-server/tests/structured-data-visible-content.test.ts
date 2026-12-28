@@ -131,6 +131,7 @@ test('station schemas never infer frequency or physical address/geo from catalog
     for (const schema of [service, listService, shared]) {
       assert.equal(schema.broadcastFrequency, undefined, String(tags));
       assert.equal(schema.broadcaster.name, station.name);
+      assert.equal(schema.broadcaster.url, undefined);
       assert.equal(schema.broadcaster.address, undefined);
       assert.equal(schema.broadcaster.location, undefined);
       assert.equal(schema.broadcaster.geo, undefined);
@@ -141,7 +142,7 @@ test('station schemas never infer frequency or physical address/geo from catalog
     }
     assert.equal(rated, undefined, 'no verified physical business exists for a LocalBusiness companion');
     assert.equal(service.aggregateRating, undefined);
-    assert.equal(service.broadcaster.url, station.homepage);
+    assert.equal(station.homepage, 'https://station.example/');
     assert.equal(service.description, station.description);
   }
   for (const station of [
@@ -430,7 +431,8 @@ test('all 14 locales preserve station identity without fabricated network, profi
       assert.equal(studio?.address.streetAddress, 'Bäckerstraße 7/7');
       if (pageType === 'station') {
         const radio = data.page.find(schema => schema['@type'] === 'RadioBroadcastService');
-        assert.equal(radio?.sameAs, station.homepage, 'station-owned homepage must not be removed with guessed organization profiles');
+        assert.equal(radio?.sameAs, undefined, 'the unpublished website is not a public station identity link');
+        assert.equal(radio?.broadcaster.url, undefined);
         assert.equal(radio?.broadcaster.name, station.name);
         assert.equal(radio?.description, `${language}: Independent radio description`);
         const webPage = data.page.find(schema => schema['@type'] === 'WebPage');

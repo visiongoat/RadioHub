@@ -56,10 +56,26 @@
 .station-chat__composer input:focus { outline: 0; box-shadow: none; border-color: #696969; }
 .station-chat__guest { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 36px; font-size: 14px; }
 .station-chat__guest:hover:not(:disabled) { color: #ff78b6; }
-.station-chat .chat-media-picker { flex-basis: 248px; max-height: calc(100% - 130px); }
 .station-chat .chat-media-top { padding-inline-end: 8px; }
 .station-chat .chat-emoji-grid button:hover { background: transparent; transform: scale(1.1); }
 .station-chat:has(> .chat-media-picker) .station-chat__jump { display: none; }
+@media (min-width: 768px) {
+  .station-chat .chat-media-picker {
+    flex-basis: min(248px, calc(100% - 130px));
+    max-height: none;
+  }
+  /* Leave room for the header and composer so flex-shrink only trims the last few pixels. */
+  .station-chat .chat-media-picker[data-browsing-gifs] { flex-basis: calc(100% - 100px); }
+  .station-chat:has(> [data-browsing-gifs]) .station-chat__history {
+    visibility: hidden;
+    padding-block: 0;
+  }
+}
+@media (min-width: 768px) and (prefers-reduced-motion: no-preference) {
+  .station-chat .chat-media-picker { transition: flex-basis 230ms cubic-bezier(.22,.72,.24,1); }
+  .station-chat__history { transition: padding-block 230ms, opacity 140ms, visibility 140ms; }
+  .station-chat:has(> [data-browsing-gifs]) .station-chat__history { opacity: 0; }
+}
 @media (max-width: 767px) {
   /* The picker takes the short phone panel without leaving a clipped row above it. */
   .station-chat:has(> .chat-media-picker) .station-chat__history { display: none; }

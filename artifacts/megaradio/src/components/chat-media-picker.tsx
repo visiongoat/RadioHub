@@ -25,8 +25,9 @@ export function MessageGif({ reference, language }: { reference: string; languag
   </div>;
 }
 
-export function ChatMediaPicker({ language, disabled, onEmoji, onGif, onClose, closeIcon }: {
+export function ChatMediaPicker({ language, disabled, onEmoji, onGif, onClose, closeIcon, expandGifsOnScroll }: {
   closeIcon?: ReactNode;
+  expandGifsOnScroll?: boolean;
   language: string; disabled: boolean; onEmoji?: (emoji: string) => void; onGif?: (gif: ChatGif) => void; onClose: () => void;
 }) {
   const copy = getChatMediaCopy(language);
@@ -34,6 +35,7 @@ export function ChatMediaPicker({ language, disabled, onEmoji, onGif, onClose, c
   const gifsAvailable = !!onGif && gifConfigured();
   const gifOnly = !onEmoji;
   const [tab, setTab] = useState<'emoji' | 'gif'>(gifOnly ? 'gif' : 'emoji');
+  const [browsing, setBrowsing] = useState(false);
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
@@ -70,12 +72,13 @@ export function ChatMediaPicker({ language, disabled, onEmoji, onGif, onClose, c
 
   const changeTab = (next: 'emoji' | 'gif') => {
     if (next === 'gif' && !gifsAvailable) return;
+    if (next !== 'gif') setBrowsing(false);
     setTab(next);
     (next === 'gif' ? gifTab : emojiTab).current?.focus({ preventScroll: true });
   };
   const isSearching = loading || query.trim() !== search;
 
-  return <section className="chat-media-picker" aria-label={gifOnly ? 'GIF' : gifsAvailable ? 'Emoji / GIF' : 'Emoji'} onKeyDown={event => {
+  return <section className="chat-media-picker" data-browsing-gifs={browsing || undefined} aria-label={gifOnly ? 'GIF' : gifsAvailable ? 'Emoji / GIF' : 'Emoji'} onKeyDown={event => {
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose(); }
   }}>
     <div className="chat-media-top">
@@ -92,7 +95,11 @@ export function ChatMediaPicker({ language, disabled, onEmoji, onGif, onClose, c
       {emojis.map(emoji => <button key={emoji} type="button" disabled={disabled} aria-label={emoji} onClick={() => onEmoji?.(emoji)}>{emoji}</button>)}
     </div> : <div role={gifOnly ? undefined : 'tabpanel'} id={`${id}-gif-panel`} aria-labelledby={gifOnly ? undefined : `${id}-gif-tab`} className="chat-gif-panel">
       <div className="chat-gif-search"><Search size={17} aria-hidden="true" /><input ref={searchRef} type="search" placeholder={language === 'tr' ? 'KLIPY’de GIF ara' : 'Search KLIPY'} aria-label="Search KLIPY" maxLength={100} value={query} onChange={event => { setQuery(event.target.value); }} /></div>
-      <div ref={resultsRef} className="chat-gif-results" aria-busy={isSearching}>
+      <div ref={resultsRef} className="chat-gif-results" aria-busy={isSearching}
+        onScroll={expandGifsOnScroll && !browsing ? event => {
+          // Once enlarged, stay open even when the new viewport resets scrollTop.
+          if (event.currentTarget.scrollTop > 0) setBrowsing(true);
+        } : undefined}>
         {!isSearching && !error && items.length === 0 && <p className="chat-gif-status" role="status">{copy.empty}</p>}
         {query.trim() === search && <div className="chat-gif-grid">{items.map((gif, index) => <button key={`${gif.slug}-${index}`} type="button" disabled={disabled || isSearching} aria-label={`${copy.preview}: ${gif.title}`} onClick={() => onGif?.({ ...gif, query: search })}><GifPicture gif={gif} /></button>)}</div>}
         {isSearching && <p className="chat-gif-status" role="status">{copy.loading}</p>}

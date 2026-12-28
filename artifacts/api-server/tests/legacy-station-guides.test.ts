@@ -130,6 +130,8 @@ for (const { path, language } of LEGACY_STATION_GUIDES) {
     assert.equal(canon.length, 1); assert.ok(canon[0].includes('href="' + origin + path + '"'));
     assert.equal((body.match(/<h1\b/g) || []).length, 1);
     assert.ok(body.includes(expected.title));
+    assert.doesNotMatch(body, /Questions and answers|Questions about these stations|أسئلة شائعة/);
+    for (const item of expected.faq) assert.ok(!body.includes(item.question));
     if (isLegacyStationArticle(expected)) {
       assert.ok(expected.sections.length >= 2);
       for (const section of expected.sections) for (const paragraph of section.paragraphs) assert.ok(body.includes(paragraph));

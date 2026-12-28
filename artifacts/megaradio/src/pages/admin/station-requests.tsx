@@ -10,6 +10,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { apiFetch, apiRequest } from '@/lib/queryClient';
 import { useToast } from '@/hooks/use-toast';
+import { asText, changeLabels, type Changes } from '@/components/stations/station-changes';
 
 const endpoint = '/api/admin/station-requests';
 const kinds = { claim: 'Ownership', update: 'Details update', remove: 'Removal', rights: 'Rights report' };
@@ -42,6 +43,7 @@ type StationRequest = {
   kind: keyof typeof kinds;
   status: Status;
   details: string;
+  proposed_changes?: Changes | null;
   created_at: string;
   history: Entry[];
   domain_match: boolean;
@@ -194,7 +196,22 @@ function Review({ item, close }: { item: StationRequest; close: () => void }) {
         {item.current_contact && (
           <p className="break-all text-xs font-medium">Approved contact · {item.current_contact}</p>
         )}
-        <p className="whitespace-pre-wrap break-words border-t pt-3 leading-6">{item.details}</p>
+        {item.kind === 'update' && item.proposed_changes && (
+          <section aria-label="Proposed changes" className="space-y-2 border-t pt-3">
+            <h4 className="font-semibold">Proposed changes</h4>
+            <dl className="divide-y rounded border px-3">
+              {(Object.keys(changeLabels) as (keyof Changes)[]).map(key => {
+                const proposed = item.proposed_changes?.[key];
+                if (proposed == null) return null;
+                return <div key={key} className="grid gap-1 py-2 sm:grid-cols-[9rem_minmax(0,1fr)]">
+                  <dt className="text-muted-foreground">{changeLabels[key][1]}</dt>
+                  <dd dir="auto" className="whitespace-pre-wrap [overflow-wrap:anywhere]">{asText(proposed, 'en')}</dd>
+                </div>;
+              })}
+            </dl>
+          </section>
+        )}
+        {item.details && <p className="whitespace-pre-wrap break-words border-t pt-3 leading-6">{item.details}</p>}
       </div>
       <div className="min-w-0 break-all text-xs text-muted-foreground">
         Request · {item.id}
@@ -316,7 +333,9 @@ function Review({ item, close }: { item: StationRequest; close: () => void }) {
               ? 'Verify the representative independently. A matching domain only proves mailbox access. Approval records a contact without granting account access.'
               : item.kind === 'rights'
                 ? 'Anyone can report a violation. Check the content and evidence independently. Record the outcome and handle any catalog changes separately in Manage station.'
-                : 'Verify the request through an independent station contact. This decision records the review only. Confirm any catalog changes separately in Manage station.'}
+                : item.kind === 'update' && item.proposed_changes
+                  ? 'Listeners can suggest edits. Verify each change with an independent station source. Approval only records the review. Apply verified edits separately in Manage station.'
+                  : 'Verify the request through an independent station contact. This decision records the review only. Confirm any catalog changes separately in Manage station.'}
           </p>
           <label className="grid gap-1.5 font-medium">
             Internal note
@@ -357,7 +376,9 @@ function Review({ item, close }: { item: StationRequest; close: () => void }) {
               />
               {item.kind === 'rights'
                 ? 'I independently checked the reported content and evidence.'
-                : 'I independently checked the evidence and authority for this action.'}
+                : item.kind === 'update' && item.proposed_changes
+                  ? 'I independently verified the proposed edits.'
+                  : 'I independently checked the evidence and authority for this action.'}
             </label>
           )}
           {mutation.error && (

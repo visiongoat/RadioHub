@@ -79,12 +79,14 @@ export function selectStationVisibleDescription(
   };
   const legacy = typeof station.description === 'string' ? station.description : undefined;
   for (const entry of [descriptions?.[language], legacy, descriptions?.en]) {
-    const candidate = article(entry);
+    // Older catalogue imports saved the generated website suffix as part of the text.
+    // Exclude that field on display, preserving ordinary prose and the stored record.
+    const candidate = article(entry).replace(/(?:^|\s)Listed website: https?:\/\/\S+$/i, '').trimEnd();
     if (candidate) return candidate;
   }
   // Information pages require reviewed prose, never invented listening copy.
   if (station.stationPageMode === 'information') return '';
-  return buildTemplateDescription({ ...station, country: templateCountry }).full;
+  return buildTemplateDescription({ ...station, country: templateCountry, homepage: undefined }).full;
 }
 
 /** Fill individual gaps without replacing any valid stored prose or metadata. */

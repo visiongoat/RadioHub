@@ -43,32 +43,43 @@ function section(body: string, kind: 'country' | 'city') {
   return body.match(new RegExp(`<section class="related-stations related-stations--${kind}">([\\s\\S]*?)</section>`))?.[1] || '';
 }
 
-test('German Ö3 merge survivor retains the complete pilot in initial HTML below related stations', () => {
+test('initial HTML has no fixed home recommendation or generated genre questions', () => {
+  for (const language of ACTIVE_SITEMAP_LANGUAGES) {
+    const input = { language, translations: {}, urlTranslations: new Map(), seoTags: {} };
+    const home = renderer.generateHtmlBody({ ...input, pageType: 'home', additionalData: {} });
+    assert.match(home, /<h1\b/);
+    assert.doesNotMatch(home, /home-station-guide|Explore ORF Hitradio|orf-hitradio-o3|radio-couleur-chartreuse/);
+    const genre = renderer.generateHtmlBody({ ...input, pageType: 'genres', additionalData: { genreName: 'Rock' } });
+    assert.match(genre, /<h1\b/);
+    assert.doesNotMatch(genre, /genre-faq|Frequently Asked Questions|FAQPage/);
+  }
+});
+
+test('German Ö3 keeps its summary and related stations without extra editorial content', () => {
   const summary = 'Kurzer Überblick über Ö3.';
-  const station = { _id: '68a8c483bd66579311ab2ffe', slug: 'orf-hitradio-o3', name: 'ORF Hitradio Ö3 | HQ', descriptions: { de: summary } };
+  const station = { _id: '68a8c483bd66579311ab2ffe', slug: 'orf-hitradio-o3', name: 'ORF Hitradio Ö3', descriptions: { de: summary } };
   const editorial = getStationEditorial(station, 'de')!;
   const body = stationBody('de', {}, { samePublisher: [{ name: 'Related Radio', slug: 'related-radio' }] }, station);
   for (const text of [editorial.historyText, ...editorial.paragraphs, ...editorial.questions.flatMap(item => [item.question, item.answer])]) {
-    assert.ok(body.includes(text), text);
+    assert.ok(!body.includes(text), text);
   }
-  assert.ok(body.includes('https://oe3.orf.at/sendungen/'));
+  assert.ok(!body.includes('https://oe3.orf.at/sendungen/'));
   assert.ok(!body.includes('class="station-intro"'));
   assert.ok(!body.includes('class="station-outro"'));
   assert.equal((body.match(/<h1\b/g) || []).length, 1);
-  assert.equal((body.match(/<details>/g) || []).length, 3);
+  assert.doesNotMatch(body, /<details>|class="station-editorial"|oe3-questions/);
   assert.ok(body.includes(editorial.summary));
   assert.ok(!body.includes(summary));
   for (const kind of ['publisher', 'country', 'city']) {
     const relatedIndex = body.indexOf(`class="related-stations related-stations--${kind}"`);
     assert.ok(relatedIndex > body.indexOf(editorial.summary));
-    assert.ok(body.indexOf('class="station-editorial"') > relatedIndex);
   }
   assert.ok(!stationBody('en', {}, {}, station).includes('class="station-editorial"'));
   assert.ok(!stationBody('de').includes('class="station-editorial"'));
 });
 
 test('pilot summary matches structured data and does not override other stations or locales', () => {
-  const station = { _id: '68a8c483bd66579311ab2ffa', slug: 'orf-hitradio-o3', name: 'ORF Hitradio Ö3',
+  const station = { _id: '68a8c483bd66579311ab2ffe', slug: 'orf-hitradio-o3', name: 'ORF Hitradio Ö3',
     descriptions: { de: 'Stored German description.', en: 'Stored English description.' } };
   for (const language of ACTIVE_SITEMAP_LANGUAGES) {
     const expected = language === 'de' ? getStationEditorial(station, 'de')!.summary : station.descriptions.en;

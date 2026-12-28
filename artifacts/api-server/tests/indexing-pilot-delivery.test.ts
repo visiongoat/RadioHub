@@ -58,11 +58,15 @@ for (const profile of INDEXING_PILOT) {
     const rendered = await renderer.renderStaticPage(`/en/station/${profile.slug}`, 'https://themegaradio.com');
     assert.equal(rendered.seoTags.description, profile.meta);
     assert.equal(rendered.pageData.station.descriptions.en.full, profile.full);
-    const body = renderer.generateHtmlBody({ pageType: 'station', language: 'en', translations: {},
-      seoTags: rendered.seoTags, stationData: rendered.pageData.station, additionalData: {} });
     const escape = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#x27;');
-    assert.ok(body.includes(escape(profile.full.split('\n\n')[0])));
-    assert.ok(body.includes(`href="${escape(profile.homepage)}"`));
+    for (const language of ACTIVE_SITEMAP_LANGUAGES) {
+      const body = renderer.generateHtmlBody({ pageType: 'station', language, translations: {},
+        seoTags: rendered.seoTags, stationData: rendered.pageData.station, additionalData: {} });
+      assert.match(body, /<h1\b/, language);
+      if (language === 'en') assert.ok(body.includes(escape(profile.full.split('\n\n')[0])));
+      assert.ok(!body.includes(escape(profile.homepage)), language);
+      assert.doesNotMatch(body, /station-editorial|home-station-guide|Listed website:|<details\b|FAQPage|genre-faq/i, language);
+    }
     const response = await fetch(`${baseUrl}/api/station/${profile.slug}`);
     assert.equal(response.status, 200);
     const api = await response.json() as any;

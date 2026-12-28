@@ -11,7 +11,6 @@ import { getStationBroadcastLanguages, getSchemaCountry, generateOrganizationSch
 import { getStationPageCopy, getStationRelatedHeading, getStationStreamUnavailableNotice, isStationInformationPage, getStationInformationCopy } from '@workspace/seo-shared/station-page-copy';
 import { selectStationVisibleDescription } from '@workspace/seo-shared/station-description-template';
 import { getStationEditorial, applyReviewedStationMetadata } from '@workspace/seo-shared/station-editorial';
-import { renderStationEditorialHtml } from '@workspace/seo-shared/station-editorial-html';
 import { withPublicStationDeadline } from './utils/public-station-deadline';
 import { withSeoReadDeadline } from './utils/seo-read-deadline';
 import { resolveToDbName } from './utils/normalize-country';
@@ -97,7 +96,6 @@ import { buildSearchSeo } from '@workspace/seo-shared/search-seo-templates';
 import { buildLegalSeo } from '@workspace/seo-shared/legal-seo-templates';
 import { buildStaticPageSeo } from '@workspace/seo-shared/static-page-seo-templates';
 import { renderStaticInformationBody } from './seo/static-information-body';
-import { renderHomeStationGuideBody } from './seo/home-station-guide-body';
 import { buildHomeSeo } from '@workspace/seo-shared/home-seo-templates';
 import { getHomeHeroCopy } from '@workspace/seo-shared/home-hero-copy';
 import { buildCommunityPageSeo } from '@workspace/seo-shared/community-page-seo-templates';
@@ -2688,7 +2686,6 @@ export class SeoRenderer {
               })()}
             </section>
             
-            ${renderHomeStationGuideBody(language)}
 
             <nav class="footer-links">
               <ul>
@@ -2796,24 +2793,6 @@ export class SeoRenderer {
                   ${stationData.tags ? `
                   <p><strong>${this.escapeHtml(getLocalizedText('genres', 'Genres'))}:</strong> ${stationData.tags.split(',').slice(0, 6).map((tag: string) => this.escapeHtml(tag.trim())).join(', ')}</p>
                   ` : ''}
-                  ${(() => {
-                    let homepage: URL;
-                    try {
-                      homepage = new URL(stationData.homepage);
-                      if (!['http:', 'https:'].includes(homepage.protocol) || homepage.username || homepage.password) return '';
-                    } catch { return ''; }
-                    // A stream is not the station's official website. Missing
-                    // homepages must not silently fall back to the audio URL.
-                    const websiteLabel = this.escapeHtml(
-                      getStationPageCopy(language, translations).website,
-                    );
-                    const stationName = this.escapeHtml(stationData.name || '');
-                    const anchorText = stationName
-                      ? `${websiteLabel} — ${stationName}`
-                      : websiteLabel;
-                    return `
-                  <p><strong>${websiteLabel}:</strong> <a href="${this.escapeHtml(homepage.href)}" target="_blank" rel="noopener noreferrer nofollow">${anchorText}</a></p>`;
-                  })()}
                 </section>
                 
                 ${(() => {
@@ -2883,7 +2862,6 @@ export class SeoRenderer {
                   return sections.join('\n');
                 })()}
 
-                ${renderStationEditorialHtml(stationData, language, additionalData?.stationEditorialPath)}
                 <!-- Navigation -->
                 <nav class="explore-nav">
                   <ul>
@@ -3019,16 +2997,6 @@ export class SeoRenderer {
               }
               return sections.join('\n');
             })()}
-            ${genreName ? `
-            <section class="genre-faq">
-              <h2>${this.escapeHtml(getLocalizedText('faq_section_title', 'Frequently Asked Questions'))}</h2>
-              <dl>
-                <dt>${this.escapeHtml(getLocalizedText('faq_q_genre_listen', 'How do I listen to {GENRE} radio stations?').replace(/\{GENRE\}/g, genreName))}</dt>
-                <dd>${this.escapeHtml(getLocalizedText('faq_a_genre_listen', 'Select any {GENRE} station from the list above to start streaming instantly. No download or account required — just click and listen for free on any device.').replace(/\{GENRE\}/g, genreName))}</dd>
-                <dt>${this.escapeHtml(getLocalizedText('faq_q_genre_free', 'Are {GENRE} radio stations free?').replace(/\{GENRE\}/g, genreName))}</dt>
-                <dd>${this.escapeHtml(getLocalizedText('faq_a_genre_free', 'Yes. All radio stations on Mega Radio, including {GENRE} stations, are completely free to listen to with no subscription or registration required.').replace(/\{GENRE\}/g, genreName))}</dd>
-              </dl>
-            </section>` : ''}
             <nav>
               <ul>
                 <li><a href="${langPrefix}/${urlTranslations?.get(`${language}:genres`) || 'genres'}">${this.escapeHtml(getLocalizedText('nav_genres', 'All Radio Genres'))}</a></li>
@@ -3674,7 +3642,6 @@ export class SeoRenderer {
         "@type": "Organization",
         "@id": `${stationUrl}#broadcaster`,
         "name": stationData.name,
-        ...(stationData.homepage && { "url": stationData.homepage }),
       };
       const schemaCountry = getSchemaCountry(stationData, language);
 
@@ -3691,7 +3658,6 @@ export class SeoRenderer {
         "description": schemaDescriptionSource,
         "url": stationUrl,
         ...(stationLogo && { "logo": stationLogo, "image": stationLogo }),
-        ...(stationData.homepage && { "sameAs": stationData.homepage }),
         ...(schemaCountry && {
           "areaServed": schemaCountry.name,
         }),

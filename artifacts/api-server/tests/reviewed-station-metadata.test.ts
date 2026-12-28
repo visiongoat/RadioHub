@@ -208,9 +208,9 @@ function assertSurfaces(page: StaticPageData, editorial: ReviewedStationEditoria
     seoConfig.getStationCountryName(data.station, 'en'));
   const joinedParagraphs = body.replace(/<\/?p(?:\s[^>]*)?>/g, ' ').replace(/\s+/g, ' ');
   assert.ok(joinedParagraphs.includes(escapeHtml(visible).replace(/\s+/g, ' ').trim()), 'the source HTML contains the chosen visible summary');
-  assert.equal(body.includes('class="station-editorial"'), !!editorial);
+  assert.doesNotMatch(body, /class="station-editorial"|<details\b/);
   if (editorial) for (const section of editorial.sections) for (const paragraph of section.paragraphs) {
-    assert.ok(body.includes(escapeHtml(paragraph)), 'source HTML includes the reviewed section');
+    assert.ok(!body.includes(escapeHtml(paragraph)), 'only the overview is published');
   }
   const headSchemas = [...head.matchAll(/<script\b[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/g)]
     .map(match => JSON.parse(match[1]));

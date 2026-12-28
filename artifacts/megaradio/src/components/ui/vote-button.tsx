@@ -3,7 +3,7 @@ import { ThumbsUp } from 'lucide-react';
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { publishVote, useStationVote } from '@/hooks/useStationVote';
-import { useToast } from '@/hooks/use-toast';
+import { PlayerFeedback } from './player-feedback';
 import { useTranslation } from '@/hooks/useTranslation';
 
 const AuthModal = lazy(() => import('@/components/auth/auth-modal'));
@@ -12,18 +12,18 @@ interface VoteButtonProps {
   stationId: string;
   className?: string;
   size?: 'default' | 'mobile';
-  appearance?: 'default' | 'plain' | 'disc';
+  appearance?: 'default' | 'plain';
   label?: string;
   children?: React.ReactNode;
 }
 
 const VoteButton = memo(function VoteButton({ stationId, className = "", size = 'default', appearance = 'default', label = 'Vote for this station', children }: VoteButtonProps) {
   // Figma: mobile icon 18.74x18.74, default icon 24x24
-  const iconSize = children != null ? '14px' : size === 'mobile' ? '18.74px' : '24px';
+  const iconSize = size === 'mobile' ? '18.74px' : '24px';
   const [isAnimating, setIsAnimating] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
   const { t, language } = useTranslation();
-  const { toast } = useToast();
+  const [notice, setNotice] = useState<{ key: string; message: string; error: boolean; seq: number }>();
   const client = useQueryClient();
   const { owner, authLoading, vote: state } = useStationVote(stationId);
   const active = useRef({stationId,owner}); active.current={stationId,owner};
@@ -32,12 +32,18 @@ const VoteButton = memo(function VoteButton({ stationId, className = "", size = 
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const hasVoted=!!state?.hasVoted;
+  useEffect(() => { setNotice(undefined); }, [stationId, owner]);
   useEffect(()=>{setIsAnimating(false);if(timer.current)clearTimeout(timer.current);return()=>{if(timer.current)clearTimeout(timer.current);};},[stationId,owner]);
   const voteMessages: Record<string,Record<string,string>> = {
     tr:{vote_already_cast:'Bu radyoya zaten oy verdin.',vote_failed_message:'Oy gönderilemedi. Lütfen tekrar dene.'},
     de:{vote_already_cast:'Du hast bereits für diesen Sender gestimmt.',vote_failed_message:'Stimme konnte nicht gesendet werden. Bitte versuche es erneut.'},
   };
-  const notice=(key:string,fallback:string)=>toast({description:t(key,voteMessages[language]?.[key] || fallback)});
+  const notify = (key: string, fallback: string) => {
+    const message = key === 'vote_already_cast' && language === 'tr'
+      ? t('station_vote_repeat_notice', voteMessages.tr.vote_already_cast)
+      : t(key, voteMessages[language]?.[key] || fallback);
+    setNotice(previous => ({ key: stationId + ':' + owner, message, error: key === 'vote_failed_message', seq: (previous?.seq ?? 0) + 1 }));
+  };
 
   const voteMutation = useMutation({
     mutationFn: async ({id}:{id:string;actor:string}) => {
@@ -50,13 +56,13 @@ const VoteButton = memo(function VoteButton({ stationId, className = "", size = 
       await publishVote(client, id, actor, result.votes);
       if(!mounted.current||active.current.stationId!==id||active.current.owner!==actor)return;
       void client.invalidateQueries({predicate:query=>query.queryKey.some(part=>typeof part==='string'&&(/\/api\/(stations|radio-browser|admin\/radio-browser)/).test(part))&&query.queryKey[2]!=='vote'});
-      if(result.alreadyVoted){notice('vote_already_cast','You have already voted for this station.');return;}
+      if(result.alreadyVoted){notify('vote_already_cast','You have already voted for this station.');return;}
       if(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches)return;
       setIsAnimating(true);
       timer.current=setTimeout(()=>setIsAnimating(false),600);
     },
     onError: (_error,{id,actor}) => {
-      if(mounted.current&&active.current.stationId===id&&active.current.owner===actor)notice('vote_failed_message','Your vote could not be saved. Please try again.');
+      if(mounted.current&&active.current.stationId===id&&active.current.owner===actor)notify('vote_failed_message','Your vote could not be saved. Please try again.');
     },
     onSettled:()=>{flight.current=false;},
   });
@@ -65,7 +71,7 @@ const VoteButton = memo(function VoteButton({ stationId, className = "", size = 
     e.stopPropagation();
     if(flight.current)return;
     if(!owner){setAuthOpen(true);return;}
-    if(hasVoted){notice('vote_already_cast','You have already voted for this station.');return;}
+    if(hasVoted){notify('vote_already_cast','You have already voted for this station.');return;}
     flight.current=true;
     voteMutation.mutate({id:stationId,actor:owner});
   };
@@ -82,15 +88,15 @@ const VoteButton = memo(function VoteButton({ stationId, className = "", size = 
       aria-pressed={hasVoted}
       data-confirmed={isAnimating || undefined}
       data-testid="button-vote-station"
-      style={{
+      style={appearance === 'plain' ? undefined : {
         transform: isAnimating ? 'scale(1.15)' : 'scale(1)',
         transition: 'transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1)'
       }}
     >
       {voteMutation.isPending ? (
-        <div className="w-5 h-5 border-2 border-gray-400 border-t-white rounded-full animate-spin" />
-      ) : appearance === 'disc' ? (
-        <ThumbsUp size={15} strokeWidth={2} fill="currentColor" aria-hidden="true" />
+        <div aria-hidden="true" className={`${appearance === 'plain' ? 'size-[14px]' : 'size-5'} border-2 border-gray-400 border-t-white rounded-full animate-spin`} />
+      ) : appearance === 'plain' ? (
+        <ThumbsUp size={14} strokeWidth={2} fill={hasVoted ? 'currentColor' : 'none'} aria-hidden="true" />
       ) : (
         <div 
           style={{
@@ -138,6 +144,9 @@ const VoteButton = memo(function VoteButton({ stationId, className = "", size = 
         }
       `}</style>
     </button>
+    {notice && notice.key === stationId + ':' + owner && (
+      <PlayerFeedback key={notice.seq} message={notice.message} error={notice.error} />
+    )}
     {authOpen && !owner && (
       <Suspense fallback={null}>
         <AuthModal isOpen onClose={() => setAuthOpen(false)} />

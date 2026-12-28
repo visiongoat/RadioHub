@@ -5,8 +5,6 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useStationVote } from '../src/hooks/useStationVote';
 import VoteButton from '../src/components/ui/vote-button';
 
-const toast = vi.hoisted(() => vi.fn());
-vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast }) }));
 vi.mock('@/hooks/useTranslation', () => ({ useTranslation: () => ({ language: 'tr', t: (_key: string, text: string) => text }) }));
 afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks(); });
 
@@ -39,6 +37,7 @@ it('uses one GET for title and button, applies the authoritative small total and
   expect(button()).toHaveAttribute('data-confirmed','true');
   expect(button()).toHaveAttribute('aria-pressed','true');
   fireEvent.click(button());
+  expect(await screen.findByText('Bu radyoya zaten oy verdin.')).toHaveAttribute('role', 'status');
   expect(fetcher).toHaveBeenCalledTimes(2);
   expect(fetcher.mock.calls[1][0]).toBe('/api/stations/abc/vote');
   expect(client.getQueryData(['/api/station/metro-fm'])).toEqual({ _id:'abc', votes:4 });
@@ -54,6 +53,7 @@ it('does not animate a duplicate or let a late read roll back the count', async 
   const client = fixture();
   fireEvent.click(button());
   await screen.findByText('5');
+  expect(await screen.findByText('Bu radyoya zaten oy verdin.')).toHaveAttribute('role', 'status');
   finish(reply({ votes:2, hasVoted:false }));
   await waitFor(() => expect(button()).toHaveAttribute('aria-pressed','true'));
   expect(client.getQueryData(['/api/stations','abc','vote','member'])).toEqual({ votes:5,hasVoted:true });
@@ -66,7 +66,7 @@ it('does not invent a vote when saving fails', async () => {
   fixture();
   await screen.findByText('0');
   fireEvent.click(button());
-  await waitFor(() => expect(toast).toHaveBeenCalled());
+  expect(await screen.findByRole('alert')).toHaveTextContent('Oy gönderilemedi');
   expect(screen.getByText('0')).toBeVisible();
   expect(button()).toHaveAttribute('aria-pressed','false');
   expect(button()).not.toHaveAttribute('data-confirmed');

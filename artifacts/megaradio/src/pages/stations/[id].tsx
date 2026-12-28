@@ -33,9 +33,8 @@ import { StationPanels } from '@/components/stations/station-panels';
 import { STATION_GRID, StationSimilarGrid } from '@/components/stations/station-similar-grid';
 import { StationAdBanner } from '@/components/stations/station-ad-banner';
 import { StationAppDownloads, StationAppBanner } from '@/components/stations/station-app-downloads';
-import { StationEditorial } from '@/components/stations/station-editorial';
 import { StationPlaybackReportButton } from '@/components/stations/station-playback-report';
-import { ChevronRight, RotateCcw, X } from 'lucide-react';
+import { ChevronRight, PencilLine, RotateCcw, X } from 'lucide-react';
 import { getStationEditorial } from '@workspace/seo-shared/station-editorial';
 import { genreDisplayName } from '@workspace/seo-shared/genre-localization';
 import shareIcon from "@assets/sharebutton.png";
@@ -62,16 +61,20 @@ const MobileStationSongs = lazy(() => import('@/components/stations/mobile-stati
 const StationLiveChat = lazy(() => import('@/components/stations/station-live-chat'));
 const StationRequestDialog = lazy(() => import('@/components/stations/StationRequestDialog'));
 
-function StationRequestButton({ station }: { station: { _id: string; name: string } }) {
+function StationRequestButton({ station, suggest = false }: { station: Station; suggest?: boolean }) {
   const [open, setOpen] = useState(false);
   const { t, language } = useTranslation();
   return <Dialog open={open} onOpenChange={setOpen}>
-    <DialogTrigger className="station-about__owner">
+    {suggest ? <DialogTrigger className="station-about__suggest">
+      <PencilLine size={14} aria-hidden="true" />
+      {t('station_request_suggest', language === 'tr' ? 'Düzeltme öner' :
+        language === 'de' ? 'Korrektur vorschlagen' : 'Suggest an edit')}
+    </DialogTrigger> : <DialogTrigger className="station-about__owner">
       <img src={ownerIcon} width={16} height={16} alt="" />
       {t('station_request_owner', language === 'tr' ? 'Bu radyonun sahibi misiniz?' :
         language === 'de' ? 'Gehört Ihnen dieser Sender?' : 'Are you the station owner?')}
-    </DialogTrigger>
-    {open && <Suspense fallback={null}><StationRequestDialog station={station} /></Suspense>}
+    </DialogTrigger>}
+    {open && <Suspense fallback={null}><StationRequestDialog station={station} suggest={suggest} /></Suspense>}
   </Dialog>;
 }
 const AdCarousel = lazy(() => import("@/components/ad-carousel").then(m => ({ default: m.AdCarousel })));
@@ -552,6 +555,8 @@ export default function StationDetails({ selectedCountry }: { selectedCountry?: 
         { name: stationTags[0], slug: stationTags[0] }, language) : undefined} />
   );
 
+  const shownDescription = stationEditorial?.summary ?? selectStationVisibleDescription(station, language, getStationCountryName(station, 'en'));
+  const requestStation = { ...station, description: shownDescription };
   const stationDetails = (
     <ul className="station-about__details">
       {stationFlag && <li>
@@ -712,7 +717,7 @@ export default function StationDetails({ selectedCountry }: { selectedCountry?: 
                       {isMobile && chatButton}
 
                       {/* Station Name + Vote Count Row */}
-                      <div className="mt-2 flex items-baseline gap-2 md:mt-[9px] md:gap-3">
+                      <div className="mt-2 flex items-center gap-2 md:mt-[9px] md:gap-3">
                         {/* Station Name - Figma: Mobile 16px/700 | Desktop 32px/500 - NO truncate */}
                         <h1 
                           className="text-white text-left text-base md:text-[32px] font-bold md:font-medium min-w-0 break-words leading-none md:leading-[38px]"
@@ -723,18 +728,14 @@ export default function StationDetails({ selectedCountry }: { selectedCountry?: 
                           {station.name}
                         </h1>
                         
-                        {isMobile ? (
-                          <VoteButton key={station._id} stationId={station._id} label={controlLabels.vote + ' · ' + totalVotes}
-                            appearance="plain" size="mobile" className="station-playing-vote station-vote-count">
-                            {formatVoteCount(totalVotes)}
-                          </VoteButton>
-                        ) : (
-                          <span className="station-vote-count" role="status" aria-atomic="true" title={String(totalVotes)}>
-                            <ThumbsUpIcon className="size-3" />
-                            <span aria-hidden="true">{formatVoteCount(totalVotes)}</span>
-                            <span className="sr-only">{totalVotes}</span>
-                          </span>
-                        )}
+                        <VoteButton key={station._id} stationId={station._id}
+                          label={controlLabels.vote + ' · ' + totalVotes}
+                          appearance="plain" className="station-playing-vote station-vote-count">
+                          {formatVoteCount(totalVotes)}
+                        </VoteButton>
+                        <span className="sr-only" role="status" aria-atomic="true">
+                          {totalVotes} {t('station_vote_total_label', language === 'tr' ? 'oy' : language === 'de' ? 'Stimmen' : 'votes')}
+                        </span>
                       </div>
 
                       {/* Now Playing Meta or Country - Figma: Mobile 14px/500 | Desktop 16px/500 */}
@@ -758,8 +759,6 @@ export default function StationDetails({ selectedCountry }: { selectedCountry?: 
                         title={controlLabels.share} aria-label={controlLabels.share}>
                         <img src={shareIcon} alt="" width={26} height={26} />
                       </button>
-                      {!isMobile && <VoteButton key={`vote-${station._id}`} stationId={station._id} label={controlLabels.vote}
-                        appearance="disc" className="station-playing-vote station-playing-vote-disc" />}
                     </div>
 
                   </div>
@@ -840,13 +839,16 @@ export default function StationDetails({ selectedCountry }: { selectedCountry?: 
           <section className="station-about" aria-labelledby="station-about-title">
             <div className="container station-about__layout">
               <div>
-                <h2 id="station-about-title" className="station-about__title">{t('station_about_station', 'About the station')}</h2>
+                <div className="station-about__heading">
+                  <h2 id="station-about-title" className="station-about__title">{t('station_about_station', 'About the station')}</h2>
+                  <StationRequestButton key={station._id} station={requestStation} suggest />
+                </div>
                 <div className="station-about__copy">
                   {isStationInformationPage(station) && (
                     <p className="station-intro mb-3">{getStationInformationCopy(language, station.name).intro}</p>
                   )}
                   <StationArticle
-                    text={stationEditorial?.summary ?? selectStationVisibleDescription(station, language, getStationCountryName(station, 'en'))}
+                    text={shownDescription}
                     expanded={isAboutExpanded}
                     onExpandedChange={setIsAboutExpanded}
                     moreLabel={t('general_more', 'more')}
@@ -855,7 +857,7 @@ export default function StationDetails({ selectedCountry }: { selectedCountry?: 
                 </div>
                 <div className="station-about__footer">
                   {stationDetails}
-                  {!isMobile && <StationRequestButton key={station._id} station={station} />}
+                  {!isMobile && <StationRequestButton key={station._id} station={requestStation} />}
                 </div>
               </div>
               <StationAppDownloads />
@@ -872,7 +874,7 @@ export default function StationDetails({ selectedCountry }: { selectedCountry?: 
           )}
           {isMobile && (
             <div className="container station-owner-footer">
-              <StationRequestButton key={station._id} station={station} />
+              <StationRequestButton key={station._id} station={requestStation} />
             </div>
           )}
 
@@ -1145,7 +1147,6 @@ export default function StationDetails({ selectedCountry }: { selectedCountry?: 
               </div>
             )}
           </div>
-          {stationEditorial && <StationEditorial content={stationEditorial} />}
           {!isMobile && <StationAppBanner />}
           {showAdvertisements && wideStationGrid && (
             <div className="container hidden xl:block pt-10 pb-8 xl:empty:hidden" data-ad-section="station-after-app">

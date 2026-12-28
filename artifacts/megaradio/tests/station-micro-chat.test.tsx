@@ -90,6 +90,15 @@ it('previews a GIF before sending and hides it during compact mode', async () =>
   const { rerender } = render(view(false));
   fireEvent.click(screen.getByRole('button', { name: 'Emoji / GIF' }));
   fireEvent.click(screen.getByRole('tab', { name: 'GIF' }));
+  const gif = await screen.findByRole('button', { name: 'GIF önizleme: Radio' });
+  const panel = gif.closest('.chat-media-picker');
+  expect(panel).not.toHaveAttribute('data-browsing-gifs');
+  fireEvent.scroll(gif.closest('.chat-gif-results')!, { target: { scrollTop: 2 } });
+  expect(panel).toHaveAttribute('data-browsing-gifs', 'true');
+  expect(fetch).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole('tab', { name: 'Emoji' }));
+  expect(panel).not.toHaveAttribute('data-browsing-gifs');
+  fireEvent.click(screen.getByRole('tab', { name: 'GIF' }));
   fireEvent.click(await screen.findByRole('button', { name: 'GIF önizleme: Radio' }));
   expect(screen.getByRole('img', { name: 'Radio' })).toHaveAttribute('src', media.url);
   expect(screen.getByRole('button', { name: 'Mesaj gönder' })).toBeEnabled();
@@ -98,5 +107,5 @@ it('previews a GIF before sending and hides it during compact mode', async () =>
   rerender(view(false));
   fireEvent.click(screen.getByRole('button', { name: 'GIF’i kaldır' }));
   expect(screen.queryByRole('img', { name: 'Radio' })).toBeNull();
-  expect(fetch).toHaveBeenCalledTimes(1);
+  expect(fetch).toHaveBeenCalledTimes(2);
 });
