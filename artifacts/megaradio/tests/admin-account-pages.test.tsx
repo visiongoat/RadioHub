@@ -223,6 +223,17 @@ it.each([[AdminUsers, { users: [], total: 0, totalPages: 1 }], [ApiKeys, { users
   } finally { sessionStorage.removeItem('_mrt_oat'); }
 });
 
+it('shows the sortable registration date in the member list and leaves other dates out', async () => {
+  const user = { _id: 'date-user', fullName: 'Test Member', email: 'dates@example.invalid',
+    createdAt: '2026-04-04T12:05:00Z', lastLoginAt: '2026-12-10T11:00:00Z', updatedAt: '2026-12-12T11:00:00Z' };
+  fetchMock.mockImplementation(async () => Response.json({ users: [user], total: 1, totalPages: 1 }));
+  mount(AdminUsers);
+  await screen.findByRole('cell', { name: user.email });
+  expect(screen.getByTestId('button-sort-created-at')).toBeTruthy();
+  expect(screen.getByRole('table').querySelector('time')?.dateTime).toBe(user.createdAt);
+  expect(screen.queryByRole('columnheader', { name: /Last login|Updated|Last update/i })).toBeNull();
+});
+
 it('downloads CSV with authentication and keeps export errors on the users page', async () => {
   const user = { _id: 'fixture', email: 'fixture@example.invalid', fullName: 'Test', favorites: 0, followers: 0 };
   const download = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
@@ -232,7 +243,9 @@ it('downloads CSV with authentication and keeps export errors on the users page'
   sessionStorage.setItem('_mrt_oat', 'fixture-session');
   try {
     fetchMock.mockImplementation(async (url: string) => url.includes('export.csv') ? new Response('email\nfixture@example.invalid', { headers: { 'content-type': 'text/csv' } }) : Response.json({ users: [user], total: 100, totalPages: 2 }));
-    mount(AdminUsers); await screen.findByText('fixture@example.invalid'); fireEvent.click(screen.getByRole('button', { name: 'Download filtered users as CSV' }));
+    mount(AdminUsers);
+    await screen.findByRole('cell', { name: 'fixture@example.invalid' });
+    fireEvent.click(screen.getByRole('button', { name: 'Download filtered users as CSV' }));
     await waitFor(() => expect(download).toHaveBeenCalledTimes(1));
     expect(create).toHaveBeenCalled();
     const call = fetchMock.mock.calls.find(call => String(call[0]).includes('export.csv'))!;
