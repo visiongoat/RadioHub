@@ -21,6 +21,8 @@ export interface UserSubscription {
 export interface UserProfile {
   profileGender?: 'female' | 'male' | 'other' | 'undisclosed' | null;
   deviceCountryCode?: string | null;
+  loginCountryCode?: string | null;
+  loginCountrySource?: 'device' | 'network' | 'history' | null;
   banned?: boolean;
   profileCountryCode?: string | null;
   _id: string;
@@ -33,6 +35,7 @@ export interface UserProfile {
   avatar?: string;
   profilePicture?: string;
   authProvider?: string;
+  signInChannel?: 'web' | 'mobile' | 'tv' | 'desktop' | null;
   googleId?: string;
   followers?: number;
   favorites?: number;
@@ -55,21 +58,56 @@ export const planNames: Record<string, string> = {
   premium_lifetime: 'Premium · Lifetime',
 };
 
-export function MemberAvatar({ user, large }: { user: Partial<UserProfile>; large?: boolean }) {
+export function signInLabel(user: Partial<UserProfile>) {
+  const provider = (user.authProvider || 'email').toLowerCase();
+  const method = provider === 'email' ? 'mail' : provider;
+  const channels = new Set((user.devices ?? []).map(device => {
+    if (['iphone', 'ipad', 'ios', 'android', 'android-tablet', 'mobile'].includes(device)) return 'mobile';
+    if (['tvos', 'androidtv', 'firetv', 'tizen', 'webos', 'tv'].includes(device)) return 'tv';
+    if (['macos', 'windows', 'desktop'].includes(device)) return 'desktop';
+    return device === 'web' ? 'web' : undefined;
+  }).filter(Boolean));
+  // Older accounts may only have a device history. Never guess from a
+  // provider (Apple/Google also work in browsers) or choose a random device.
+  const channel = user.signInChannel || (channels.size === 1 ? [...channels][0] : null);
+  return channel ? channel + ' - ' + method : method;
+}
+
+export type MemberPresence = 'online' | 'active';
+
+export function MemberAvatar({ user, large, presence }: {
+  user: Partial<UserProfile>; large?: boolean; presence?: MemberPresence;
+}) {
   const name = user.fullName || user.username || user.email || 'User';
   const initials = name.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase();
-  return <Avatar className={large ? 'size-20 text-2xl' : 'size-8 text-xs'}>
-    <AvatarImage src={user.avatar || user.profilePicture || undefined} alt="" referrerPolicy="no-referrer" />
-    <AvatarFallback className="bg-[#ea348c] font-semibold text-white">{initials}</AvatarFallback>
-  </Avatar>;
+  const label = presence === 'online' ? 'Online now' : 'Active in the last 90 seconds';
+  return <span className="relative inline-flex shrink-0">
+    <Avatar className={large ? 'size-20 text-2xl' : 'size-8 text-xs'}>
+      <AvatarImage src={user.avatar || user.profilePicture || undefined} alt="" referrerPolicy="no-referrer" />
+      <AvatarFallback className="bg-[#ea348c] font-semibold text-white">{initials}</AvatarFallback>
+    </Avatar>
+    {presence && user.isActive !== false && !user.banned &&
+      <span role="img" aria-label={label} title={label}
+        className={'absolute rounded-full border-2 border-white bg-emerald-500 ' +
+          (large ? 'bottom-0.5 right-0.5 size-4' : '-bottom-0.5 -right-0.5 size-3')} />}
+  </span>;
+}
+
+function countryHint(user: UserProfile) {
+  const { loginCountryCode, loginCountrySource } = user;
+  if (loginCountryCode && loginCountrySource === 'device') return [loginCountryCode, 'Device region'];
+  if (loginCountryCode && loginCountrySource === 'network') return [loginCountryCode, 'Login network'];
+  if (user.profileCountryCode) return [user.profileCountryCode, 'Profile'];
+  if (user.deviceCountryCode) return [user.deviceCountryCode, 'Mobile device'];
+  if (loginCountryCode && loginCountrySource === 'history') return [loginCountryCode, 'Past login network'];
+  return [];
 }
 
 export function MemberCountry({ user, full }: { user: UserProfile; full?: boolean }) {
   const [unavailable, setUnavailable] = useState<string>();
-  const code = user.profileCountryCode || user.deviceCountryCode;
+  const [code, source] = countryHint(user);
   if (!code || !/^[A-Z]{2}$/.test(code)) return <span aria-label="Country unknown">—</span>;
   const name = new Intl.DisplayNames(['en'], { type: 'region' }).of(code) || code;
-  const source = user.profileCountryCode ? 'Profile' : 'Mobile device';
   return <span title={name + ' · ' + source} className="inline-flex items-center gap-2 align-middle font-medium">
     {unavailable === code
       ? <span aria-hidden="true">{String.fromCodePoint(...[...code].map(letter => 0x1f1e6 + letter.charCodeAt(0) - 65))}</span>
