@@ -1,4 +1,5 @@
 import type { Express } from "express";
+import { Readable } from "node:stream";
 import { logger } from "../utils/logger";
 import { validateOutboundUrl } from "../utils/safe-fetch";
 
@@ -743,8 +744,23 @@ export function registerStreamProxyRoutes(app: Express, deps: any) {
       res.setHeader('Accept-Ranges', 'bytes');
       res.setHeader('Connection', 'close');
       
+      // Some stations require a player UA, but some CDNs send VLC to an
+      // icyx:// transport that an HTTP proxy cannot use. Retry the *same*
+      // URL once as MegaRadio, never the icyx target. Both paths below
+      // revalidate this URL and count the retry against the redirect limit.
+      const vlcAgent = 'VLC/3.0.20 LibVLC/3.0.20';
+      let streamAgent = vlcAgent;
+      const nextStreamUrl = (current: string, location: string): string => {
+        const redirect = new URL(location, current);
+        if (redirect.protocol === 'icyx:' && streamAgent === vlcAgent) {
+          streamAgent = 'MegaRadio/1.0';
+          return current;
+        }
+        return redirect.toString();
+      };
+
       if (isShoutcast) {
-        logger.log('📻 SHOUTCAST DETECTED: Using native HTTP with VLC-style headers');
+        logger.log('📻 SHOUTCAST DETECTED: Using native HTTP');
         const http = await import('http');
         const https = await import('https');
         const urlModule = await import('url');
@@ -794,7 +810,7 @@ export function registerStreamProxyRoutes(app: Express, deps: any) {
             path: parsedUrl.pathname + parsedUrl.search,
             method: 'GET',
             headers: {
-              'User-Agent': 'VLC/3.0.20 LibVLC/3.0.20',
+              'User-Agent': streamAgent,
               'Accept': '*/*',
               'Icy-MetaData': '0',
               'Connection': 'close'
@@ -807,7 +823,7 @@ export function registerStreamProxyRoutes(app: Express, deps: any) {
               // SSRF: re-validate redirect target — a malicious origin could
               // 302 us into 169.254.169.254 or other internal addresses.
               const nextUrl = (() => {
-                try { return new urlModule.URL(proxyRes.headers.location!, targetUrl).toString(); }
+                try { return nextStreamUrl(targetUrl, proxyRes.headers.location!); }
                 catch { return null; }
               })();
               if (!nextUrl) {
@@ -842,7 +858,7 @@ export function registerStreamProxyRoutes(app: Express, deps: any) {
               res.setHeader('Content-Type', contentType);
               res.setHeader('Cache-Control', 'no-cache');
               res.setHeader('Transfer-Encoding', 'chunked');
-              logger.log(`✅ Shoutcast VLC streaming: ${contentType}`);
+              logger.log(`✅ Shoutcast streaming: ${contentType}`);
             }
 
             let lastDataTime = Date.now();
@@ -914,7 +930,7 @@ export function registerStreamProxyRoutes(app: Express, deps: any) {
         // origin could 30x us into 169.254.169.254 / internal IPs otherwise.
         let currentUrl = originalUrl;
         const MAX_REDIRECTS = 5;
-        let lastRes: Response | null = null;
+        let lastRes: Awaited<ReturnType<typeof fetch>>;
         for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
           const guard = await validateOutboundUrl(currentUrl, {
             allowHttp: true,
@@ -923,32 +939,29 @@ export function registerStreamProxyRoutes(app: Express, deps: any) {
           if (!guard.ok) {
             throw new Error(`Stream redirect blocked by SSRF guard: ${guard.reason}`);
           }
-          // Always present as a media player UA. Forwarding the browser UA
-          // causes some origins (e.g. stream.zeno.fm) to reject us with HTTP
-          // 401 because they gate streaming behind "real player" checks.
-          // VLC is accepted by virtually every Shoutcast/Icecast/CDN host.
-          lastRes = await (fetch as any)(currentUrl, {
+          lastRes = await fetch(currentUrl, {
             signal: controller.signal,
             redirect: 'manual',
             headers: {
-              'User-Agent': 'VLC/3.0.20 LibVLC/3.0.20',
+              'User-Agent': streamAgent,
               'Accept': 'audio/*, application/vnd.apple.mpegurl, */*',
               'Connection': 'close',
               ...(req.headers.range && { 'Range': req.headers.range as string })
             }
           });
-          if (lastRes!.status >= 300 && lastRes!.status < 400) {
-            const loc = lastRes!.headers.get('location');
+          if (lastRes.status >= 300 && lastRes.status < 400) {
+            // node-fetch returns a Node Readable, not a Web ReadableStream.
+            if (lastRes.body instanceof Readable) lastRes.body.destroy();
+            const loc = lastRes.headers.get('location');
             if (!loc) break;
             if (hop === MAX_REDIRECTS) {
               throw new Error('Stream redirect: too many hops');
             }
             try {
-              currentUrl = new URL(loc, currentUrl).toString();
+              currentUrl = nextStreamUrl(currentUrl, loc);
             } catch {
               throw new Error('Stream redirect: malformed Location');
             }
-            try { await (lastRes!.body as any)?.cancel?.(); } catch {}
             continue;
           }
           break;
