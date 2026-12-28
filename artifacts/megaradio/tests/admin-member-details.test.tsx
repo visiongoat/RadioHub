@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, expect, it, vi } from 'vitest';
 import { AdminMemberDetails } from '../src/pages/admin/admin-member-details';
-import { MemberCountry, getSubscriptionBadge } from '../src/pages/admin/admin-member-ui';
+import { MemberAvatar, MemberCountry, signInLabel, getSubscriptionBadge } from '../src/pages/admin/admin-member-ui';
 
 const member = {
   _id: 'demo', username: 'test', email: 'member@example.invalid', fullName: 'Test Member',
@@ -21,6 +21,19 @@ function mount(overrides = {}) {
   </QueryClientProvider>);
   return request;
 }
+
+it('distinguishes OS region, login network and historical hints from residence', () => {
+  render(<>
+    <MemberCountry user={{ ...member, loginCountryCode: 'NL', loginCountrySource: 'device' }} />
+    <MemberCountry user={{ ...member, loginCountryCode: 'DE', loginCountrySource: 'network' }} full />
+    <MemberCountry user={{ _id: 'older', loginCountryCode: 'BE', loginCountrySource: 'history' }} />
+    <MemberCountry user={{ _id: 'missing' }} />
+  </>);
+  expect(screen.getByText('NL')).toHaveAttribute('title', 'Netherlands · Device region');
+  expect(screen.getByText('Germany')).toHaveTextContent('Germany · Login network');
+  expect(screen.getByText('BE')).toHaveAttribute('title', 'Belgium · Past login network');
+  expect(screen.getByLabelText('Country unknown')).toHaveTextContent('—');
+});
 
 it('prefers the profile flag, labels device fallback and separates active plan badges', () => {
   render(<>
@@ -63,4 +76,23 @@ it('protects existing access from accidental replacement', async () => {
   fireEvent.click(await screen.findByText('Assign product'));
   expect(screen.getByText(/Check the existing plan/)).toBeVisible();
   expect(screen.queryByText('Confirm assignment')).toBeNull();
+});
+
+it('pairs the sign-in channel and method without guessing from a provider or mixed history', () => {
+  expect(signInLabel({ devices: ['iphone'], authProvider: 'Apple' })).toBe('mobile - apple');
+  expect(signInLabel({ devices: ['web'], authProvider: 'email' })).toBe('web - mail');
+  expect(signInLabel({ devices: ['iphone', 'web'], signInChannel: 'web', authProvider: 'apple' })).toBe('web - apple');
+  expect(signInLabel({ devices: ['iphone', 'web'], authProvider: 'apple' })).toBe('apple');
+  expect(signInLabel({ devices: ['android', 'ipad'], authProvider: 'google' })).toBe('mobile - google');
+});
+
+it('distinguishes online, recent and inactive accounts without showing a stale dot', () => {
+  const { rerender } = render(<MemberAvatar user={member} />);
+  expect(screen.queryByTitle('Online now')).toBeNull();
+  rerender(<MemberAvatar user={member} presence="online" />);
+  expect(screen.getByLabelText('Online now')).toBeVisible();
+  rerender(<MemberAvatar user={member} presence="active" />);
+  expect(screen.getByLabelText('Active in the last 90 seconds')).toBeVisible();
+  rerender(<MemberAvatar user={{ ...member, banned: true }} presence="online" />);
+  expect(screen.queryByTitle('Online now')).toBeNull();
 });

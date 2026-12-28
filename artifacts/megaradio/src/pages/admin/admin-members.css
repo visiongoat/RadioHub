@@ -35,20 +35,22 @@
   box-shadow: -1px 0 #f1f5f9;
 }
 .member-list th:last-child, .member-list tr:hover td:last-child { background: #f9fafb; }
-.member-list :is(.member-handle, .member-inline-email, .member-inline-devices, .member-created-label) { display: none; }
+.member-list :is(.member-handle, .member-inline-email, .member-created-label) { display: none; }
 .member-sort { display: none; }
-@container (max-width: 1111px) {
+@container (max-width: 1177px) {
   .member-list .member-handle { display: block; }
   .member-list tr > :nth-last-child(2) { display: none; }
   .member-list table { min-width: 0 !important; }
 }
-@container (min-width: 796px) and (max-width: 1006px) {
+@container (min-width: 796px) and (max-width: 1072px) {
   .member-list :is([data-column-key="email"], .member-email) { display: none; }
   .member-list .member-inline-email { display: block; }
 }
-@container (min-width: 796px) and (max-width: 876px) {
+@container (min-width: 796px) and (max-width: 942px) {
   .member-list :is([data-column-key="devices"], .member-devices) { display: none; }
-  .member-list .member-inline-devices { display: block; }
+}
+@container (min-width: 796px) and (max-width: 856px) {
+  .member-list :is([data-column-key="followers"], tr > td:nth-child(5)) { display: none; }
 }
 @container (max-width: 795px) {
   .member-sort { display: flex; align-items: center; gap: 10px; font-size: 14px; padding-bottom: 12px; }
@@ -60,10 +62,14 @@
   .member-list tr > td.member-email { display: block; grid-row: 2; grid-column: 1 / -1; color: #64748b; }
   .member-list tr > td.member-country { display: block; grid-row: 3; grid-column: 1; }
   .member-list tr > td.member-tier { display: block; grid-row: 3; grid-column: 2; text-align: right; }
-  .member-list tr > td.member-created { display: block; grid-row: 4; grid-column: 1 / -1; color: #475569; }
+  .member-list tr > td.member-sign-in { display: block; grid-row: 4; grid-column: 1 / -1; justify-self: end; }
+  .member-list tr > td.member-created { display: block; grid-row: 4; grid-column: 1 / -1; justify-self: start; color: #475569; }
   .member-list .member-created-label { display: inline; color: #64748b; }
   .member-list tr > td:last-child { display: block; grid-row: 1; grid-column: 2; position: static; box-shadow: none; }
   .member-list td:last-child button { width: 32px; height: 32px; }
+}
+@container (max-width: 300px) {
+  .member-list tr > td.member-sign-in { grid-row: 5; justify-self: start; }
 }
 @media (max-width: 639px) {
   .member-page > div > div { padding-inline: 14px; }
