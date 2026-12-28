@@ -708,6 +708,13 @@
       "when": 1798416000000,
       "tag": "0102_station_request_changes",
       "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1798502400000,
+      "tag": "0103_login_device_country",
+      "breakpoints": true
     }
   ]
 }

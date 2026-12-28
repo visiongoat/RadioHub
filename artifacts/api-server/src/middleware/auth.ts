@@ -1,3 +1,4 @@
+import { noteMemberActivity } from '../auth/member-presence';
 import { logger } from '../utils/logger';
 import { createAuthToken, findActiveAuthToken } from '../data/auth-token-store';
 import { pgFindUserById } from '../data/postgres-user-store';
@@ -24,6 +25,7 @@ export const requireAuth: MiddlewareFn = async (req, res, next) => {
     req.session.userId = user._id;
     req.session.user = { ...req.session.user,userId:user._id };
     req.user = user;
+    noteMemberActivity(String(user._id));
     return next();
   } catch (err) {
     logger.error('requireAuth fatal error:', err);

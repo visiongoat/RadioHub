@@ -27,6 +27,8 @@ function webProfileCountry(location: unknown) {
 export function adminMemberSummary(user: any) {
   const [firstName, ...rest] = (user.fullName || 'User').split(' ');
   const profile = adminProfileDiscovery(user);
+  const loginCountry = ['device', 'network', 'history'].includes(user.loginCountrySource)
+    ? normalizeVisitorCountry(user.loginCountryCode) : null;
   const sub = user.subscription;
   return {
     _id: user._id, email: user.email, fullName: user.fullName || '',
@@ -35,6 +37,9 @@ export function adminMemberSummary(user: any) {
     ...profile,
     profileCountryCode: normalizeVisitorCountry(profile.profileCountryCode) ?? webProfileCountry(user.location),
     deviceCountryCode: normalizeVisitorCountry(user.deviceCountryCode),
+    loginCountryCode: loginCountry,
+    loginCountrySource: loginCountry ? user.loginCountrySource : null,
+    signInChannel: user.signInChannel ?? null,
     authProvider: user.authProvider || 'email', username: user.username || null,
     devices: user.devices || [], googleId: user.googleId || '',
     followers: user.followersCount || 0, favorites: user.favoriteCount || 0,

@@ -1,3 +1,4 @@
+import { observeLoginDevice } from '../auth/admin-device-history';
 import { randomBytes, createHmac } from 'node:crypto';
 import type { Express } from 'express';
 import { rateLimit } from 'express-rate-limit';
@@ -117,6 +118,7 @@ export function registerFacebookAuthRoutes(app: Express, deps: { generateAuthTok
       }
       await new Promise<void>((resolve, reject) => req.login(user, (err: any) => err ? reject(err) : resolve()));
       await new Promise<void>((resolve, reject) => req.session.save((err: any) => err ? reject(err) : resolve()));
+      void observeLoginDevice(user._id, req, 'web');
       res.redirect(buildGoogleSessionRedirect(frontend, flow.returnTo, '').replace('success=google_login', 'success=facebook_login'));
     } catch (error: any) {
       failure(['facebook_account_link_required', 'account_inactive'].includes(error?.message) ? error.message : 'facebook_auth_failed');
@@ -130,6 +132,7 @@ export function registerFacebookAuthRoutes(app: Express, deps: { generateAuthTok
       const user = userId && await pgFindUserById(userId);
       if (!user || user.status !== 'active' || user.isActive === false) return void res.status(401).json({ error: 'Sign-in expired. Please try again.' });
       const token = await deps.generateAuthToken(user._id, 'mobile');
+      void observeLoginDevice(user._id, req, 'mobile');
       res.json({ success: true, token, user: { _id: user._id, ...publicUserIdentity(user), email: user.email, role: user.role, slug: user.slug } });
     } catch {
       res.status(503).json({ error: 'Facebook sign-in unavailable. Please try again.' });

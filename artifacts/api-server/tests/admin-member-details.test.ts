@@ -2,6 +2,33 @@ import { it } from 'node:test';
 import assert from 'node:assert/strict';
 import { adminMemberSummary } from '../src/utils/admin-profile-discovery';
 import { adminMemberProduct } from '../src/utils/admin-member-product';
+import { memberPresence, noteMemberActivity } from '../src/auth/member-presence';
+import { loginCountry, networkCountry } from '../src/auth/admin-device-history';
+import type { Request } from 'express';
+
+it('uses native region or trusted login network without inferring from language, requests or stations', () => {
+  const headers: Record<string, unknown> = {
+    'accept-language': 'de-AT', 'x-country-code': 'GR', 'x-megaradio-region': 'TR',
+    'cf-ipcountry': 'de', 'cf-connecting-ip': '8.8.8.8'
+  };
+  const req = { headers, socket: { remoteAddress: '10.1.1.2' }, app: { get: () => () => true },
+    body: { country: 'UK' } } as unknown as Request;
+  assert.deepEqual(loginCountry(req), { source: 'network', code: 'DE' });
+  headers['x-megaradio-platform'] = 'ios';
+  assert.deepEqual(loginCountry(req), { source: 'device', code: 'TR' });
+  headers['x-megaradio-platform'] = 'android';
+  headers['x-megaradio-region'] = 'at';
+  assert.deepEqual(loginCountry(req), { source: 'device', code: 'AT' });
+  headers['x-megaradio-region'] = 'XX';
+  assert.deepEqual(loginCountry(req), { source: 'network', code: 'DE' });
+  headers['cf-ipcountry'] = 'T1';
+  assert.equal(loginCountry(req), null);
+  headers['cf-ipcountry'] = 'TR';
+  delete headers['cf-connecting-ip'];
+  assert.equal(loginCountry(req), null);
+  assert.equal(adminMemberSummary({ loginCountryCode: 'ZZ', loginCountrySource: 'device' }).loginCountryCode, null);
+  assert.equal(adminMemberSummary({ loginCountryCode: 'DE', loginCountrySource: 'station' }).loginCountryCode, null);
+});
 
 it('keeps profile countries distinct from mobile reports and never guesses from a language or radio', () => {
   const member = adminMemberSummary({
@@ -33,4 +60,21 @@ it('grants No Ads for one year and clamps premium expiry to the last calendar da
   for (const invalid of ['none', 'premium_lifetime', 'unknown', { plan: 'remove_ads' }]) {
     assert.equal(adminMemberProduct(invalid), null);
   }
+});
+
+it('looks up direct public IPv4 locally and ignores non-public or malformed addresses', () => {
+  for (const ip of ['bad', 'localhost', '127.0.0.1', '::ffff:10.2.3.4', '100.65.1.1', '192.0.2.2', '::1'])
+    assert.equal(networkCountry(ip), null);
+  const req = { headers: {}, ip: '::ffff:8.8.8.8' } as unknown as Request;
+  assert.deepEqual(loginCountry(req), { source: 'network', code: 'US' });
+});
+
+it('limits presence to requested IDs, prioritizes connections and expires activity', () => {
+  noteMemberActivity('alice', 1000);
+  noteMemberActivity('bob', 1000);
+  noteMemberActivity('not-on-page', 1000);
+  const connected = (id: string) => id === 'alice';
+  const page = ['alice', 'bob', 'bob', 'inactive'];
+  assert.deepEqual(memberPresence(page, connected, 90999), { online: ['alice'], active: ['bob'] });
+  assert.deepEqual(memberPresence(page, connected, 91000), { online: ['alice'], active: [] });
 });

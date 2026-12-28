@@ -1,5 +1,10 @@
 import { getPostgresPool } from "../postgres-runtime";
-import { classifyVisitorContext } from "../middleware/visitor-client-context";
+import type { Request } from "express";
+import { classifyVisitorContext, normalizeVisitorCountry } from "../middleware/visitor-client-context";
+import { isIPv4 } from 'node:net';
+import ip3country from 'ip3country';
+import { noteMemberActivity } from './member-presence';
+import { normalizeVisitorIp, visitorAddress } from "../middleware/unique-visitor-tracking";
 import { logger } from "../utils/logger";
 
 export function loginDevice(headers: Record<string, unknown>, tokenType?: string, platform?: unknown): string | null {
@@ -23,27 +28,70 @@ export function loginDevice(headers: Record<string, unknown>, tokenType?: string
   return tokenType === "mobile" ? "mobile" : null;
 }
 
-// Record coarse platform families only. Throttle repeated session checks and
-// keep telemetry failure independent of authentication.
-const recentlyObserved = new Map<string, number>();
-export function observeLoginDevice(userId: string, headers: Record<string, unknown>, tokenType?: string, platform?: unknown) {
-  const device = loginDevice(headers, tokenType, platform);
+// Local IP2Location LITE lookup. No address is sent to a geolocation API.
+// Never treat a private, documentation or carrier NAT address as a country.
+export function networkCountry(value: unknown): string | null {
+  const ip = normalizeVisitorIp(value);
+  if (!ip || !isIPv4(ip)) return null;
+  const [a, b, c] = ip.split('.').map(Number);
+  if (a === 0 || a === 10 || a === 127 || a >= 224 ||
+      (a === 100 && b >= 64 && b < 128) || (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b < 32) || (a === 192 && (b === 168 || (b === 0 && (c === 0 || c === 2)))) ||
+      (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) ||
+      (a === 203 && b === 0 && c === 113)) return null;
+  ip3country.init();
+  return normalizeVisitorCountry(ip3country.lookupStr(ip));
+}
+
+// The app reports an OS region, not GPS or a confirmed residence. Older
+// clients and browsers can use the same validated edge as visitor reporting.
+export function loginCountry(req: Request) {
+  const platform = req.headers["x-megaradio-platform"];
+  if (platform === "ios" || platform === "android") {
+    const region = normalizeVisitorCountry(req.headers["x-megaradio-region"]);
+    if (region) return { code: region, source: "device" as const };
+  }
+  const address = visitorAddress(req);
+  const code = address?.countryCode == null
+    ? networkCountry(address?.ip) : normalizeVisitorCountry(address.countryCode);
+  return code ? { code, source: "network" as const } : null;
+}
+
+// Throttle repeated session checks without suppressing a newly available
+// country. Keep observation failures independent of authentication.
+const recentlyObserved = new Map<string, { at: number; hint: string }>();
+export async function observeLoginDevice(userId: string, req: Request, tokenType?: string, platform?: unknown) {
+  noteMemberActivity(userId);
+  const device = loginDevice(req.headers, tokenType, platform);
   if (!device) return;
+  const country = loginCountry(req);
   const key = `${userId}:${device}`;
+  const hint = country ? `${country.source}:${country.code}` : "";
   const now = Date.now();
-  if ((recentlyObserved.get(key) || 0) > now - 60 * 60 * 1000) return;
+  const last = recentlyObserved.get(key);
+  if (last && last.at > now - 60 * 60 * 1000 && (!hint || last.hint === hint)) return;
   if (recentlyObserved.size >= 10000) {
     const oldest = recentlyObserved.keys().next().value;
     if (oldest) recentlyObserved.delete(oldest);
   }
   recentlyObserved.delete(key);
-  recentlyObserved.set(key, now);
-  void getPostgresPool().query(`INSERT INTO user_login_devices(user_id, device, last_seen_at)
-    VALUES ($1,$2,now())
-    ON CONFLICT (user_id,device) DO UPDATE SET last_seen_at=EXCLUDED.last_seen_at
-    WHERE user_login_devices.last_seen_at < EXCLUDED.last_seen_at - interval '1 hour'`, [userId, device])
-    .catch((error: unknown) => {
-      recentlyObserved.delete(key);
-      logger.warn({ err: error }, "Could not record authenticated device");
-    });
+  const observation = { at: now, hint };
+  recentlyObserved.set(key, observation);
+  try {
+    await getPostgresPool().query(`INSERT INTO user_login_devices AS d
+      (user_id,device,last_seen_at,country_code,country_source,country_seen_at)
+    VALUES ($1,$2,now(),$3,$4,CASE WHEN $3::text IS NOT NULL THEN now() END)
+    ON CONFLICT (user_id,device) DO UPDATE SET
+      last_seen_at=EXCLUDED.last_seen_at,
+      country_code=COALESCE(EXCLUDED.country_code,d.country_code),
+      country_source=COALESCE(EXCLUDED.country_source,d.country_source),
+      country_seen_at=COALESCE(EXCLUDED.country_seen_at,d.country_seen_at)
+    WHERE d.last_seen_at < EXCLUDED.last_seen_at - interval '1 hour'
+       OR (EXCLUDED.country_code IS NOT NULL AND (d.country_code,d.country_source)
+           IS DISTINCT FROM (EXCLUDED.country_code,EXCLUDED.country_source))`,
+    [userId, device, country?.code ?? null, country?.source ?? null]);
+  } catch (error) {
+    if (recentlyObserved.get(key) === observation) recentlyObserved.delete(key);
+    logger.warn({ err: error }, "Could not record authenticated device");
+  }
 }

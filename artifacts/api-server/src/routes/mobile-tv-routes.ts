@@ -1,3 +1,4 @@
+import { observeLoginDevice } from '../auth/admin-device-history';
 import {parseTvDeviceCommand} from '../utils/tv-device-command';
 import type { Express } from "express";
 import { stationVisibilityFields } from '../utils/station-visibility';
@@ -254,10 +255,11 @@ If you have any questions about this privacy policy or our data practices, pleas
 
       const user: any = await pgFindUserById(tokenDoc.userId);
 
-      if (!user) {
+      if (!user || ['inactive','suspended','banned','deleted'].includes(user.status) || user.isActive === false) {
         return void res.json({ authenticated: false, user: null });
       }
 
+      void observeLoginDevice(String(user._id), req, tokenDoc.deviceType || 'mobile');
       const followState = await pgUserFollowCounts(String(user._id));
       const actualFollowersCount = followState.followersCount;
       const actualFollowingCount = followState.followingCount;

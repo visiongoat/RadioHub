@@ -8,7 +8,7 @@ import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { DEVICE_LABELS, MemberAvatar, MemberCountry, getSubscriptionBadge, planNames, type UserProfile } from './admin-member-ui';
+import { DEVICE_LABELS, MemberAvatar, MemberCountry, getSubscriptionBadge, planNames, signInLabel, type MemberPresence, type UserProfile } from './admin-member-ui';
 
 type Details = UserProfile & {
   role: string;
@@ -44,13 +44,13 @@ function duration(seconds = 0) {
   return minutes ? `${minutes}m ${Math.floor(seconds % 60)}s` : `${Math.floor(seconds)}s`;
 }
 
-function Profile({ member }: { member: Details }) {
+function Profile({ member, presence }: { member: Details; presence?: MemberPresence }) {
   const sub = member.subscription;
   const fields: [string, ReactNode][] = [
     ['Full name', member.fullName], ['Email', member.email],
     ['Username', member.username && '@' + member.username], ['Country', <MemberCountry user={member} full />],
     ['Registered', dateTime(member.createdAt)], ['Last login', dateTime(member.lastLoginAt)],
-    ['Sign-in method', member.authProvider], ['Devices', member.devices?.map(d => DEVICE_LABELS[d] || d).join(', ')],
+    ['Sign-in method', signInLabel(member)], ['Devices', member.devices?.map(d => DEVICE_LABELS[d] || d).join(', ')],
     ['Email verified', member.emailVerified ? 'Yes' : 'No'], ['Profile', member.publicProfile ? 'Public' : 'Private'],
     ['Plan', subscriptionAccess(sub).active ? planNames[sub!.plan] : 'Free'], ['Access ends', sub?.plan === 'premium_lifetime' ? 'Lifetime' : dateTime(sub?.expiresAt)],
     ['Plan source', sub?.platform], ['Plan started', dateTime(sub?.startedAt)],
@@ -60,11 +60,10 @@ function Profile({ member }: { member: Details }) {
   if (member.bio) fields.push(['Bio', member.bio]);
   return <>
     <div className="flex flex-col items-center gap-3 px-4 py-6">
-      <MemberAvatar user={member} large />
+      <MemberAvatar user={member} large presence={presence} />
       <div className="flex flex-wrap items-center justify-center gap-2">
-        <span className={'inline-flex items-center gap-1.5 text-sm font-medium ' + (member.isActive ? 'text-emerald-700' : 'text-red-700')}>
-          <span className="size-2 rounded-full bg-current" />
-          {member.banned ? 'Banned' : member.isActive ? 'Active' : 'Inactive'}
+        <span className={'inline-flex items-center gap-1.5 text-sm font-medium ' + (member.isActive ? 'text-slate-600' : 'text-red-700')}>
+          {member.banned ? 'Banned' : member.isActive ? 'Account active' : 'Inactive'}
         </span>
         {getSubscriptionBadge(sub)}
       </div>
@@ -240,7 +239,7 @@ function MemberHistory({ member, section }: { member: Details; section: Section 
   </div>;
 }
 
-export function AdminMemberDetails({ id, onBack }: { id: string; onBack: () => void }) {
+export function AdminMemberDetails({ id, onBack, presence }: { id: string; presence?: MemberPresence; onBack: () => void }) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     heading.current?.focus({ preventScroll: true });
@@ -273,7 +272,7 @@ export function AdminMemberDetails({ id, onBack }: { id: string; onBack: () => v
             </div>
             <MemberActions member={member} />
           </div>
-          <TabsContent value="profile" className="mt-0"><Profile member={member} /></TabsContent>
+          <TabsContent value="profile" className="mt-0"><Profile member={member} presence={presence} /></TabsContent>
           {sections.map(([key]) => <TabsContent key={key} value={key} className="mt-0">
             <MemberHistory member={member} section={key} />
           </TabsContent>)}
