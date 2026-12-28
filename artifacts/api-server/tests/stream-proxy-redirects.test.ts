@@ -10,22 +10,31 @@ const app = express();
 const server = app.listen(0, '127.0.0.1');
 let local: string;
 const standard = 'http://radio.test';
+const cdn = 'https://fixture.streamabc.net';
+const lookalike = 'https://fake-streamabc.net';
 const calls: { path: string; ua: string; range?: string }[] = [];
 const checks: string[] = [];
 mock.module(new URL('../src/utils/safe-fetch.ts', import.meta.url).href, {
   namedExports: {
     validateOutboundUrl: async (target: string) => {
       checks.push(target);
-      return [local, standard].includes(new URL(target).origin)
+      return [local, standard, cdn, lookalike].includes(new URL(target).origin)
         ? { ok: true, url: new URL(target) } : { ok: false, reason: 'blocked' };
     },
   },
 });
 mock.module('node-fetch', {
   defaultExport: (target: string, opts: Parameters<typeof nodeFetch>[1]) => {
-    assert.equal(new URL(target).origin, standard);
+    const { origin, pathname, search } = new URL(target);
+    assert.ok([standard, cdn, lookalike].includes(origin));
     assert.equal(opts?.redirect, 'manual');
-    return nodeFetch(local + target.slice(standard.length), opts);
+    if (origin === cdn) {
+      const agent = opts?.agent;
+      assert.equal(typeof agent === 'function' && agent(new URL(target)), false);
+    } else {
+      assert.ok(!opts?.insecureHTTPParser);
+    }
+    return nodeFetch(local + pathname + search, opts);
   },
 });
 const { registerStreamProxyRoutes, getActiveStreamCount, getStreamRegistrySize } =
@@ -39,6 +48,10 @@ before(async () => {
     const ua = req.get('user-agent') ?? '';
     calls.push({ path: req.originalUrl, ua, range: req.get('range') });
     const mode = req.params.mode;
+    if (mode === 'lf') {
+      // Mirror StreamABC's LF-only status line and headers on a local socket.
+      return res.socket!.end('HTTP/1.1 200 OK\nContent-Type: audio/mpeg\nConnection: close\nContent-Length: 7\n\nfixture');
+    }
     if (mode === 'start') return res.redirect('/fixture/live?sig=a%2Bb');
     if (mode === 'blocked') return res.redirect('https://untrusted.invalid/stream');
     if (mode === 'loop' || (mode === 'live' && ua.startsWith('VLC/'))) {
@@ -82,3 +95,11 @@ for (const transport of ['direct', 'shoutcast']) {
     assert.match(calls[0].ua, /^VLC\//);
   });
 }
+
+test('StreamABC accepts LF-only responses on a fresh socket without affecting other hosts', async () => {
+  assert.deepEqual(await stream(cdn, 'lf'), { status: 200, body: 'fixture' });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].ua, 'MegaRadio/1.0');
+  assert.equal((await stream(lookalike, 'ok')).status, 200);
+  assert.match(calls[0].ua, /^VLC\//);
+});

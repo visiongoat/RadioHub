@@ -939,11 +939,16 @@ export function registerStreamProxyRoutes(app: Express, deps: any) {
           if (!guard.ok) {
             throw new Error(`Stream redirect blocked by SSRF guard: ${guard.reason}`);
           }
+          // StreamABC serves LF-only HTTP status lines and redirects VLC to
+          // icyx. Scope compatibility to a validated CDN hop on a standard
+          // port. Never pool that socket or carry the parser to another hop.
+          const streamAbc = !guard.url.port && guard.url.hostname.endsWith('.streamabc.net');
           lastRes = await fetch(currentUrl, {
+            ...(streamAbc && { insecureHTTPParser: true, agent: () => false as const }),
             signal: controller.signal,
             redirect: 'manual',
             headers: {
-              'User-Agent': streamAgent,
+              'User-Agent': streamAbc ? 'MegaRadio/1.0' : streamAgent,
               'Accept': 'audio/*, application/vnd.apple.mpegurl, */*',
               'Connection': 'close',
               ...(req.headers.range && { 'Range': req.headers.range as string })
