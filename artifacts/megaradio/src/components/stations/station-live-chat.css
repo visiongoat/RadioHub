@@ -46,7 +46,15 @@
 .station-chat__menu { z-index: 55; background: #161616; color: white; border-color: #444; }
 .station-chat__empty { display: flex; min-height: 100%; flex-direction: column; align-items: center; justify-content: center; gap: 7px; padding: 12px; text-align: center; color: #bbb; font-size: 14px; }
 .station-chat__empty strong { color: white; font-size: 16px; }
-.station-chat__empty svg { width: 36px; height: 36px; margin-bottom: 8px; color: #ff4199; }
+.station-chat__glyph {
+  display: block;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  background: currentColor;
+  mask: url('/icons/station-chat/station-chat-mobile.svg') center / contain no-repeat;
+}
+.station-chat__empty .station-chat__glyph { width: 36px; height: 36px; margin-bottom: 8px; color: #ff4199; }
 .station-chat__text-button { display: block; margin-inline: auto; padding: 6px 10px; color: #ddd; font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
 .station-chat__jump { position: absolute; inset-inline-end: 16px; inset-block-end: 70px; display: grid; place-items: center; width: 34px; height: 34px; border: 1px solid #757575; border-radius: 50%; background: #121212; }
 .station-chat__jump:hover { background: #333; }
@@ -98,7 +106,7 @@
   font-variant-numeric: tabular-nums;
 }
 .station-chat--compact .station-chat__empty { flex: 1; min-height: 0; font-size: 13px; }
-.station-chat--compact .station-chat__empty svg { width: 25px; height: 25px; margin-bottom: 3px; }
+.station-chat--compact .station-chat__empty .station-chat__glyph { width: 25px; height: 25px; margin-bottom: 3px; }
 .station-chat__recent {
   display: flex;
   flex: 1;

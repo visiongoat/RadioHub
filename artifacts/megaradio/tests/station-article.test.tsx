@@ -54,6 +54,24 @@ it('keeps the complete tail in a single CSS-clamped paragraph before More is cli
   expect(article.style.getPropertyValue('--more-width')).toBe('4px');
 });
 
+it('positions More beside the final visible fragment, ignoring clipped lines', () => {
+  const { unmount } = render(<Fixture />);
+  const article = screen.getByText(full);
+  const button = screen.getByRole('button', { name: 'more' });
+  vi.spyOn(article, 'getBoundingClientRect').mockReturnValue(new DOMRect(10, 0, 400, 72));
+  const range = document.createRange();
+  range.getClientRects = () => [
+    new DOMRect(10, 26, 390, 18),
+    new DOMRect(10, 50, 230, 18),
+    new DOMRect(240, 50, 38, 18),
+    new DOMRect(10, 74, 385, 18),
+  ] as unknown as DOMRectList;
+  vi.spyOn(document, 'createRange').mockReturnValue(range);
+  fireEvent(window, new Event('resize'));
+  expect(button.style.getPropertyValue('--more-start')).toBe('271px');
+  unmount();
+});
+
 it('expands and collapses repeatedly without replacing, duplicating or slicing the article', () => {
   render(<Fixture />);
   const article = screen.getByText(full);
