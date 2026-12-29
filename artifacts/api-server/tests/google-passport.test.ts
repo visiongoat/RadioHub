@@ -25,7 +25,7 @@ after(()=> {
 });
 async function login(email:string,verified=true) {
   writes=[];
-  return new Promise<any>(resolve=>void verify('unused','unused', {id:'google-sub',displayName:'Fixture',emails:[{value:email}],_json:{email,email_verified:verified}},(error:any,user:any)=>resolve({error,user})));
+  return new Promise<any>(resolve=>void verify({ headers: {} }, 'unused','unused', {id:'google-sub',displayName:'Fixture',emails:[{value:email}],_json:{email,email_verified:verified}},(error:any,user:any)=>resolve({error,user})));
 }
 test('web Google creates a new verified account in the shared user store',async()=> {
   existing=null;

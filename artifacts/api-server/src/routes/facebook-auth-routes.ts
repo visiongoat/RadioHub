@@ -1,4 +1,4 @@
-import { observeLoginDevice } from '../auth/admin-device-history';
+import { observeLoginDevice, recordRegistrationCountry } from '../auth/admin-device-history';
 import { randomBytes, createHmac } from 'node:crypto';
 import type { Express } from 'express';
 import { rateLimit } from 'express-rate-limit';
@@ -19,7 +19,7 @@ async function graphJson(url: string, options: RequestInit = {}) {
 }
 
 /** A matching email alone never authorizes attaching a new provider identity. */
-async function facebookUser(profile: any) {
+async function facebookUser(req: import('express').Request, profile: any) {
   if (typeof profile.id !== 'string' || !/^\d{1,40}$/.test(profile.id)) throw new Error('facebook_profile_invalid');
   let user = await pgFindUserByIdentity({ facebookId: profile.id });
   if (user) {
@@ -38,6 +38,7 @@ async function facebookUser(profile: any) {
     ...(typeof avatar === 'string' && avatar.startsWith('https://') ? { avatar } : {}),
     lastLoginAt: new Date(),
   });
+  void recordRegistrationCountry(id, req);
   return user;
 }
 
@@ -109,7 +110,7 @@ export function registerFacebookAuthRoutes(app: Express, deps: { generateAuthTok
       const profile = await graphJson(`${graph()}/me?fields=id,name,email,picture.type(large)&appsecret_proof=${proof}`, {
         headers: { Authorization: `Bearer ${exchanged.access_token}` },
       });
-      const user = await facebookUser(profile);
+      const user = await facebookUser(req, profile);
       if (desktop) return void await finishDesktopOAuth(req, res, desktop, user._id);
       if (flow.challenge) {
         const code = randomBytes(32).toString('base64url');

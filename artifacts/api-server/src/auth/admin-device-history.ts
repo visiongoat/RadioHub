@@ -1,10 +1,10 @@
 import { getPostgresPool } from "../postgres-runtime";
 import type { Request } from "express";
 import { classifyVisitorContext, normalizeVisitorCountry } from "../middleware/visitor-client-context";
-import { isIPv4 } from 'node:net';
-import ip3country from 'ip3country';
+import { networkCountry } from './local-country';
+export { networkCountry } from './local-country';
 import { noteMemberActivity } from './member-presence';
-import { normalizeVisitorIp, visitorAddress } from "../middleware/unique-visitor-tracking";
+import { visitorAddress } from "../middleware/unique-visitor-tracking";
 import { logger } from "../utils/logger";
 
 export function loginDevice(headers: Record<string, unknown>, tokenType?: string, platform?: unknown): string | null {
@@ -28,56 +28,51 @@ export function loginDevice(headers: Record<string, unknown>, tokenType?: string
   return tokenType === "mobile" ? "mobile" : null;
 }
 
-let lookupWarningLogged = false;
-
-// Local IP2Location LITE lookup. No address is sent to a geolocation API.
-// Never treat a private, documentation or carrier NAT address as a country.
-export function networkCountry(value: unknown): string | null {
-  const ip = normalizeVisitorIp(value);
-  if (!ip || !isIPv4(ip)) return null;
-  const [a, b, c] = ip.split('.').map(Number);
-  if (a === 0 || a === 10 || a === 127 || a >= 224 ||
-      (a === 100 && b >= 64 && b < 128) || (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b < 32) || (a === 192 && (b === 168 || (b === 0 && (c === 0 || c === 2)))) ||
-      (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) ||
-      (a === 203 && b === 0 && c === 113)) return null;
-  try {
-    ip3country.init();
-    return normalizeVisitorCountry(ip3country.lookupStr(ip));
-  } catch {
-    // An optional location hint must never reject a background login observation.
-    if (!lookupWarningLogged) {
-      lookupWarningLogged = true;
-      logger.warn("Local country lookup unavailable. Skipping network country hint.");
-    }
-    return null;
-  }
-}
-
-// The app reports an OS region, not GPS or a confirmed residence. Older
-// clients and browsers can use the same validated edge as visitor reporting.
-export function loginCountry(req: Request) {
-  const platform = req.headers["x-megaradio-platform"];
-  if (platform === "ios" || platform === "android") {
-    const region = normalizeVisitorCountry(req.headers["x-megaradio-region"]);
-    if (region) return { code: region, source: "device" as const };
-  }
+function connectionCountry(req: Request) {
   const address = visitorAddress(req);
-  const code = address?.countryCode == null
-    ? networkCountry(address?.ip) : normalizeVisitorCountry(address.countryCode);
-  return code ? { code, source: "network" as const } : null;
+  if (!address) return null;
+  // Railway supplies the address. The local database avoids accepting an
+  // arbitrary country header, even if a client guesses its own public IP.
+  if (process.env.RAILWAY_ENVIRONMENT_ID || address.countryCode == null) return networkCountry(address.ip);
+  return normalizeVisitorCountry(address.countryCode);
 }
 
-// Throttle repeated session checks without suppressing a newly available
-// country. Keep observation failures independent of authentication.
+function deviceRegion(req: Request) {
+  const platform = req.headers["x-megaradio-platform"];
+  return platform === "ios" || platform === "android"
+    ? normalizeVisitorCountry(req.headers["x-megaradio-region"]) : null;
+}
+
+export function loginCountry(req: Request) {
+  const region = deviceRegion(req);
+  if (region) return { code: region, source: 'device' as const };
+  const code = connectionCountry(req);
+  return code ? { code, source: 'network' as const } : null;
+}
+
+// Called only after creating an identity. A later sign-in, session refresh,
+// travel or a changed device region must never replace the signup observation.
+export async function recordRegistrationCountry(userId: string, req: Request) {
+  try {
+    const code = connectionCountry(req);
+    if (!code) return;
+    await getPostgresPool().query(`INSERT INTO member_country_evidence AS e(user_id,registration_code)
+      VALUES ($1,$2) ON CONFLICT (user_id) DO UPDATE SET registration_code=EXCLUDED.registration_code
+      WHERE e.registration_code IS NULL`, [userId, code]);
+  } catch (error) {
+    logger.warn({ err: error }, "Could not record registration country");
+  }
+}
+
 const recentlyObserved = new Map<string, { at: number; hint: string }>();
 export async function observeLoginDevice(userId: string, req: Request, tokenType?: string, platform?: unknown) {
   noteMemberActivity(userId);
   const device = loginDevice(req.headers, tokenType, platform);
   if (!device) return;
-  const country = loginCountry(req);
+  const network = connectionCountry(req);
+  const region = deviceRegion(req);
   const key = `${userId}:${device}`;
-  const hint = country ? `${country.source}:${country.code}` : "";
+  const hint = network || region ? `${network}:${region}` : "";
   const now = Date.now();
   const last = recentlyObserved.get(key);
   if (last && last.at > now - 60 * 60 * 1000 && (!hint || last.hint === hint)) return;
@@ -89,18 +84,27 @@ export async function observeLoginDevice(userId: string, req: Request, tokenType
   const observation = { at: now, hint };
   recentlyObserved.set(key, observation);
   try {
-    await getPostgresPool().query(`INSERT INTO user_login_devices AS d
-      (user_id,device,last_seen_at,country_code,country_source,country_seen_at)
-    VALUES ($1,$2,now(),$3,$4,CASE WHEN $3::text IS NOT NULL THEN now() END)
-    ON CONFLICT (user_id,device) DO UPDATE SET
-      last_seen_at=EXCLUDED.last_seen_at,
-      country_code=COALESCE(EXCLUDED.country_code,d.country_code),
-      country_source=COALESCE(EXCLUDED.country_source,d.country_source),
-      country_seen_at=COALESCE(EXCLUDED.country_seen_at,d.country_seen_at)
-    WHERE d.last_seen_at < EXCLUDED.last_seen_at - interval '1 hour'
-       OR (EXCLUDED.country_code IS NOT NULL AND (d.country_code,d.country_source)
-           IS DISTINCT FROM (EXCLUDED.country_code,EXCLUDED.country_source))`,
-    [userId, device, country?.code ?? null, country?.source ?? null]);
+    await getPostgresPool().query(`
+      WITH seen AS (
+        INSERT INTO user_login_devices AS d (user_id,device,last_seen_at) VALUES ($1,$2,now())
+        ON CONFLICT (user_id,device) DO UPDATE SET last_seen_at=EXCLUDED.last_seen_at
+        WHERE d.last_seen_at < EXCLUDED.last_seen_at - interval '1 hour'
+      )
+      INSERT INTO member_country_evidence AS e
+        (user_id,network_code,network_at,network_source,device_code,device_at)
+      SELECT $1,$3,CASE WHEN $3::text IS NOT NULL THEN now() END,
+        CASE WHEN $3::text IS NOT NULL THEN 'network' END,
+        $4,CASE WHEN $4::text IS NOT NULL THEN now() END
+      WHERE $3::text IS NOT NULL OR $4::text IS NOT NULL
+      ON CONFLICT (user_id) DO UPDATE SET
+        network_code=CASE WHEN e.network_at IS NULL OR EXCLUDED.network_at >= e.network_at
+          THEN EXCLUDED.network_code ELSE e.network_code END,
+        network_source=CASE WHEN e.network_at IS NULL OR EXCLUDED.network_at >= e.network_at
+          THEN EXCLUDED.network_source ELSE e.network_source END,
+        network_at=GREATEST(e.network_at,EXCLUDED.network_at),
+        device_code=CASE WHEN e.device_at IS NULL OR EXCLUDED.device_at >= e.device_at
+          THEN EXCLUDED.device_code ELSE e.device_code END,
+        device_at=GREATEST(e.device_at,EXCLUDED.device_at)`, [userId,device,network,region]);
   } catch (error) {
     if (recentlyObserved.get(key) === observation) recentlyObserved.delete(key);
     logger.warn({ err: error }, "Could not record authenticated device");

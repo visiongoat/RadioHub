@@ -43,18 +43,22 @@ function isInternalIp(address: string): boolean {
   return address === '::' || address === '::1' || /^(?:f[cd]|fe[89ab]|ff)/i.test(address);
 }
 
-/** Deployment contract: the private Railway/web proxy hop must preserve only
- * edge-overwritten CF-Connecting-IP. A header alone cannot authenticate an
- * edge. Do not honor it on a public direct connection, or without Express
- * trusting the immediate proxy. Never select the first raw X-Forwarded-For
- * entry: Express resolves that chain according to the configured trust policy.
- * Header spoofing through an unprotected origin still requires ingress hardening;
- * these statistics are best-effort measurement, not an authentication boundary. */
+/** On Railway, Express trust-proxy=1 can identify the final proxy in a
+ * multi-hop XFF chain. Railway overwrites X-Real-IP at ingress, including
+ * for our web service which preserves it when proxying over the private
+ * network. Never pick an arbitrary XFF entry or a client country header. */
 export function visitorAddress(req: Request): { ip: string; countryCode: unknown } | null {
   const remote = normalizeVisitorIp(req.socket?.remoteAddress);
   const trust = req.app?.get('trust proxy fn') as ((ip: string, hop: number) => boolean) | undefined;
   const privateTrustedProxy = remote && isInternalIp(remote)
     && typeof trust === 'function' && trust(req.socket.remoteAddress!, 0);
+  if (process.env.RAILWAY_ENVIRONMENT_ID && privateTrustedProxy) {
+    const ip = normalizeVisitorIp(req.headers['x-real-ip']);
+    if (!ip || isInternalIp(ip)) return null;
+    return { ip, countryCode: normalizeVisitorIp(req.headers['cf-connecting-ip']) === ip
+      ? req.headers['cf-ipcountry'] : null };
+  }
+  if (process.env.RAILWAY_ENVIRONMENT_ID && remote && !isInternalIp(remote)) return { ip: remote, countryCode: null };
   const edge = privateTrustedProxy ? normalizeVisitorIp(req.headers['cf-connecting-ip']) : null;
   const address = edge ?? normalizeVisitorIp(req.ip) ?? remote;
   return address && !isInternalIp(address) ? {

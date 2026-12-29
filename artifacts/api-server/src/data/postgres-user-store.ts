@@ -1,5 +1,5 @@
 import { isMusicMatchMode, musicMatchSql } from './music-match-sql';
-import { loginDevice, networkCountry } from "../auth/admin-device-history";
+import { loginDevice } from "../auth/admin-device-history";
 import crypto from "node:crypto";
 import { getPostgresPool } from "../postgres-runtime";
 import { isLegacyGeneratedHandle, needsGeneratedHandle, normalizePublicUserSearch } from '../utils/user-handle';
@@ -163,33 +163,10 @@ export async function pgListAdminUsers(options: AdminUserListOptions): Promise<{
        (SELECT count(*)::int FROM user_follows f WHERE f.following_id=u.id) followers_count,
        (SELECT count(*)::int FROM user_favorites f WHERE f.user_id=u.id) favorite_count,
        ${authExpression} auth_provider,
-       COALESCE(
-         (SELECT jsonb_build_object('code',d.country_code,'source',d.country_source)
-          FROM user_login_devices d
-          WHERE d.user_id=u.id AND d.country_seen_at IS NOT NULL
-          ORDER BY d.country_seen_at DESC,d.device LIMIT 1),
-         -- Prefer a time-matched edge observation. Only the server may
-         -- resolve a historical login address when there is no edge hint.
-         (SELECT jsonb_build_object('code',v.country_code,'source','history','ip',a.ip)
-          FROM (
-            SELECT e.ip,e.ts FROM auth_event_logs e
-            WHERE e.user_id=u.id AND e.ok AND e.ts>=now()-interval '30 days'
-              AND e.event IN ('signup_user_created','token_issued','login_success_with_token',
-                'login_success_session','session_fallback_redirect','browser_session_created')
-              AND e.ip IS NOT NULL
-            ORDER BY e.ts DESC LIMIT 10
-          ) a LEFT JOIN qualified_visitor_presence v ON v.ip_address=CASE
-            WHEN a.ip ~ '^[0-9A-Fa-f:.]+$' AND pg_input_is_valid(a.ip,'inet') THEN a.ip::inet END
-            AND a.ts BETWEEN v.first_seen_at-interval '5 minutes' AND v.last_seen_at+interval '5 minutes'
-          WHERE a.ip ~ '^[0-9A-Fa-f:.]+$' AND pg_input_is_valid(a.ip,'inet')
-          ORDER BY (v.country_code IS NOT NULL) DESC, a.ts DESC LIMIT 1)
-       ) AS login_country,
+       ce.registration_code, ce.network_code, ce.network_at, ce.network_source, ce.device_code,
        (SELECT device_type FROM auth_tokens
           WHERE user_id=u.id AND device_type IN ('mobile','web','desktop','tv')
           ORDER BY created_at DESC,id LIMIT 1) AS sign_in_channel,
-       (SELECT upper(trim(p.country)) FROM push_tokens p
-          WHERE p.user_id=u.id AND p.is_active AND trim(p.country) ~ '^[A-Za-z]{2}$'
-          ORDER BY p.updated_at DESC,p.id LIMIT 1) device_country,
        ARRAY(SELECT d.device FROM (
          SELECT device,last_seen_at FROM user_login_devices WHERE user_id=u.id
          UNION ALL SELECT platform,last_seen_at FROM user_devices
@@ -203,7 +180,8 @@ export async function pgListAdminUsers(options: AdminUserListOptions): Promise<{
              AND event IN ('token_issued','login_success_with_token','login_success_session','session_fallback_redirect','browser_session_created')
            ORDER BY ts DESC LIMIT 50
        ) a) historical_login_agents
-     FROM users u LEFT JOIN subscriptions s ON s.user_id=u.id ${where}
+     FROM users u LEFT JOIN subscriptions s ON s.user_id=u.id
+     LEFT JOIN member_country_evidence ce ON ce.user_id=u.id ${where}
      ORDER BY ${sortColumn} ${sortDirection},u.id ASC
      LIMIT $${rowValues.length - 1} OFFSET $${rowValues.length}`,
     rowValues,
@@ -221,10 +199,13 @@ export async function pgListAdminUsers(options: AdminUserListOptions): Promise<{
       return {
         ...shape(row), authProvider: row.auth_provider, followersCount: row.followers_count,
         favoriteCount: row.favorite_count, devices: [...devices],
-        deviceCountryCode: row.device_country,
+        registrationCountryCode: row.registration_code,
+        networkCountryCode: row.network_code,
+        networkCountryAt: row.network_at,
+        deviceCountryCode: row.device_code,
         signInChannel: row.sign_in_channel,
-        loginCountryCode: row.login_country?.code ?? networkCountry(row.login_country?.ip),
-        loginCountrySource: row.login_country?.source,
+        loginCountryCode: row.registration_code ?? row.network_code ?? row.device_code,
+        loginCountrySource: row.registration_code ? 'network' : row.network_source ?? (row.device_code ? 'device' : null),
         isActive: row.status === "active" && row.source?.isActive !== false,
       };
     }),

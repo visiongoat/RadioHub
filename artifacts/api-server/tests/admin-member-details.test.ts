@@ -1,5 +1,5 @@
 import { it } from 'node:test';
-import ip3country from 'ip3country';
+import { visitorAddress } from '../src/middleware/unique-visitor-tracking';
 import assert from 'node:assert/strict';
 import { adminMemberSummary } from '../src/utils/admin-profile-discovery';
 import { adminMemberProduct } from '../src/utils/admin-member-product';
@@ -80,10 +80,29 @@ it('limits presence to requested IDs, prioritizes connections and expires activi
   assert.deepEqual(memberPresence(page, connected, 91000), { online: ['alice'], active: [] });
 });
 
-it('keeps network country optional when the local data file is unavailable', t => {
-  const init = t.mock.method(ip3country, 'init', () => { throw new Error('Missing local country file'); });
-  assert.equal(networkCountry('8.8.8.8'), null);
-  init.mock.restore();
-  assert.equal(networkCountry('8.8.8.8'), 'US');
-  assert.equal(networkCountry('8.8.8.8'), 'US');
+it('uses the single Railway client IP, never the outer proxy or arbitrary XFF/CF values', () => {
+  const prior = process.env.RAILWAY_ENVIRONMENT_ID;
+  process.env.RAILWAY_ENVIRONMENT_ID = 'test';
+  try {
+    const headers: Record<string,string> = { 'x-real-ip': '8.8.8.8',
+      'x-forwarded-for': '1.1.1.1, 8.8.8.8, 9.9.9.9', 'cf-connecting-ip': '1.1.1.1', 'cf-ipcountry': 'CH' };
+    const req = { ip: '9.9.9.9', headers, socket: { remoteAddress: '::ffff:10.1.1.1' },
+      app: { get: () => () => true } } as unknown as Request;
+    assert.equal(visitorAddress(req)?.ip, '8.8.8.8');
+    assert.equal(loginCountry(req)?.code, 'US');
+    for (const bad of ['', '8.8.8.8, 9.9.9.9', 'fd00::1', 'not-an-ip']) {
+      headers['x-real-ip'] = bad;
+      assert.equal(loginCountry(req), null);
+    }
+    headers['x-real-ip'] = '8.8.8.8';
+    assert.equal(visitorAddress({ ...req, socket: {remoteAddress:'1.1.1.1'} } as Request)?.ip, '1.1.1.1');
+  } finally {
+    if (prior === undefined) delete process.env.RAILWAY_ENVIRONMENT_ID;
+    else process.env.RAILWAY_ENVIRONMENT_ID = prior;
+  }
+});
+
+it('supports local IPv6 range lookups and skips documentation prefixes', () => {
+  assert.equal(networkCountry('2001:db8:0::1'), null);
+  assert.match(networkCountry('2606:4700:4700::1111') ?? '', /^[A-Z]{2}$/);
 });

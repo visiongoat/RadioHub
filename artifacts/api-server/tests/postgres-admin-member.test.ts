@@ -51,15 +51,15 @@ it('isolates member activity, revokes banned sessions and serializes admin gifts
         ('bad','email','token_issued',true,'b','1.2.3.999',now()),
         ('old','apple','token_issued',true,'a','8.8.8.8',now())`);
     const historical = await pgAdminMemberDetails('a');
-    assert.equal(historical?.loginCountryCode, 'AT');
-    assert.equal(historical?.loginCountrySource, 'history');
+    assert.equal(historical?.loginCountryCode, null);
+    assert.equal(historical?.loginCountrySource, null);
     assert.ok(!JSON.stringify(historical).includes('8.8.8.8'));
     assert.equal((await pgAdminMemberDetails('b'))?.loginCountryCode, null);
     await pool.query("DELETE FROM qualified_visitor_presence WHERE ip_address='8.8.8.8'");
     const localLookup = await pgAdminMemberDetails('a');
-    assert.equal(localLookup?.loginCountryCode, 'US');
+    assert.equal(localLookup?.loginCountryCode, null);
     assert.ok(!JSON.stringify(localLookup).includes('8.8.8.8'));
-    const { observeLoginDevice } = await import('../src/auth/admin-device-history');
+    const { observeLoginDevice, recordRegistrationCountry } = await import('../src/auth/admin-device-history');
     const request = (region?: string) => ({
       headers: { 'x-megaradio-platform': 'ios', 'x-megaradio-region': region }
     } as unknown as import('express').Request);
@@ -70,6 +70,21 @@ it('isolates member activity, revokes banned sessions and serializes admin gifts
     assert.equal(mobile?.loginCountryCode, 'TR');
     assert.equal(mobile?.loginCountrySource, 'device');
     assert.equal(mobile?.profileCountryCode, null);
+    await pool.query("INSERT INTO user_login_devices VALUES ('b','ios',now(),'CH','network',now())");
+    assert.equal((await pgAdminMemberDetails('b'))?.loginCountryCode, null);
+    const connected = (code: string) => ({
+      headers: { 'cf-connecting-ip': '8.8.8.8', 'cf-ipcountry': code, 'x-megaradio-platform': 'ios', 'x-megaradio-region': 'TR' },
+      socket: { remoteAddress: '10.0.0.1' }, app: { get: () => () => true }
+    } as unknown as import('express').Request);
+    await recordRegistrationCountry('a', connected('DE'));
+    await recordRegistrationCountry('a', connected('CH'));
+    await observeLoginDevice('a', connected('AT'), 'mobile');
+    const changed = await pgAdminMemberDetails('a');
+    assert.equal(changed?.registrationCountryCode, 'DE');
+    assert.equal(changed?.networkCountryCode, 'AT');
+    assert.equal(changed?.deviceCountryCode, 'TR');
+    assert.equal(changed?.loginCountryCode, 'DE');
+    assert.equal(changed?.profileCountryCode, null);
     assert.deepEqual(summary?.topStations, [{ name: 'Demo FM', seconds: 300 }]);
     assert.equal((await pgAdminMemberSection('a', 'listening', 1))?.items.length, 1);
     assert.equal((await pgAdminMemberSection('b', 'favorites', 1))?.items.length, 0);
