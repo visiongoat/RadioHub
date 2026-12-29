@@ -244,10 +244,12 @@ describe("Truthful Paddle plan availability", () => {
     });
     const plans = [
       { planId: "premium_monthly", isActive: true, paddlePriceId: "pri_verified", amount: 999999, currency: "eur" },
-      { planId: "premium_lifetime", isActive: true, paddlePriceId: "pri_forbidden", amount: 999999, currency: "eur" },
+      { planId: "premium_lifetime", isActive: true, paddlePriceId: "pri_retired" },
+      { planId: "premium_yearly", isActive: true, paddlePriceId: "pri_forbidden", amount: 999999, currency: "eur" },
     ];
     const results = await Promise.all([publicPaddlePlanCatalog(plans), publicPaddlePlanCatalog(plans)]);
     assert.equal(calls, 2);
+    assert.deepEqual(results[0].plans.map(row => row.planId), ["premium_monthly", "premium_yearly"]);
     assert.equal(results[0].providerAvailable, true);
     assert.equal(results[0].plans[0].amount, 399); assert.equal(results[0].plans[0].billingInterval, "month");
     assert.equal(results[0].plans[1].amount, 0); assert.equal(results[0].plans[1].checkoutAvailable, false);
