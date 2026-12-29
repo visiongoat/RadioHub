@@ -41,7 +41,7 @@ import {
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useLocation, useSearch } from "wouter";
-import { MemberCountry, MemberAvatar, getSubscriptionBadge, DEVICE_LABELS, signInLabel, type MemberPresence, type UserProfile, type UserSubscription } from "./admin-member-ui";
+import { CountryDataNote, MemberCountry, MemberAvatar, getSubscriptionBadge, DEVICE_LABELS, signInLabel, type MemberPresence, type UserProfile, type UserSubscription } from "./admin-member-ui";
 import { AdminMemberDetails } from "./admin-member-details";
 import "./admin-members.css";
 
@@ -1428,10 +1428,7 @@ export default function AdminUsers() {
               </div>
             </div>
           )}
-          <p className="mt-4 text-xs text-slate-500">
-            Network countries are estimates. This product includes IP2Location LITE data available from{" "}
-            <a className="underline" href="https://lite.ip2location.com" target="_blank" rel="noreferrer">IP2Location</a>.
-          </p>
+          <CountryDataNote />
         </CardContent>
       </Card>
 

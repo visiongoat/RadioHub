@@ -20,6 +20,9 @@ export interface UserSubscription {
 
 export interface UserProfile {
   profileGender?: 'female' | 'male' | 'other' | 'undisclosed' | null;
+  registrationCountryCode?: string | null;
+  networkCountryCode?: string | null;
+  networkCountryAt?: string | null;
   deviceCountryCode?: string | null;
   loginCountryCode?: string | null;
   loginCountrySource?: 'device' | 'network' | 'history' | null;
@@ -94,18 +97,24 @@ export function MemberAvatar({ user, large, presence }: {
 }
 
 function countryHint(user: UserProfile) {
+  if (user.registrationCountryCode) return [user.registrationCountryCode, 'Registration network estimate'];
+  if (user.networkCountryCode) return [user.networkCountryCode, 'Last observed network estimate'];
   const { loginCountryCode, loginCountrySource } = user;
-  if (loginCountryCode && loginCountrySource === 'device') return [loginCountryCode, 'Device region'];
   if (loginCountryCode && loginCountrySource === 'network') return [loginCountryCode, 'Login network'];
   if (user.profileCountryCode) return [user.profileCountryCode, 'Profile'];
-  if (user.deviceCountryCode) return [user.deviceCountryCode, 'Mobile device'];
+  if (loginCountryCode && loginCountrySource === 'device') return [loginCountryCode, 'Device region'];
+  if (user.deviceCountryCode) return [user.deviceCountryCode, 'Device region'];
   if (loginCountryCode && loginCountrySource === 'history') return [loginCountryCode, 'Past login network'];
   return [];
 }
 
 export function MemberCountry({ user, full }: { user: UserProfile; full?: boolean }) {
-  const [unavailable, setUnavailable] = useState<string>();
   const [code, source] = countryHint(user);
+  return <CountryFlag code={code} source={source} full={full} />;
+}
+
+export function CountryFlag({ code, source, full }: { code?: string | null; source: string; full?: boolean }) {
+  const [unavailable, setUnavailable] = useState<string>();
   if (!code || !/^[A-Z]{2}$/.test(code)) return <span aria-label="Country unknown">—</span>;
   const name = new Intl.DisplayNames(['en'], { type: 'region' }).of(code) || code;
   return <span title={name + ' · ' + source} className="inline-flex items-center gap-2 align-middle font-medium">
@@ -129,4 +138,12 @@ export function getSubscriptionBadge(sub?: UserSubscription | null) {
     ? 'bg-sky-50 text-sky-800 ring-sky-200' : 'bg-violet-50 text-violet-800 ring-violet-200')}>
     <Icon className="size-3.5" strokeWidth={2} />{noAds ? 'No Ads' : 'Premium'}
   </span>;
+}
+
+export function CountryDataNote() {
+  return <p className="mt-4 text-xs leading-5 text-slate-500">
+    Country uses the registration network, then the last observed network, profile or device region.
+    Network estimates can reflect a VPN or travel.{' '}
+    <a className="underline" href="https://db-ip.com" target="_blank" rel="noreferrer">IP Geolocation by DB-IP</a>.
+  </p>;
 }

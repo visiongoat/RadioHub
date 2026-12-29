@@ -8,7 +8,7 @@ import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { DEVICE_LABELS, MemberAvatar, MemberCountry, getSubscriptionBadge, planNames, signInLabel, type MemberPresence, type UserProfile } from './admin-member-ui';
+import { DEVICE_LABELS, MemberAvatar, CountryDataNote, CountryFlag, getSubscriptionBadge, planNames, signInLabel, type MemberPresence, type UserProfile } from './admin-member-ui';
 
 type Details = UserProfile & {
   role: string;
@@ -48,7 +48,11 @@ function Profile({ member, presence }: { member: Details; presence?: MemberPrese
   const sub = member.subscription;
   const fields: [string, ReactNode][] = [
     ['Full name', member.fullName], ['Email', member.email],
-    ['Username', member.username && '@' + member.username], ['Country', <MemberCountry user={member} full />],
+    ['Username', member.username && '@' + member.username], ['Profile country', <CountryFlag code={member.profileCountryCode} source="Profile" full />],
+    ['Signup network', <CountryFlag code={member.registrationCountryCode} source="Estimate" full />],
+    ['Device region', <CountryFlag code={member.deviceCountryCode} source="OS" full />],
+    ['Last network', <CountryFlag code={member.networkCountryCode} source="Estimate" full />],
+    ['Network observed', dateTime(member.networkCountryAt)],
     ['Registered', dateTime(member.createdAt)], ['Last login', dateTime(member.lastLoginAt)],
     ['Sign-in method', signInLabel(member)], ['Devices', member.devices?.map(d => DEVICE_LABELS[d] || d).join(', ')],
     ['Email verified', member.emailVerified ? 'Yes' : 'No'], ['Profile', member.publicProfile ? 'Public' : 'Private'],
@@ -83,6 +87,7 @@ function Profile({ member, presence }: { member: Details; presence?: MemberPrese
         <dd className="min-w-0 self-center px-3 py-3.5 [overflow-wrap:anywhere] sm:px-5">{value === 0 ? 0 : value || '—'}</dd>
       </div>)}
     </dl>
+    <CountryDataNote />
   </>;
 }
 

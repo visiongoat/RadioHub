@@ -24,7 +24,7 @@ function mount(overrides = {}) {
 
 it('distinguishes OS region, login network and historical hints from residence', () => {
   render(<>
-    <MemberCountry user={{ ...member, loginCountryCode: 'NL', loginCountrySource: 'device' }} />
+    <MemberCountry user={{ ...member, profileCountryCode: null, loginCountryCode: 'NL', loginCountrySource: 'device' }} />
     <MemberCountry user={{ ...member, loginCountryCode: 'DE', loginCountrySource: 'network' }} full />
     <MemberCountry user={{ _id: 'older', loginCountryCode: 'BE', loginCountrySource: 'history' }} />
     <MemberCountry user={{ _id: 'missing' }} />
@@ -43,7 +43,7 @@ it('prefers the profile flag, labels device fallback and separates active plan b
     {getSubscriptionBadge({ plan: 'premium_lifetime', platform: 'admin', isActive: true })}
   </>);
   expect(screen.getByText('TR')).toHaveAttribute('title', expect.stringContaining('Profile'));
-  expect(screen.getByText('AT')).toHaveAttribute('title', expect.stringContaining('Mobile device'));
+  expect(screen.getByText('AT')).toHaveAttribute('title', expect.stringContaining('Device region'));
   expect(screen.getByText('No Ads')).toBeVisible();
   expect(screen.getByText('Premium')).toHaveAttribute('title','Premium · Lifetime');
 });
@@ -95,4 +95,13 @@ it('distinguishes online, recent and inactive accounts without showing a stale d
   expect(screen.getByLabelText('Active in the last 90 seconds')).toBeVisible();
   rerender(<MemberAvatar user={{ ...member, banned: true }} presence="online" />);
   expect(screen.queryByTitle('Online now')).toBeNull();
+});
+
+it('keeps the registration estimate separate from the most recent network and the device', () => {
+  render(<>
+    <MemberCountry user={{ ...member, registrationCountryCode: 'DE', networkCountryCode: 'BE' }} />
+    <MemberCountry user={{ ...member, networkCountryCode: 'BE' }} />
+  </>);
+  expect(screen.getByText('DE')).toHaveAttribute('title', 'Germany · Registration network estimate');
+  expect(screen.getByText('BE')).toHaveAttribute('title', 'Belgium · Last observed network estimate');
 });
