@@ -89,6 +89,7 @@ test(
       await Promise.all([recordGame(start), recordGame(start)])
       assert.equal((await classic()).playing, 1)
       assert.equal((await classic()).guests, 1)
+      assert.deepEqual((await classic()).occupancy, [0, 0, 0, 0])
       await recordGame({ ...start, status: 'paused' })
       assert.equal((await classic()).playing, 0)
       await recordGame(start)
@@ -107,7 +108,11 @@ test(
       const players = ['p1', 'p2', 'p3', 'p4'].map((id) => ({ id, country: 'TR' }))
       for (const p of players) await db.query("INSERT INTO users VALUES($1,$1,true,'active',NULL)", [p.id])
       const match = randomUUID()
+      const occupancy = async () => (await gameTotals()).games.find((r) => r.mode === '101').occupancy
+      await trackTable(match, '101', 2, 1, true, true, 'playing')
+      assert.deepEqual(await occupancy(), [0, 1, 0, 0])
       await trackTable(match, '101', 4, 0, true, true, 'playing')
+      assert.deepEqual(await occupancy(), [0, 0, 0, 1])
       await recordGame({ ...start, hand: match, mode: '101', status: 'left' })
       const live = (await gameTotals()).games.find((r) => r.mode === '101')
       assert.equal(live.playing, 4)
@@ -120,6 +125,7 @@ test(
       ])
       assert.deepEqual(results.filter(Boolean), [[12, 0, 0, 0]])
       await trackTable(match, '101', 4, 0, true, true, 'finished')
+      assert.deepEqual(await occupancy(), [0, 0, 0, 0])
       assert.equal((await gameTotals()).games.find((r) => r.mode === '101').playing, 0)
       players[0].country = 'GB'
       assert.deepEqual(await settleHand(randomUUID(), '101', players, 2), [-4, 0, 12, 0])

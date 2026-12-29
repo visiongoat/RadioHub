@@ -45,6 +45,12 @@ export async function gameTotals() {
       count(*) FILTER(WHERE e.started_at>=now()-interval '7 days')::int AS "lastWeek",
       coalesce(sum(seats) FILTER(WHERE e.active),0)::int AS playing,
       count(*) FILTER(WHERE e.active)::int AS tables,
+      ARRAY[
+        count(*) FILTER(WHERE e.active AND network AND seats=1)::int,
+        count(*) FILTER(WHERE e.active AND network AND seats=2)::int,
+        count(*) FILTER(WHERE e.active AND network AND seats=3)::int,
+        count(*) FILTER(WHERE e.active AND network AND seats=4)::int
+      ] AS occupancy,
       coalesce(sum(CASE WHEN network THEN guests WHEN guest THEN 1 ELSE 0 END) FILTER(WHERE e.active),0)::int AS guests,
       count(*) FILTER(WHERE e.ranked)::int AS league,count(*) FILTER(WHERE e.with_radio)::int AS radio,
       coalesce(round(avg(extract(epoch from e.last_seen-e.started_at)) FILTER (WHERE e.status='finished')),0)::int AS duration

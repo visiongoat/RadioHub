@@ -1,5 +1,5 @@
 import { isMusicMatchMode } from '../data/music-match-sql';
-import { isSocialPremium } from '../services/social-usage';
+import { isSocialPremium, respondSocialError } from '../services/social-usage';
 import { registerListenerSuggestions } from './listener-suggestions';
 import { observeLoginDevice } from "../auth/admin-device-history";
 import { registerFacebookAuthRoutes } from './facebook-auth-routes';
@@ -1703,7 +1703,8 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
     app.post("/api/user/follow/:userId", requireAuth, async (req, res) => {
         try {
             const followingUserId = req.params.userId;
-            const currentUserId = (req.session as any).userId;
+            const currentUserId = (req.session as any)?.user?.userId || (req.session as any)?.userId;
+            if (!currentUserId) return void res.status(401).json({ error: 'Authentication required' });
             if (!/^[a-f0-9]{24}$/i.test(String(followingUserId))) {
                 return void res.status(400).json({ error: "Invalid user ID" });
             }
@@ -1735,6 +1736,7 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
             res.json(followResult);
         }
         catch (error: any) {
+            if (respondSocialError(res, error)) return;
             logger.error('Follow error:', error?.message || error);
             res.status(500).json({ error: 'Failed to follow user' });
         }
@@ -1742,7 +1744,8 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
     app.delete("/api/user/unfollow/:userId", requireAuth, async (req, res) => {
         try {
             const followingUserId = req.params.userId;
-            const currentUserId = (req.session as any).userId;
+            const currentUserId = (req.session as any)?.user?.userId || (req.session as any)?.userId;
+            if (!currentUserId) return void res.status(401).json({ error: 'Authentication required' });
             if (!/^[a-f0-9]{24}$/i.test(String(followingUserId))) {
                 return void res.status(400).json({ error: "Invalid user ID" });
             }

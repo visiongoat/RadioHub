@@ -123,7 +123,7 @@ export async function findTvDevice(userId: string, deviceId: string): Promise<an
   return shape((await getPostgresPool().query("SELECT * FROM user_devices WHERE user_id=$1 AND device_id=$2 AND is_active=true", [userId,deviceId])).rows[0]);
 }
 export function tvReceiverIdentity(value:any):{receiver:string;application:string}|null {
-  if(typeof value?.receiver!=='string'||!/^uuid:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value.receiver)||!['MgRadioDev.MegaRadioTVAPP','lJoKY533ah.MegaRadioTVAPP'].includes(value.application))return null;
+  if(typeof value?.receiver!=='string'||!/^uuid:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value.receiver)||!['MgRadioDev.MegaRadioTVAPP','lJoKY533ah.MegaRadioTVAPP','MRtvTxhOUS.MegaRadioTVAPP'].includes(value.application))return null;
   return {receiver:value.receiver.toLowerCase(),application:value.application};
 }
 export async function touchTvDevice(userId: string, deviceId: string, platform?: string,receiver?:unknown): Promise<void> {

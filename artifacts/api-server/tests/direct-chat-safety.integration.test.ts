@@ -1,3 +1,4 @@
+import {addSocialUsageTables} from './helpers/social-usage-fixture';
 import assert from 'node:assert/strict';
 import {before,after,beforeEach,mock,test} from 'node:test';
 import {randomBytes} from 'node:crypto';
@@ -11,15 +12,17 @@ before(async()=>{
  const url=new URL(connectionString);assert.ok(['localhost','127.0.0.1'].includes(url.hostname));assert.equal(url.pathname,'/radiohub_test');
  admin=new pg.Pool({connectionString,ssl:false});await admin.query(`CREATE SCHEMA "${schema}"`);
  pool=new pg.Pool({connectionString,ssl:false,max:4,options:`-c search_path=${schema}`,application_name:schema});
- await pool.query(`CREATE TABLE users(id text PRIMARY KEY);INSERT INTO users VALUES('a'),('b'),('c');
+ await pool.query(`CREATE TABLE users(id text PRIMARY KEY,status text,is_public_profile boolean DEFAULT true);INSERT INTO users(id) VALUES('a'),('b'),('c');
  CREATE TABLE direct_messages(id text PRIMARY KEY,from_user_id text,to_user_id text,content text,message_type text,image_url text,created_at timestamptz,reply_to_id text,deleted_at timestamptz);
  CREATE TABLE chat_inbox_state(user_id text,kind text,target_id text,deleted boolean,updated_at timestamptz);`);
  await pool.query(await readFile(new URL('../../../lib/db/migrations/0057_direct_chat_safety.sql',import.meta.url),'utf8'));
+ await addSocialUsageTables(pool);
+ await pool.query("INSERT INTO user_follows VALUES('a','b'),('b','a')");
  mock.module(new URL('../src/postgres-runtime.ts',import.meta.url).href,{namedExports:{getPostgresPool:()=>pool}});
  mock.module(new URL('../src/data/postgres-user-store.ts',import.meta.url).href,{namedExports:{newPublicUserId:()=>randomBytes(12).toString('hex')}});
  safety=await import('../src/data/direct-chat-safety');store=await import('../src/data/postgres-message-store');
 });
-beforeEach(async()=>{if(pool)await pool.query('TRUNCATE direct_messages,direct_chat_blocks,direct_chat_reports');});
+beforeEach(async()=>{if(pool)await pool.query('TRUNCATE direct_messages,direct_chat_blocks,direct_chat_reports,social_daily_usage,direct_chat_requests');});
 after(async()=>{await pool?.end();if(admin){await admin.query(`DROP SCHEMA "${schema}" CASCADE`);await admin.end();}mock.restoreAll();});
 test('block commit wins over a concurrent message awaiting the same pair lock',{skip:!connectionString},async()=>{
  const db=await pool.connect();let pending:Promise<unknown>|undefined;
@@ -45,6 +48,7 @@ test('reverse blocking survives actor unblock; history is preserved',{skip:!conn
  await safety.setDirectBlock('b','a',false);assert.equal((await safety.directSafety('a','b')).canContact,true);
 });
 test('report evidence includes only the last five received non-recalled messages and requires a conversation',{skip:!connectionString},async()=>{
+ await pool.query("INSERT INTO direct_chat_requests(user_a,user_b,sender_id,state) VALUES('a','b','a','accepted')");
  for(let i=0;i<8;i++)await store.pgCreateMessage({fromUserId:'b',toUserId:'a',content:`received-${i}`,messageType:'text',createdAt:new Date(1700000000000+i)});
  await store.pgCreateMessage({fromUserId:'a',toUserId:'b',content:'private outgoing',messageType:'text'});
  await pool.query("UPDATE direct_messages SET deleted_at=now() WHERE content='received-7'");

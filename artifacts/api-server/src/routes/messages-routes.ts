@@ -2,6 +2,9 @@ import {privateChatDirectory,openViewOnce,viewOnceId,cleanupViewOnce} from '../d
 import {optimizeChatPhoto} from '../services/chat-photo-processing';
 import {directPairBlocked,directBlockedPeers,withAllowedDirectPair} from '../data/direct-chat-safety';
 import {registerDirectChatSafetyRoutes} from './direct-chat-safety-routes';
+import { registerSocialUsageRoutes } from './social-usage-routes';
+import { getRequestState } from '../services/social-requests';
+import { respondSocialError } from '../services/social-usage';
 import {setChatReaction,validChatReaction} from '../data/chat-reactions';
 import {registerChatInboxRoutes} from './chat-inbox-routes';
 import { pgInboxUnread } from '../data/chat-message-preview';
@@ -158,6 +161,7 @@ export function registerMessagesRoutes(app: Express, chatWss: WebSocketServer, d
         next();
     });
     registerDirectChatSafetyRoutes(app,requireAuth);
+    registerSocialUsageRoutes(app,requireAuth);
     registerChatGroupRoutes(app,requireAuth);
     registerChatInboxRoutes(app,requireAuth);
     // ── GET /api/messages/ws-ticket ─────────────────────────────────────────────
@@ -198,7 +202,8 @@ export function registerMessagesRoutes(app: Express, chatWss: WebSocketServer, d
             {
                 const blocked=await directBlockedPeers(rawId);
                 const conversations = (await pgConversations(rawId)).map((conversation) => ({
-                    ...conversation, online: !blocked.has(conversation.partnerId) && chatService.isOnline(conversation.partnerId),
+                    ...conversation, requestState: blocked.has(conversation.partnerId) ? undefined : conversation.requestState,
+                    online: !blocked.has(conversation.partnerId) && chatService.isOnline(conversation.partnerId),
                 }));
                 return void res.json({ conversations });
             }
@@ -241,9 +246,10 @@ export function registerMessagesRoutes(app: Express, chatWss: WebSocketServer, d
                     return void res.status(400).json({ error: 'Invalid message cursor' });
                 if (!await canReadConversation(rawId, partnerId))
                     return void res.status(403).json({ error: 'Conversation not available' });
-                const [page, partner] = await Promise.all([
+                const [page, partner, requestState] = await Promise.all([
                     around ? pgConversationMessageContext(rawId,partnerId,around as string) : pgConversationMessages(rawId, partnerId, before as string | undefined, limit + 1),
                     pgFindUserById(partnerId),
+                    getRequestState(rawId, partnerId),
                 ]);
                 const context=around?page as Awaited<ReturnType<typeof pgConversationMessageContext>>:null;
                 const pageMessages=Array.isArray(page)?page:[];
@@ -260,7 +266,8 @@ export function registerMessagesRoutes(app: Express, chatWss: WebSocketServer, d
                     partner: partner ? { ...publicChatUser(partner), online: !blocked && chatService.isOnline(partnerId) } : null,
                     hasMore: context?context.hasMore:pageMessages.length > limit,
                     ...(context?{targetFound:context.targetFound}:{}),
-                    canSend: await canSendConversation(rawId, partnerId),
+                    requestState: blocked ? undefined : requestState,
+                    canSend: !blocked && requestState !== 'outgoing' && requestState !== 'declined' && await canSendConversation(rawId, partnerId),
                     listening: blocked?[]:chatListening.between(rawId,partnerId),
                     pinnedMessages:await pgPinnedChatMessages(rawId,partnerId),
                 });
@@ -450,18 +457,7 @@ export function registerMessagesRoutes(app: Express, chatWss: WebSocketServer, d
                 fromUserId, toUserId: targetId.toString(), content: storedContent,replyToId:replyTo?._id,
                 messageType: validType, imageUrl: (validType === 'image' || validType === 'gif' || validType === 'audio') && imageUrl ? imageUrl : undefined,
             };
-            let message: any;
-            {
-                try {
-                    message = await pgCreateMessage({
-                        ...messageInput, ...(message?._id ? { id: message._id.toString() } : {}),
-                        ...(message?.createdAt ? { createdAt: message.createdAt } : {}),
-                    });
-                }
-                catch (error) {
-                    throw error;
-                }
-            }
+            const { requestState, ...message } = await pgCreateMessage(messageInput);
             if(replyTo)message.replyTo=replyTo;
             chatService.notifyUnreadMessagesChanged(targetId.toString());
             const sender: any = await pgFindUserById(fromUserId);
@@ -528,9 +524,10 @@ export function registerMessagesRoutes(app: Express, chatWss: WebSocketServer, d
                 }
                 catch { }
             }
-            res.json({ success: true, message });
+            res.json({ success: true, message, requestState });
         }
         catch (error) {
+            if (respondSocialError(res, error)) return;
             logger.error("Failed to send message:", error);
             res.status((error as any)?.status===403?403:500).json({ error: (error as any)?.status===403?"Conversation unavailable":"Failed to send message" });
         }
