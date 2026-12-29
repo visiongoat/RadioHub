@@ -86,6 +86,8 @@ it('keeps No Ads separate and switches in place to just the three recurring Prem
   await act(async () => { await vi.advanceTimersByTimeAsync(500); });
   expect(window.location.href).toBe(url);
   expect(screen.getByRole('dialog')).toHaveAccessibleName('MegaRadio Premium');
+  expect(screen.getByText('Premium-Abzeichen in Spielen')).toBeVisible();
+  expect(screen.getByRole('link', {name:'Schon bezahlt?'})).toHaveAttribute('href', '/de/premium/success');
   expect(screen.queryByText(/Lifetime|59,99|5,99/)).toBeNull();
   expect(screen.getByRole('button', { name: /Jährlich.*29,99/ })).toHaveAttribute('aria-pressed', 'true');
   expect(screen.getByRole('button', { name: /Monatlich.*4,99/ })).toBeEnabled();
