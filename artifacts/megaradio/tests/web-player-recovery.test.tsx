@@ -105,6 +105,29 @@ function expectFirstStationProxy(audio: HTMLAudioElement) {
   expect(target.searchParams.get('channel')).toBe('1');
 }
 
+it('retries an unreadable broadcast without CORS before using the relay', () => {
+  const audio = new Audio();
+  const selection = new AbortController();
+  const state = vi.fn();
+  audio.dataset.stationMeter = '';
+  vi.stubGlobal('AudioContext', class {});
+  Object.defineProperty(audio, 'captureStream', { value: vi.fn() });
+  vi.spyOn(audio, 'load').mockImplementation(() => {});
+  const play = vi.spyOn(audio, 'play').mockResolvedValue();
+  startWebPlayback(audio, first, selection.signal, state);
+  expect(audio.crossOrigin).toBe('anonymous');
+  Object.defineProperty(audio, 'error', { value: { code: 4 } });
+  audio.dispatchEvent(new Event('error'));
+  expect(play).toHaveBeenCalledTimes(2);
+  expect(audio.hasAttribute('crossorigin')).toBe(false);
+  expect(audio.src).toContain(first.url);
+  audio.dispatchEvent(new Event('playing'));
+  expect(state).toHaveBeenCalledWith('playing');
+  selection.abort();
+  audio.dispatchEvent(new Event('error'));
+  expect(play).toHaveBeenCalledTimes(2);
+});
+
 it('retries the same HTTPS station through the proxy after a play, error and browser pause', async () => {
   const { audio, result, play, emit, fail, playing } = await start();
   emit('play');

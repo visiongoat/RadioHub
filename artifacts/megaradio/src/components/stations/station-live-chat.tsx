@@ -1,5 +1,5 @@
 import { lazy, type RefObject, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowDown, Eye, MessageSquare, MoreHorizontal } from 'lucide-react';
+import { ArrowDown, Eye, MoreHorizontal } from 'lucide-react';
 import { ChatMediaPicker, GifPicture, MessageGif } from '@/components/chat-media-picker';
 import { PublicProfileAvatar } from '@/components/ui/public-profile-avatar';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -12,6 +12,7 @@ import './station-live-chat.css';
 const AuthModal = lazy(() => import('@/components/auth/auth-modal'));
 const reactions = ['👍', '❤️', '😂', '😮', '😢', '🙏', '♫'];
 const icon = (name: string) => '/icons/station-chat/station-chat-' + name + '.svg';
+const chatGlyph = <span className="station-chat__glyph" aria-hidden="true" />;
 const closeIcon = <img src="/icons/mini-player/close-error.svg" alt="" width="24" height="24" />;
 
 export interface StationChatDraft {
@@ -196,7 +197,7 @@ function StationRoom({ stationId, docked, compact, draft, onClose, user, authLoa
         <div className="station-chat__empty" role="status">
           {room.error ? <button className="station-chat__text-button" type="button" onClick={room.retry}>{retry}</button>
             : room.loading ? label('general_loading', 'Loading…', 'Yükleniyor…')
-            : <><MessageSquare aria-hidden="true" /><span>{label('station_chat_say_hello', 'Say hello first.', 'İlk selam senden olsun.')}</span></>}
+            : <>{chatGlyph}<span>{label('station_chat_say_hello', 'Say hello first.', 'İlk selam senden olsun.')}</span></>}
         </div>
       )}
       {listeners}
@@ -260,7 +261,7 @@ function StationRoom({ stationId, docked, compact, draft, onClose, user, authLoa
           <p>{label('station_chat_unavailable', 'Live chat could not connect.', 'Canlı sohbete bağlanılamadı.')}</p>
           <button type="button" className="station-chat__text-button" onClick={room.retry}>{retry}</button>
         </> : <>
-          <MessageSquare aria-hidden="true" />
+          {chatGlyph}
           <strong>{label('station_chat_say_hello', 'Say hello first.', 'İlk selam senden olsun.')}</strong>
           <span>{label('station_chat_meet_listeners', 'Meet other listeners of this station.', 'Bu istasyonu dinleyenlerle burada buluş.')}</span>
         </>}
@@ -287,7 +288,7 @@ function StationRoom({ stationId, docked, compact, draft, onClose, user, authLoa
         aria-label={label('station_chat_send', 'Send message', 'Mesaj gönder')}><img src={icon('send')} alt="" width="28" height="28" /></button>
     </form> : <div className="station-chat__composer">
       <button type="button" className="station-chat__guest" disabled={authLoading} onClick={() => setAuthOpen(true)}>
-        <MessageSquare size={18} />{label('station_chat_sign_in', 'Log in to join the chat', 'Sohbete katılmak için giriş yap')}
+        {chatGlyph}{label('station_chat_sign_in', 'Log in to join the chat', 'Sohbete katılmak için giriş yap')}
       </button>
     </div>}
     {authOpen && <Suspense fallback={null}><AuthModal isOpen onClose={() => setAuthOpen(false)} /></Suspense>}

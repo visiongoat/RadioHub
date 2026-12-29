@@ -35,8 +35,19 @@
 
 .station-playing-equalizer { display: flex; align-items: end; height: 20px; padding-inline-start: 5px; }
 .station-playing-equalizer svg { display: block; }
+.station-playing-title {
+  font: 700 16px/1.25 Ubuntu, system-ui, sans-serif;
+  color: white;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.station-playing-title h1 { display: inline; font: inherit; }
+/* Keep the button in the text flow, next to the last line of the name. */
 .station-playing-info .station-vote-count {
-  flex: none;
+  display: inline-flex;
+  vertical-align: middle;
+  inset-block-start: -0.15em;
+  margin-inline-start: 4px;
   gap: 5px;
   padding-block: 4px;
   padding-inline: 4px 13px;
@@ -76,7 +87,11 @@
   .station-playing-info .station-vote-count { padding-inline-end: 10px; }
 }
 @media (max-width: 767px) {
+  @container (max-width: 132px) {
+    .station-playing-title { font-size: 15px; }
+  }
   .station-playing-info .station-vote-count {
+    inset-block-start: -1px;
     padding: 2px;
     padding-inline-end: 7px;
     gap: 4px;
@@ -187,6 +202,7 @@
 }
 
 @media (min-width: 768px) {
+  .station-playing-title { font: 500 32px/38px Ubuntu, system-ui, sans-serif; }
   .station-playing-action-bar { display: contents; }
   .station-playing-main:has(.station-chat-trigger) .station-playing-info > div:first-child { padding-inline-end: 44px; }
   .station-playing-actions { position: absolute; inset-block-start: -4px; inset-inline-end: 0; gap: 4px; }
@@ -204,7 +220,7 @@
   .station-playing-transport { --station-transport-gap: clamp(12px, 1.5vw, 18px); gap: 18px; }
   .station-playing-volume.playback-volume { max-inline-size: clamp(144px, 17vw, 180px); gap: 14px; padding-inline-end: 18px; }
   .station-playing-main { column-gap: clamp(28px, 3.8vw, 42px); }
-  .station-playing-info h1 { font-size: clamp(26px, 3vw, 32px); line-height: 1.2; }
+  .station-playing-title { font-size: clamp(26px, 3vw, 32px); line-height: 1.2; }
 }
 
 @media (min-width: 768px) {
@@ -290,6 +306,9 @@
 @media (prefers-reduced-motion: no-preference) {
   .station-playing-equalizer [data-playing] rect {
     transform-box: fill-box; transform-origin: center bottom;
+  }
+  .station-playing-equalizer [data-reactive] rect { transition: transform 65ms linear; }
+  .station-playing-equalizer [data-playing]:not([data-reactive]) rect {
     animation: station-eq .56s ease-in-out infinite alternate;
   }
   .station-playing-equalizer rect:nth-child(2) { animation-duration: .36s; animation-delay: -.3s; }
@@ -363,8 +382,10 @@
 .station-article__toggle[aria-expanded=true] { position: relative; margin-block-start: 4px; }
 .station-article__toggle[aria-expanded=false] {
   position: absolute;
+  inset-inline-start: var(--more-start, auto);
   inset-inline-end: 0;
   inset-block-end: 0;
+  inline-size: max-content;
   white-space: nowrap;
 }
 .station-article__toggle[aria-expanded=false]::before { content: '… '; }

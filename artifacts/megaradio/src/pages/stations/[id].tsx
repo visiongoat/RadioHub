@@ -686,22 +686,13 @@ export default function StationDetails({ selectedCountry }: { selectedCountry?: 
                     {/* Top Section: Equalizer + Station Name + Vote Count */}
                     <div className="min-w-0">
                       <div className="station-playing-equalizer" aria-hidden="true">
-                        <AnimatedEqualizer isPlaying={isCurrentStationPlaying} color="#FF4199" />
+                        <AnimatedEqualizer audio={audioElement} isPlaying={isCurrentStationPlaying && !playbackLoading} />
                       </div>
                       {isMobile && chatButton}
 
                       {/* Station Name + Vote Count Row */}
-                      <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5 md:mt-[9px] md:flex-nowrap md:gap-3">
-                        {/* Station Name - Figma: Mobile 16px/700 | Desktop 32px/500 - NO truncate */}
-                        <h1 
-                          className="text-white text-left text-base md:text-[32px] font-bold md:font-medium min-w-0 break-words leading-none md:leading-[38px]"
-                          style={{ 
-                            fontFamily: "'Ubuntu', system-ui, sans-serif"
-                          }}
-                        >
-                          {station.name}
-                        </h1>
-                        
+                      <div className="station-playing-title mt-2 md:mt-[9px]">
+                        <h1>{station.name}</h1>{' '}
                         <VoteButton key={station._id} stationId={station._id}
                           label={controlLabels.vote + ' · ' + likeTotal}
                           tooltip={likeTotal + ' · ' + likes.hint}

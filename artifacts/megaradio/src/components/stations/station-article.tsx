@@ -25,7 +25,12 @@ export function StationArticle({ text, expanded, onExpandedChange, moreLabel, le
       // or a wider viewport does not leave an unnecessary collapse control.
       if (expanded && !Number.isFinite(lineHeight)) return;
       const collapsedHeight = expanded ? lineHeight * previewLines : article.clientHeight;
-      setHasOverflow(article.scrollHeight > collapsedHeight + 1);
+      // The label itself must not keep an otherwise short article overflowing.
+      const reserved = article.style.getPropertyValue('--more-width');
+      if (reserved) article.style.setProperty('--more-width', '0px');
+      const overflow = article.scrollHeight > collapsedHeight + 1;
+      if (reserved) article.style.setProperty('--more-width', reserved);
+      setHasOverflow(overflow);
     };
     measure();
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : undefined;
@@ -42,12 +47,41 @@ export function StationArticle({ text, expanded, onExpandedChange, moreLabel, le
     const toggle = toggleRef.current;
     const article = articleRef.current;
     if (!toggle || !article || expanded) return;
-    const update = () => article.style.setProperty('--more-width', `${toggle.offsetWidth + 4}px`);
+    const update = () => {
+      const width = toggle.offsetWidth;
+      article.style.setProperty('--more-width', `${width + 4}px`);
+      // Follow the last visible word, not the right edge of the column. Keep
+      // the original, selectable text intact even when the preview is clipped.
+      const range = document.createRange();
+      if (!range.getClientRects) return;
+      range.selectNodeContents(article);
+      const bounds = article.getBoundingClientRect();
+      const style = getComputedStyle(article);
+      const rtl = style.direction === 'rtl';
+      const lastLine = bounds.bottom - parseFloat(style.lineHeight);
+      let end = 0;
+      for (const rect of Array.from(range.getClientRects())) {
+        const center = (rect.top + rect.bottom) / 2;
+        if (center < lastLine || center >= bounds.bottom) continue;
+        end = Math.max(end, rtl ? bounds.right - rect.left : rect.right - bounds.left);
+      }
+      const start = Math.max(0, Math.min(end + 3, bounds.width - width));
+      toggle.style.setProperty('--more-start', `${start}px`);
+    };
     update();
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(update) : null;
     observer?.observe(toggle);
-    return () => observer?.disconnect();
-  }, [hasOverflow, moreLabel, expanded]);
+    observer?.observe(toggle.parentElement!);
+    window.addEventListener('resize', update);
+    document.fonts?.addEventListener('loadingdone', update);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', update);
+      document.fonts?.removeEventListener('loadingdone', update);
+      article.style.removeProperty('--more-width');
+      toggle.style.removeProperty('--more-start');
+    };
+  }, [hasOverflow, moreLabel, expanded, text]);
 
   return (
     <div className="station-article" data-overflow={hasOverflow || undefined}>

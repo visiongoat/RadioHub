@@ -47,6 +47,7 @@ export function startWebPlayback(
   const playlist = [station.urlResolved, station.url].find(url => url && isPlaylist(url));
   let needsLookup = !!playlist;
   let sources = sourcesFor(station, []);
+  const plainSources = new Set<string>();
 
   async function resolvePlaylist(index: number) {
     if (!playlist || signal.aborted) return;
@@ -79,6 +80,9 @@ export function startWebPlayback(
   function attempt(index: number) {
     if (signal.aborted) return;
     const { url, hls } = sources[index];
+    const readable = !hls && !plainSources.has(url) && audio.dataset.stationMeter !== undefined
+      && typeof AudioContext !== 'undefined' && ('captureStream' in audio || 'mozCaptureStream' in audio)
+      && !window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
     const events = new AbortController();
     const options = { signal: events.signal };
     let watchdog: ReturnType<typeof setTimeout> | undefined;
@@ -97,10 +101,18 @@ export function startWebPlayback(
 
     function recover() {
       if (events.signal.aborted) return;
+      const retryPlain = readable && initialPosition === undefined && !!audio.error;
       dispose();
       // Cancel a hanging download as well as a pending play() promise.
       audio.removeAttribute('src');
       audio.load();
+      // A stream may be playable but not readable (CORS). Retry it normally
+      // before advancing the playlist, using the proxy or reporting failure.
+      if (retryPlain) {
+        plainSources.add(url);
+        attempt(index);
+        return;
+      }
       if (needsLookup) {
         onState('connecting');
         retry = setTimeout(() => void resolvePlaylist(index + 1), 500);
@@ -156,6 +168,8 @@ export function startWebPlayback(
     watch();
     const streamUrl = url.includes('/api/stream/') ? url
       : url + (url.includes('?') ? '&' : '?') + '_t=' + Date.now();
+    if (readable) audio.crossOrigin = 'anonymous';
+    else audio.removeAttribute('crossorigin');
     if (!hls) {
       audio.setAttribute('src', streamUrl);
       play(); // Preserve the click's user activation.
