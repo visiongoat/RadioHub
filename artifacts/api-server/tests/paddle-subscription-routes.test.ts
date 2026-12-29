@@ -32,7 +32,8 @@ mock.module("../src/data/postgres-user-store", { namedExports: {
   pgFindUserById: async () => ({ _id: "user-A", email: "offline@example.invalid" }),
 } });
 mock.module("../src/data/postgres-tv-store", { namedExports: {
-  listSubscriptionPlans: async () => plans, getSubscriptionPlan: async () => plans[0],
+  listSubscriptionPlans: async () => [...plans, { planId: "premium_lifetime", isActive: true, paddlePriceId: "pri_legacy" }],
+  getSubscriptionPlan: async () => plans[0], saveSubscriptionPlan: async () => {},
   bindTvSubscriptionCheckout: async () => true,
   confirmTvPremiumEntitlement: async () => false, completeTvSubscription: async () => {}, createTvCode: async () => {},
   getTvCode: async (kind: string, code: string, deviceId?: string) => {
@@ -42,6 +43,7 @@ mock.module("../src/data/postgres-tv-store", { namedExports: {
   },
   tvSubscriptionToken: async () => "offline-test-token",
 } });
+const { registerStripePlanAdminRoutes } = await import("../src/routes/stripe-plan-admin-routes");
 const { registerStripeSubscriptionRoutes, formatSubscriptionStatus } = await import("../src/routes/stripe-subscription-routes");
 const { validPaddleCustomData } = await import("../src/services/paddle-billing");
 describe("Paddle checkout, portal and TV HTTP contracts", () => {
@@ -53,6 +55,7 @@ describe("Paddle checkout, portal and TV HTTP contracts", () => {
       if (req.headers["x-offline-auth"] !== "yes") return void res.status(401).json({ error: "Unauthorized" });
       (req as any).userId = "user-A"; next();
     };
+    registerStripePlanAdminRoutes(app, { requireAdmin: requireAuth });
     registerStripeSubscriptionRoutes(app, { requireAuth, requireAdmin: requireAuth });
     server = await new Promise<Server>(resolve => { const listener = app.listen(0, "127.0.0.1", () => resolve(listener)); });
     base = `http://127.0.0.1:${(server.address() as any).port}`;
@@ -63,6 +66,34 @@ describe("Paddle checkout, portal and TV HTTP contracts", () => {
   it("requires normal authentication for checkout and portal", async () => {
     for (const path of ["/api/subscription/checkout", "/api/subscription/portal"]) assert.equal((await post(path, {}, false)).status, 401);
     assert.equal(portalCalls.length, 0);
+  });
+  it("excludes retired prices from Stripe, Paddle, and editable plans even when the DB row is active", async () => {
+    const headers = { "x-offline-auth": "yes" };
+    const planIds = async (path: string) => {
+      const result = await fetch(base + path, { headers });
+      assert.equal(result.status, 200);
+      return (await result.json() as any).plans.map((row: any) => row.planId);
+    };
+    const expected = ["premium_monthly", "remove_ads"];
+    const apiKey = process.env.PADDLE_API_KEY;
+    try {
+      // No Paddle network calls in this route-level test.
+      delete process.env.PADDLE_API_KEY;
+      assert.deepEqual(await planIds("/api/subscription/plans"), expected);
+      process.env.PAYMENT_PROVIDER = "stripe";
+      assert.deepEqual(await planIds("/api/subscription/plans"), expected);
+      assert.deepEqual(await planIds("/api/admin/stripe-plans"), expected);
+      const edit = await fetch(base + "/api/admin/stripe-plans/premium_lifetime", { method: "PUT", headers });
+      assert.equal(edit.status, 400);
+    } finally {
+      process.env.PAYMENT_PROVIDER = "paddle";
+      process.env.PADDLE_API_KEY = apiKey;
+    }
+  });
+  it("refuses retired lifetime orders even from an old client", async () => {
+    const response = await post("/api/subscription/checkout", { plan: "premium_lifetime", locale: "en" });
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), { error: "Invalid or unavailable plan" });
   });
   it("returns signed checkout data and preserves a strict localized success URL", async () => {
     const response = await post("/api/subscription/checkout", { plan: "premium_monthly", locale: "de" });

@@ -1,3 +1,4 @@
+import { checkoutPlans, premiumCheckoutPlans } from "../services/checkout-plans";
 import type { Express, Request, Response } from "express";
 import Stripe from "stripe";
 import { Paddle, Environment } from "@paddle/paddle-node-sdk";
@@ -183,7 +184,7 @@ export function registerStripeSubscriptionRoutes(app: Express, deps: any) {
 
       const selectedPlan = req.body.plan;
       const accountOwnerId = tvViewer(req);
-      if (selectedPlan && (!accountOwnerId || !['premium_monthly','premium_quarterly','premium_yearly','premium_lifetime'].includes(selectedPlan))) {
+      if (selectedPlan && (!accountOwnerId || !premiumCheckoutPlans.includes(selectedPlan))) {
         return void res.status(accountOwnerId ? 400 : 401).json({ error: 'Sign in and select a valid Premium plan' });
       }
       const { code, expiresAt } = await createTvCode('subscription', deviceId, platform,
@@ -315,9 +316,8 @@ export function registerStripeSubscriptionRoutes(app: Express, deps: any) {
     }
     const localePath = locale ? `/${locale}` : "";
 
-    const VALID_PLANS = ["remove_ads", "premium_monthly", "premium_quarterly", "premium_yearly", "premium_lifetime"];
-    if (!plan || !VALID_PLANS.includes(plan)) {
-      return void res.status(400).json({ error: "Invalid plan. Supported: remove_ads, premium_monthly, premium_quarterly, premium_yearly, premium_lifetime" });
+    if (!checkoutPlans.has(plan)) {
+      return void res.status(400).json({ error: "Invalid or unavailable plan" });
     }
 
     // Bind the checkout to this specific code issuance, not a reusable six-digit PIN.
@@ -418,7 +418,6 @@ export function registerStripeSubscriptionRoutes(app: Express, deps: any) {
           plan === "premium_monthly"  ? process.env.STRIPE_PRICE_MONTHLY    || null :
           plan === "premium_quarterly" ? process.env.STRIPE_PRICE_QUARTERLY || null :
           plan === "premium_yearly"   ? process.env.STRIPE_PRICE_ANNUAL     || null :
-          plan === "premium_lifetime" ? process.env.STRIPE_PRICE_LIFETIME   || null :
           null;
       }
       if (!priceId) {

@@ -1,3 +1,4 @@
+import { checkoutPlans } from "../services/checkout-plans";
 import type { Express, Request, Response } from "express";
 import Stripe from "stripe";
 import { Paddle, Environment } from "@paddle/paddle-node-sdk";
@@ -11,18 +12,16 @@ const DEFAULT_PLANS: Array<{ planId: StripePlanId; label: string; description: s
   { planId: "premium_monthly", label: "Monthly",    description: "Billed monthly, cancel anytime" },
   { planId: "premium_quarterly", label: "Quarterly", description: "Billed every 3 months, cancel anytime" },
   { planId: "premium_yearly",  label: "Annual",     description: "Best value — save vs monthly" },
-  { planId: "premium_lifetime", label: "Lifetime",  description: "One-time payment, never pay again" },
 ];
 
 // Seed default plans on first boot if collection is empty
 async function seedDefaultPlans() {
   try {
-    const envPriceIds: Record<StripePlanId, string | undefined> = {
+    const envPriceIds: Partial<Record<StripePlanId, string>> = {
       remove_ads: process.env.STRIPE_PRICE_REMOVE_ADS,
       premium_monthly: process.env.STRIPE_PRICE_MONTHLY,
       premium_quarterly: process.env.STRIPE_PRICE_QUARTERLY,
       premium_yearly: process.env.STRIPE_PRICE_ANNUAL,
-      premium_lifetime: process.env.STRIPE_PRICE_LIFETIME,
     };
     await Promise.all(DEFAULT_PLANS.map(p => saveSubscriptionPlan(p.planId, {
         stripePriceId: envPriceIds[p.planId] || "",
@@ -47,11 +46,12 @@ export function registerStripePlanAdminRoutes(app: Express, deps: any) {
 
   // ── Public: /activate page fetches plan list ───────────────────────────────
   app.get("/api/subscription/plans", async (_req: Request, res: Response) => {
+    res.set("Cache-Control", "no-store");
     try {
       if (process.env.PAYMENT_PROVIDER === "paddle") {
         return void res.json(await publicPaddlePlanCatalog(await listSubscriptionPlans()));
       }
-      const plans = (await listSubscriptionPlans(true)).map(({ _id, planId, label, description, currency, amount }) => ({ _id, planId, label, description, currency, amount }));
+      const plans = (await listSubscriptionPlans(true)).filter(row => checkoutPlans.has(row.planId)).map(({ _id, planId, label, description, currency, amount }) => ({ _id, planId, label, description, currency, amount }));
       res.json({ plans });
     } catch (err: any) {
       // Fallback to hardcoded defaults so /activate always works
@@ -69,10 +69,10 @@ export function registerStripePlanAdminRoutes(app: Express, deps: any) {
     }
   });
 
-  // ── Admin: list all plans (including inactive) ─────────────────────────────
+  // ── Admin: list editable plans (including inactive) ─────────────────────────────
   app.get("/api/admin/stripe-plans", requireAdmin, async (_req: Request, res: Response) => {
     try {
-      const plans = await listSubscriptionPlans();
+      const plans = (await listSubscriptionPlans()).filter(row => checkoutPlans.has(row.planId));
       res.json({ plans });
     } catch (err: any) {
       res.status(500).json({ error: "Failed to fetch plans" });
@@ -83,8 +83,7 @@ export function registerStripePlanAdminRoutes(app: Express, deps: any) {
   app.put("/api/admin/stripe-plans/:planId", requireAdmin, async (req: Request, res: Response) => {
     try {
       const planId = String(req.params.planId);
-      const VALID_PLANS: StripePlanId[] = ["remove_ads", "premium_monthly", "premium_quarterly", "premium_yearly", "premium_lifetime"];
-      if (!VALID_PLANS.includes(planId as StripePlanId)) {
+      if (!checkoutPlans.has(planId)) {
         return void res.status(400).json({ error: "Invalid planId" });
       }
 

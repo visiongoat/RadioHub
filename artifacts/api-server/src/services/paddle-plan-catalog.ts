@@ -1,3 +1,4 @@
+import { checkoutPlans } from "./checkout-plans";
 import { validPaddlePrice } from "./paddle-billing";
 
 const envPriceKeys: Record<string, string> = {
@@ -47,7 +48,7 @@ export async function publicPaddlePlanCatalog(plans: any[]): Promise<{ plans: an
   const origin = sandbox ? "https://sandbox-api.paddle.com" : "https://api.paddle.com";
   const rows: any[] = [];
   // At most two bounded, single-flight catalog GETs concurrently, no mutations.
-  const activePlans = plans.filter(row => row.isActive);
+  const activePlans = plans.filter(row => row.isActive && checkoutPlans.has(row.planId));
   const readPlan = async (plan: any) => {
     const priceId = configuredPaddlePriceId(plan.planId, plans);
     const price = providerConfigured && priceId ? await readPrice(origin, apiKey!, `${sandbox}:${plan.planId}:${priceId}`, priceId) : null;

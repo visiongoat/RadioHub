@@ -29,6 +29,10 @@ test('binds selected plan to the authenticated TV account without a session toke
  const {data,response}=await request('/api/subscription/tv/code','owner',{deviceId:'device',plan:'premium_yearly'});
  assert.match(response.headers.get('cache-control')!,/private.*no-store/);assert.deepEqual(created,{userId:'owner',plan:'premium_yearly'});assert.equal(data.accountBound,true);assert.equal(data.accountOwnerId,'owner');assert.equal(new URL(data.activationUrl).searchParams.get('plan'),'premium_yearly');assert.equal(data.token,undefined);
 });
+test('cannot create a new TV checkout for a retired plan', async () => {
+ const {response}=await request('/api/subscription/tv/code','owner',{deviceId:'device',platform:'tizen',plan:'premium_lifetime'});
+ assert.equal(response.status,400);assert.equal(created,null);
+});
 test('rejects selecting a paid plan without authentication',async()=>{const {response}=await request('/api/subscription/tv/code',undefined,{deviceId:'device',plan:'premium_yearly'});assert.equal(response.status,401);assert.equal(created,null);});
 test('public browser status discloses neither account identity nor token; authenticated browser detects mismatch',async()=>{
  const guest=await request('/api/subscription/tv/code/123456/status?deviceId=web-activate');assert.match(guest.response.headers.get('cache-control')!,/private.*no-store/);assert.equal(guest.data.accountMatch,false);assert.equal(guest.data.accountOwnerId,undefined);assert.equal(guest.data.user,undefined);
