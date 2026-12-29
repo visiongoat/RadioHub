@@ -13,7 +13,7 @@ type ToasterToast = ToastProps & {
   title?: React.ReactNode
   description?: React.ReactNode
   action?: ToastActionElement
-  closeLabel?: string
+  playerMessage?: string
 }
 
 const actionTypes = {
@@ -148,7 +148,8 @@ function toast({ ...props }: Toast) {
       type: "UPDATE_TOAST",
       toast: { ...props, id },
     })
-  const dismiss = () => dispatch({ type: "DISMISS_TOAST", toastId: id })
+  // Player feedback has no Radix exit animation or delayed removal.
+  const dismiss = () => dispatch({ type: props.playerMessage ? "REMOVE_TOAST" : "DISMISS_TOAST", toastId: id })
 
   dispatch({
     type: "ADD_TOAST",

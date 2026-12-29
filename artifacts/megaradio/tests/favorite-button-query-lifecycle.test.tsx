@@ -91,7 +91,7 @@ it('retains add/remove requests, all favorites invalidation and one cache-only b
   await waitFor(() => expect(view.getByRole('button')).toHaveAttribute('aria-pressed', 'true'));
   expect(effects.request).toHaveBeenNthCalledWith(1, 'POST', '/api/user/favorites', { body: { stationId: 'station-0' } });
   expect(effects.toast).toHaveBeenCalledTimes(1);
-  expect(effects.toast).toHaveBeenLastCalledWith(expect.objectContaining({ variant: 'favorite', description: 'Current name', type: 'background' }));
+  expect(effects.toast).toHaveBeenLastCalledWith({ playerMessage: 'Added to favorites' });
   expect(effects.added).not.toHaveBeenCalled();
   expect(effects.analytics).toHaveBeenCalledWith('Current name', 'Austria', 'add');
   expect(client.getQueryState(['/api/user/favorites', 'profile'])?.isInvalidated).toBe(true);
@@ -101,7 +101,7 @@ it('retains add/remove requests, all favorites invalidation and one cache-only b
   await waitFor(() => expect(view.getByRole('button')).toHaveAttribute('aria-pressed', 'false'));
   expect(effects.request).toHaveBeenNthCalledWith(2, 'DELETE', '/api/user/favorites/station-0');
   expect(effects.toast).toHaveBeenCalledTimes(2);
-  expect(effects.toast).toHaveBeenLastCalledWith(expect.objectContaining({ variant: 'favorite-removed', description: 'Current name', type: 'background' }));
+  expect(effects.toast).toHaveBeenLastCalledWith({ playerMessage: 'Removed from favorites' });
   expect(effects.removed).not.toHaveBeenCalled();
   expect(network.mock.calls.filter(([url]) => url === '/api/user/favorites')).toHaveLength(2);
   expect(network.mock.calls.some(([url]) => url.startsWith('/api/stations/'))).toBe(false);
@@ -149,7 +149,7 @@ it('keeps pending click disabled and a rejected mutation does not invent favorit
   await waitFor(() => expect(view.getByRole('button')).not.toBeDisabled());
   expect(view.getByRole('button')).toHaveAttribute('aria-pressed', 'false');
   expect(effects.added).not.toHaveBeenCalled();
-  expect(effects.toast).toHaveBeenCalledWith(expect.objectContaining({ variant: 'destructive' }));
+  expect(effects.toast).toHaveBeenCalledWith(expect.objectContaining({ variant: 'destructive', playerMessage: 'Failed to add station to favorites' }));
 });
 
 it('keeps anonymous login intent through pending OAuth hydration and adds only after authentication', async () => {

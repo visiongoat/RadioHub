@@ -1,6 +1,6 @@
 import React from 'react';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { act, cleanup, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { acquireFavoriteMutation, favoriteNotificationText } from '../src/lib/favorite-notification';
 import { toast } from '../src/hooks/use-toast';
 import { Toaster } from '../src/components/ui/toaster';
@@ -12,7 +12,7 @@ describe('favorite notification text', () => {
     if (language !== 'en') expect(text.added).not.toBe(favoriteNotificationText('en').added);
   });
   it('prefers current-language admin translations and uses fallbacks for blank entries', () => {
-    expect(favoriteNotificationText('de', { favorites_added_to_favorites: 'Gespeichert', notification_dismiss: ' ' })).toMatchObject({ added: 'Gespeichert', close: 'Benachrichtigung schließen' });
+    expect(favoriteNotificationText('de', { favorites_added_to_favorites: 'Gespeichert', favorites_removed_from_favorites: ' ' })).toMatchObject({ added: 'Gespeichert', removed: 'Aus Favoriten entfernt' });
     expect(favoriteNotificationText('not-supported')).toEqual(favoriteNotificationText('en'));
   });
 });
@@ -28,35 +28,50 @@ it('locks only the same account/station/client and releases without timers', () 
   expect(acquireFavoriteMutation(client, 'a', 'station')).toBeTypeOf('function');
 });
 
-afterEach(() => { act(() => { toast({ title: 'Reset', open: false }).dismiss(); }); });
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
-it('renders a compact dismissible branded notification without stealing focus', async () => {
+it('uses one centered player notice even when favorite actions follow a vote', () => {
+  vi.useFakeTimers();
   render(<><button>Keep listening</button><Toaster /></>);
   const focus = screen.getByRole('button', { name: 'Keep listening' });
   focus.focus();
-  act(() => { toast({ title: 'Zu Favoriten hinzugefügt', description: 'KroneHit Radio', variant: 'favorite', type: 'background', duration: 3200, closeLabel: 'Benachrichtigung schließen' }); });
-  const title = await screen.findByText('Zu Favoriten hinzugefügt');
-  const root = title.closest('[data-state]');
-  expect(root).toHaveClass('bg-[#1b1b1f]', 'rounded-2xl', 'motion-reduce:animate-none');
-  expect(screen.getByText('KroneHit Radio')).toBeVisible();
+  const text = favoriteNotificationText('tr');
+  act(() => { toast({ playerMessage: 'Bu radyoya zaten oy verdin.' }); });
+  act(() => { toast({ playerMessage: text.added }); });
+  expect(screen.getByRole('status')).toHaveClass('player-feedback');
+  expect(screen.getByRole('status').textContent).toBe(text.added);
+  expect(screen.queryByText('Bu radyoya zaten oy verdin.')).toBeNull();
+  expect(screen.getAllByRole('button')).toHaveLength(1);
   expect(document.activeElement).toBe(focus);
-  const close = screen.getByRole('button', { name: 'Benachrichtigung schließen' });
-  expect(close).toHaveClass('h-11', 'w-11', 'opacity-100');
-  // Background Radix announcements are polite and do not interrupt speech.
-  await waitFor(() => expect(document.querySelector('[aria-live="polite"]')).not.toBeNull());
-  expect(document.querySelector('ol')).toHaveClass('top-[calc(env(safe-area-inset-top,0px)+76px)]');
-  fireEvent.click(close);
-  await waitFor(() => expect(screen.queryByText('Zu Favoriten hinzugefügt')).not.toBeInTheDocument());
+  act(() => { vi.advanceTimersByTime(6000); });
+  act(() => { toast({ playerMessage: text.removed }); });
+  act(() => { vi.advanceTimersByTime(6999); });
+  expect(screen.getByRole('status').textContent).toBe(text.removed);
+  expect(screen.queryByText(text.added)).toBeNull();
+  act(() => { vi.advanceTimersByTime(1); });
+  expect(screen.queryByRole('status')).toBeNull();
 });
 
-it('reserves logical-end space for the close control in an RTL document', async () => {
+it('keeps failure feedback accessible for nine seconds', () => {
+  vi.useFakeTimers();
+  render(<Toaster />);
+  act(() => { toast({ playerMessage: 'Favorilere eklenemedi.', variant: 'destructive' }); });
+  act(() => { vi.advanceTimersByTime(8999); });
+  expect(screen.getByRole('alert')).toHaveClass('player-feedback');
+  act(() => { vi.advanceTimersByTime(1); });
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('preserves localized RTL text in the same buttonless notice', () => {
   document.documentElement.dir = 'rtl';
   try {
     render(<Toaster />);
     const text = favoriteNotificationText('ar');
-    act(() => { toast({ title: text.added, variant: 'favorite', closeLabel: text.close }); });
-    const title = await screen.findByText(text.added);
-    expect(title.closest('[data-state]')).toHaveStyle({ paddingInlineStart: '12px', paddingInlineEnd: '56px' });
-    expect(screen.getByRole('button', { name: text.close })).toHaveStyle({ right: 'auto', insetInlineEnd: '4px' });
+    act(() => { toast({ playerMessage: text.removed }); });
+    expect(screen.getByRole('status').textContent).toBe(text.removed);
+    expect(screen.queryByRole('button')).toBeNull();
   } finally { document.documentElement.removeAttribute('dir'); }
 });

@@ -5,7 +5,7 @@ import { ThumbsUp } from 'lucide-react';
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { publishVote, useStationVote } from '@/hooks/useStationVote';
-import { PlayerFeedback } from './player-feedback';
+import { toast } from '@/hooks/use-toast';
 import { useTranslation } from '@/hooks/useTranslation';
 
 const AuthModal = lazy(() => import('@/components/auth/auth-modal'));
@@ -26,7 +26,7 @@ const VoteButton = memo(function VoteButton({ stationId, className = "", size = 
   const [isAnimating, setIsAnimating] = useState(false);
   const [authOpen, setAuthOpen] = useState(false);
   const { t, language } = useTranslation();
-  const [notice, setNotice] = useState<{ key: string; message: string; error: boolean; seq: number }>();
+  const dismissNotice = useRef<(() => void) | undefined>(undefined);
   const client = useQueryClient();
   const { owner, authLoading, vote: state } = useStationVote(stationId);
   const active = useRef({stationId,owner}); active.current={stationId,owner};
@@ -35,7 +35,10 @@ const VoteButton = memo(function VoteButton({ stationId, className = "", size = 
   useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const hasVoted=!!state?.hasVoted;
-  useEffect(() => { setNotice(undefined); }, [stationId, owner]);
+  useEffect(() => () => {
+    dismissNotice.current?.();
+    dismissNotice.current = undefined;
+  }, [stationId, owner]);
   useEffect(()=>{setIsAnimating(false);if(timer.current)clearTimeout(timer.current);return()=>{if(timer.current)clearTimeout(timer.current);};},[stationId,owner]);
   const voteMessages: Record<string,Record<string,string>> = {
     tr:{vote_already_cast:'Bu radyoya zaten oy verdin.',vote_failed_message:'Oy gönderilemedi. Lütfen tekrar dene.'},
@@ -45,7 +48,10 @@ const VoteButton = memo(function VoteButton({ stationId, className = "", size = 
     const message = key === 'vote_already_cast' && language === 'tr'
       ? t('station_vote_repeat_notice', voteMessages.tr.vote_already_cast)
       : t(key, voteMessages[language]?.[key] || fallback);
-    setNotice(previous => ({ key: stationId + ':' + owner, message, error: key === 'vote_failed_message', seq: (previous?.seq ?? 0) + 1 }));
+    dismissNotice.current = toast({
+      playerMessage: message,
+      variant: key === 'vote_failed_message' ? 'destructive' : 'default',
+    }).dismiss;
   };
 
   const voteMutation = useMutation({
@@ -159,9 +165,6 @@ const VoteButton = memo(function VoteButton({ stationId, className = "", size = 
           <ActionTooltip label={tooltip}>{button}</ActionTooltip>
         </TooltipProvider>
       ) : button}
-      {notice && notice.key === stationId + ':' + owner && (
-        <PlayerFeedback key={notice.seq} message={notice.message} error={notice.error} />
-      )}
       {authOpen && !owner && (
         <Suspense fallback={null}>
           <AuthModal isOpen onClose={() => setAuthOpen(false)} />
