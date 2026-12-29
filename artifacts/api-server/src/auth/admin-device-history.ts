@@ -28,6 +28,8 @@ export function loginDevice(headers: Record<string, unknown>, tokenType?: string
   return tokenType === "mobile" ? "mobile" : null;
 }
 
+let lookupWarningLogged = false;
+
 // Local IP2Location LITE lookup. No address is sent to a geolocation API.
 // Never treat a private, documentation or carrier NAT address as a country.
 export function networkCountry(value: unknown): string | null {
@@ -39,8 +41,17 @@ export function networkCountry(value: unknown): string | null {
       (a === 172 && b >= 16 && b < 32) || (a === 192 && (b === 168 || (b === 0 && (c === 0 || c === 2)))) ||
       (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) ||
       (a === 203 && b === 0 && c === 113)) return null;
-  ip3country.init();
-  return normalizeVisitorCountry(ip3country.lookupStr(ip));
+  try {
+    ip3country.init();
+    return normalizeVisitorCountry(ip3country.lookupStr(ip));
+  } catch {
+    // An optional location hint must never reject a background login observation.
+    if (!lookupWarningLogged) {
+      lookupWarningLogged = true;
+      logger.warn("Local country lookup unavailable. Skipping network country hint.");
+    }
+    return null;
+  }
 }
 
 // The app reports an OS region, not GPS or a confirmed residence. Older
