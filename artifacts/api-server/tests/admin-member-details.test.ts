@@ -1,4 +1,5 @@
 import { it } from 'node:test';
+import ip3country from 'ip3country';
 import assert from 'node:assert/strict';
 import { adminMemberSummary } from '../src/utils/admin-profile-discovery';
 import { adminMemberProduct } from '../src/utils/admin-member-product';
@@ -77,4 +78,12 @@ it('limits presence to requested IDs, prioritizes connections and expires activi
   const page = ['alice', 'bob', 'bob', 'inactive'];
   assert.deepEqual(memberPresence(page, connected, 90999), { online: ['alice'], active: ['bob'] });
   assert.deepEqual(memberPresence(page, connected, 91000), { online: ['alice'], active: [] });
+});
+
+it('keeps network country optional when the local data file is unavailable', t => {
+  const init = t.mock.method(ip3country, 'init', () => { throw new Error('Missing local country file'); });
+  assert.equal(networkCountry('8.8.8.8'), null);
+  init.mock.restore();
+  assert.equal(networkCountry('8.8.8.8'), 'US');
+  assert.equal(networkCountry('8.8.8.8'), 'US');
 });
