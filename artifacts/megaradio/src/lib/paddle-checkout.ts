@@ -4,12 +4,13 @@ export type PaddleEvent = { name: string; data?: unknown };
 export type PaddleOptions = {
   items?: Array<{ priceId: string; quantity: number }>;
   transactionId?: string;
+  customer?: { email: string };
   customData?: Record<string, unknown>;
-  settings?: { successUrl?: string; displayMode?: string; locale?: string };
+  settings?: { successUrl?: string; displayMode?: string; locale?: string; theme?: 'dark' | 'light' };
 };
 export interface PaddleSdk {
   Environment: { set: (env: 'sandbox' | 'production') => void };
-  Initialize: (options: { token: string; eventCallback: (event: PaddleEvent) => void }) => void;
+  Initialize: (options: { token: string; eventCallback: (event: PaddleEvent) => void; checkout: { settings: { theme: 'dark' } } }) => void;
   Checkout: { open: (options: PaddleOptions) => void; close?: () => void };
 }
 declare global { interface Window { Paddle?: PaddleSdk } }
@@ -67,7 +68,8 @@ async function initializePaddle(owner: symbol, token: string, environment: 'sand
     }
   } else {
     sdk.Environment.set(environment);
-    sdk.Initialize({ token, eventCallback: event => active?.onEvent(event) });
+    // Payment links auto-open at initialization. Never keep a customer on the shared SDK.
+    sdk.Initialize({ token, checkout: { settings: { theme: 'dark' } }, eventCallback: event => active?.onEvent(event) });
     initialized = { sdk, token, environment };
   }
   return { sdk, reused };
