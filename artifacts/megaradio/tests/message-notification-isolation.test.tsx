@@ -270,3 +270,54 @@ it('notification setting HTTP failure rolls back and preferences reset on accoun
   view.rerender(<QueryClientProvider client={client}><NotificationSettings/></QueryClientProvider>);
   expect(screen.getByTestId('switch-favorites')).toBeChecked();
 });
+
+it('preserves the draft when the shared daily quota is exhausted and links to the localized Premium screen', async () => {
+  fetchMock.mockImplementation(async (url: string) => url === '/api/messages/send'
+    ? json({ code: 'SOCIAL_LIMIT', feature: 'message', usage: { premium: false } }, 403) : defaults(url));
+  mount(<MessagesPage />);
+  fireEvent.click(await screen.findByText('Bob'));
+  const box = await screen.findByRole('textbox', { name: 'Message Bob' });
+  fireEvent.change(box, { target: { value: 'Save for later' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Nachrichtenlimit für heute erreicht.');
+  expect(within(screen.getByRole('alert')).getByRole('link', { name: 'Premium' })).toHaveAttribute('href', '/de/premium');
+  expect(box).toHaveValue('Save for later');
+  expect(sessionStorage.getItem('megaradio:chat-draft:' + A + ':direct:' + B)).toBe('Save for later');
+});
+
+it.each(['accept', 'decline'])('lets only the recipient %s a request without sending a message', async action => {
+  let decision = '';
+  fetchMock.mockImplementation(async (url: string, options?: RequestInit) => {
+    if (url === '/api/social/request/' + B) {
+      decision = JSON.parse(String(options?.body)).action;
+      return json({ state: decision === 'accept' ? 'accepted' : 'declined' });
+    }
+    if (url === '/api/messages/conversation/' + B) return json({
+      partner: { _id: B, username: 'Bob' }, messages: [chatMessage()], canSend: decision !== 'decline',
+      requestState: !decision ? 'incoming' : decision === 'accept' ? 'accepted' : 'declined',
+    });
+    return defaults(url);
+  });
+  mount(<MessagesPage />);
+  fireEvent.click(await screen.findByText('Bob'));
+  fireEvent.click(await screen.findByRole('button', { name: action === 'accept' ? 'Annehmen' : 'Ablehnen' }));
+  await waitFor(() => expect(decision).toBe(action));
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Annehmen' })).toBeNull());
+  if (action === 'accept') expect(screen.getByTestId('chat-composer')).toBeVisible();
+  else {
+    expect(screen.getByText('Anfrage abgelehnt.')).toBeVisible();
+    expect(screen.queryByTestId('chat-composer')).toBeNull();
+  }
+  expect(fetchMock.mock.calls.some(([url]) => url === '/api/messages/send')).toBe(false);
+});
+
+it('prevents another send and avoids upselling while a request is awaiting a reply', async () => {
+  fetchMock.mockImplementation(async (url: string) => url === '/api/messages/conversation/' + B
+    ? json({ partner: { _id: B, username: 'Bob' }, requestState: 'outgoing', canSend: false, messages: [chatMessage()] })
+    : defaults(url));
+  mount(<MessagesPage />);
+  fireEvent.click(await screen.findByText('Bob'));
+  expect(await screen.findByText('Anfrage gesendet. Warte auf eine Antwort.')).toBeVisible();
+  expect(screen.queryByTestId('chat-composer')).toBeNull();
+  expect(screen.queryByText('Premium')).toBeNull();
+});

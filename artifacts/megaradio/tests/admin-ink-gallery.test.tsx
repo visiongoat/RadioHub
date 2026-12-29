@@ -24,10 +24,29 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("admin ink gallery", () => {
   it("uses every brush exactly once, with the Mega note first", () => {
-    expect(figures.map((figure) => figure.id)).toEqual([65, ...Array.from({ length: 64 }, (_, i) => i + 1)]);
+    expect(figures[0].id).toBe(65);
+    expect(figures.map((figure) => figure.id).sort((a, b) => a - b)).toEqual(Array.from({ length: 81 }, (_, i) => i + 1));
     expect(figuresIn("Animals")).toHaveLength(28);
     expect(figuresIn("Nature")).toHaveLength(20);
     expect(figuresIn("Objects")).toHaveLength(16);
+    expect(figuresIn("Radio")).toHaveLength(16);
+  });
+
+  it("uses the listening intro and all fifteen studio brushes on both radio sheets", () => {
+    render(<AdminInkGallery />);
+    open("Radio");
+    const tile = (name: string) => button(name).querySelector("span")!.style;
+    expect(player.select).toHaveBeenLastCalledWith(66);
+    expect(tile("Listening ear").backgroundPosition).toBe("0% 0%");
+    expect(tile("World radio").backgroundPosition).toBe("100% 100%");
+    const sheet = tile("Broadcast tower").backgroundImage;
+    fireEvent.click(button("Broadcast tower"));
+    expect(player.select).toHaveBeenLastCalledWith(68);
+    open("Illusion 2");
+    expect(button("Broadcast tower")).toHaveAttribute("aria-pressed", "true");
+    expect(tile("Broadcast tower").backgroundImage).not.toBe(sheet);
+    fireEvent.click(button("Next figure"));
+    expect(player.select).toHaveBeenLastCalledWith(69);
   });
 
   it("keeps the active figure in view and steps only through the filtered selection", () => {

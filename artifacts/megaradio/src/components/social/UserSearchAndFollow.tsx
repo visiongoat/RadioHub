@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { useToast } from "@/hooks/use-toast";
+import { followFeedback } from './follow-feedback';
 import { useAuth } from "@/hooks/useAuth";
 import { apiRequest } from "@/lib/queryClient";
 import { communityDisplayName, communityAvatarUrl, communityLabels, type CommunityProfile } from '@/lib/community-profile';
@@ -97,9 +98,11 @@ export default function UserSearchAndFollow() {
       queryClient.invalidateQueries({ queryKey: [`/api/user/is-following/${userId}`] });
     },
     onError: (error: any) => {
+      const notice = followFeedback(error, language, getLocalizedUrl('/premium'));
+      if (notice) { toast(notice); return; }
       toast({
         title: "Follow failed",
-        description: error?.message || "Failed to follow user. Please try again.",
+        description: "Failed to follow user. Please try again.",
         variant: "destructive",
       });
     },

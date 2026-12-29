@@ -7,6 +7,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ACTIVE_SITEMAP_LANGUAGES } from '@workspace/seo-shared/seo-config';
 import { getStationImageAlt } from '@workspace/seo-shared/station-image-alt';
 import { getStationControlLabels } from '../src/utils/station-control-labels';
+import { stationVoteLabels } from '../src/utils/station-vote-labels';
 import { getStationStreamUnavailableNotice } from '@workspace/seo-shared/station-page-copy';
 import { StationStreamAvailability } from '@/components/StationStreamAvailability';
 
@@ -21,6 +22,18 @@ vi.mock('@/components/ui/favorite-button', () => ({ default: () => <button aria-
 import StationControlButtonGroup from '../src/components/ui/station-control-button-group';
 
 const station = { _id: 'fixture-radio', name: 'Radio $& <One>' };
+it('formats the full vote count and describes station discovery in the listener’s language', () => {
+  expect(stationVoteLabels('tr', 20438)).toMatchObject({ number: '20.438', unit: 'beğeni' });
+  expect(stationVoteLabels('tr', 16).hint).toContain('keşfedilmesine');
+  expect(stationVoteLabels('en', 1).unit).toBe('like');
+  expect(stationVoteLabels('en', 0).unit).toBe('likes');
+  expect(stationVoteLabels('ru', 22).unit).toBe('лайка');
+  expect(stationVoteLabels('ar', 3).unit).toBe('إعجابات');
+  for (const language of ACTIVE_SITEMAP_LANGUAGES) {
+    if (language !== 'en') expect(stationVoteLabels(language, 16).hint).not.toBe(stationVoteLabels('en', 16).hint);
+  }
+});
+
 let client: QueryClient;
 beforeEach(() => {
   state.isPlaying = false; state.currentStation = null; vi.clearAllMocks();

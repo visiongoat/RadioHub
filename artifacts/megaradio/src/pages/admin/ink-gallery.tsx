@@ -4,20 +4,25 @@ import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { cn } from "@/lib/utils";
 import { AdminPage, AdminSection } from "./AdminPage";
-import { categories, figures, figuresIn, type Category } from "./ink/catalog";
+import { categories, figures, figuresIn, radioSheetStart, type Category } from "./ink/catalog";
 import inkSheet from "./ink/figures.webp";
 import colourSheet from "./ink/colour-figures.webp";
+import radioSheet from "./ink/radio.webp";
+import colourRadioSheet from "./ink/colour-radio.webp";
 import { createInkPreview, type Illusion } from "./ink/preview";
 
 type Figure = (typeof figures)[number];
 
 function thumbnail(id: number, mode: Illusion) {
-  const sheet = mode === "ink" ? inkSheet : colourSheet;
-  const tile = id - 1;
+  const radio = id >= radioSheetStart;
+  const columns = radio ? 4 : 9;
+  const rows = radio ? 4 : 8;
+  const sheet = radio ? (mode === "ink" ? radioSheet : colourRadioSheet) : (mode === "ink" ? inkSheet : colourSheet);
+  const tile = id - (radio ? radioSheetStart : 1);
   return {
     backgroundImage: "url(" + sheet + ")",
-    backgroundSize: "900% 800%",
-    backgroundPosition: ((tile % 9) * 100) / 8 + "% " + (Math.floor(tile / 9) * 100) / 7 + "%",
+    backgroundSize: `${columns * 100}% ${rows * 100}%`,
+    backgroundPosition: `${((tile % columns) * 100) / (columns - 1)}% ${(Math.floor(tile / columns) * 100) / (rows - 1)}%`,
   };
 }
 
@@ -193,9 +198,9 @@ export default function AdminInkGallery() {
           <AdminSection
             title={"Figures (" + visible.length + ")"}
             actions={
-              <TabsList aria-label="Figure category" className="max-w-full">
+              <TabsList aria-label="Figure category" className="h-auto max-w-full flex-wrap justify-start">
                 {categories.map((group) => (
-                  <TabsTrigger key={group} value={group} className="px-2 text-[13px] sm:px-2.5 sm:text-sm xl:px-3">
+                  <TabsTrigger key={group} value={group} className="px-1.5 text-xs sm:px-2 sm:text-[13px] 2xl:px-3 2xl:text-sm">
                     {group}
                   </TabsTrigger>
                 ))}

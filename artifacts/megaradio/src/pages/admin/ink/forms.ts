@@ -1,6 +1,6 @@
 import { ease, limit, type InkFrame } from "./motion";
 
-// MegaRadio's 65 mobile player brushes. Keep their IDs stable across
+// MegaRadio's mobile player brushes. Keep their IDs stable across
 // the catalogue, contact sheet and live preview.
 type Deposit = (
   x: number,
@@ -1432,5 +1432,443 @@ export function drawInkForm(form: InkFrame["form"], deposit: Deposit) {
     stroke(0.13, 0.093, 0.184, 0.198, 0.197, 0.133, 0.023, 0.005, 0.021, 13, 0.22);
     stroke(0.197, 0.133, 0.204, 0.014, 0.28, tail, 0.021, 0.002, 0.0005, 16, 0.28);
     flick(0.28, tail, 0.37, 0.48);
+  } else if (kind === 66) {
+    // A listening shell. The rim opens on the first impulse, then its
+    // shadow rolls back under it, leaving the ear in the negative space.
+    const tide = Math.sin(phase * 0.69);
+    const drift = Math.sin(phase * 0.69 - 1.42);
+    const crest = 0.247 + 0.029 * tide + 0.033 * pulse;
+    const lip = 0.189 + 0.052 * beat - 0.023 * drift;
+    const fall = -0.138 - 0.062 * echo + 0.025 * drift;
+    const turn = 0.029 * drift - 0.041 * echo;
+    stroke(-0.229 - 0.047 * echo, 0.021 + 0.085 * drift, -0.103, crest + 0.051, 0.058, crest, 0.001, 0.012, 0.03, 32);
+    stroke(0.058, crest, lip + 0.071, crest - 0.043, lip, 0.064 + 0.015 * tide, 0.03, 0.023, 0.024, 23);
+    stroke(lip, 0.064 + 0.015 * tide, lip - 0.033, -0.027, turn, fall, 0.024, 0.002, 0.001, 21);
+    // A thread detaches from the crest and drops off the outer curve.
+    stroke(0.062, crest + 0.05, 0.293 + 0.019 * beat, crest - 0.011, lip + 0.056, 0.045 + 0.078 * tide, 0.001, 0.0035, 0.001, 22, 0.15);
+    bead(lip + 0.052, 0.014 + 0.076 * tide, 0.008 + 0.005 * bright);
+    bead(lip + 0.04, -0.017 + 0.071 * tide, 0.003 + 0.004 * beat);
+    // A loose S-shaped wash coils in from the left on the echo.
+    const coil = 0.023 + 0.031 * pulse;
+    const catchY = 0.123 + 0.035 * drift;
+    stroke(-0.298, -0.022 + 0.077 * tide, -0.206, -0.108 + 0.055 * drift, -0.105, 0.007, 0.001, 0.014, 0.013, 18, 0.03);
+    stroke(-0.105, 0.007, -0.021, catchY + 0.043, coil, catchY, 0.013, 0.012, 0.021, 15);
+    stroke(coil, catchY, 0.122 + 0.039 * echo, 0.061, -0.026, 0.007 - 0.025 * tide, 0.021, 0.006, 0.003, 16, 0.07);
+    stroke(-0.026, 0.007 - 0.025 * tide, -0.079, -0.027, -0.058, -0.088 - 0.026 * drift, 0.003, 0.003, 0, 9, 0.17);
+    // Only the echo hints at a lobe, trailing into a run of loose ink.
+    const tail = -0.244 - 0.036 * echo;
+    stroke(0.235 + 0.03 * tide, -0.008, 0.109 + 0.06 * drift, -0.099, 0.028, tail + 0.046, 0.001, 0.003, 0.02, 19, 0.17);
+    stroke(0.028, tail + 0.046, -0.034, tail - 0.042, -0.137 - 0.035 * drift, tail + 0.033, 0.02, 0.017, 0.001, 16, 0.14);
+    bead(-0.163 - 0.034 * drift, tail + 0.056, 0.008 + 0.004 * echo);
+    bead(-0.208 - 0.04 * drift, tail + 0.103, 0.004);
+    flick(-0.31, -0.02 + 0.077 * tide, -0.36, 0.26);
+  } else if (kind === 67) {
+    // Ribbon microphone. The capsule rocks inside a suspended yoke.
+    const sway = 0.019 * Math.sin(phase * 0.75) + 0.038 * pulse;
+    const top = 0.251 + 0.017 * beat;
+    const low = -0.052 - 0.013 * echo;
+    for (let s = -1; s <= 1; s += 2) {
+      const x = 0.101 * s + sway;
+      const hinge = 0.151 * s;
+      stroke(0, top, x, top + 0.007, x, 0.156, 0.013, 0.012, 0.014, 14);
+      stroke(x, 0.156, x - sway * 0.32, 0.064, x - sway * 0.84, 0.03, 0.014, 0.002, 0.013, 10);
+      stroke(x - sway * 0.84, 0.03, x - sway, low, 0, low, 0.013, 0.011, 0.014, 12);
+      for (let j = 0; j < 4; j++) {
+        const y = 0.18 - j * 0.051;
+        const ring = 0.012 * Math.sin(phase * 1.35 - j * 0.78) * (0.26 + beat);
+        const shift = sway * (0.84 - j * 0.21);
+        stroke(shift + s * 0.033, y + ring, shift + s * 0.066, y - 0.005, s * 0.098 + shift, y, 0.002, 0.006, 0.008, 7, 0.035 * j);
+      }
+      stroke(hinge, 0.075, hinge, -0.103, 0, -0.116, 0.007, 0.012, 0.015, 18, 0.1);
+      bead(hinge, 0.073, 0.018 + 0.004 * strike);
+      stroke(s * 0.141, -0.26, s * 0.076, -0.235, 0, -0.239, 0, 0.012, 0.023, 10, 0.21);
+    }
+    stroke(0, top - 0.009, sway, 0.099, 0, low, 0.012, 0.003, 0.012, 21);
+    stroke(0, -0.109, 0, -0.184, 0, -0.237, 0.016, 0, 0.011, 14);
+  } else if (kind === 68) {
+    // Lattice transmission mast. The wave travels out to the wider arc.
+    const sway = 0.014 * Math.sin(phase * 0.84) + 0.014 * pulse;
+    const hub = 0.122 + 0.014 * beat;
+    bead(sway, hub, 0.035 + 0.013 * strike);
+    stroke(0, -0.023, sway * 0.7, 0.053, sway, hub, 0.016, 0, 0.009, 14);
+    for (let s = -1; s <= 1; s += 2) {
+      stroke(sway, hub - 0.039, s * 0.047, -0.125, s * 0.159, -0.262, 0.007, 0.01, 0.002, 21);
+      stroke(s * 0.026, -0.003, s * 0.006, -0.074, -s * 0.074, -0.134, 0.003, 0.003, 0.007, 10);
+      stroke(s * 0.061, -0.109, -s * 0.011, -0.18, -s * 0.13, -0.222, 0.006, 0.002, 0.004, 10);
+      stroke(s * 0.03, -0.249, s * 0.122, -0.247, s * 0.219, -0.254, 0, 0.008, 0, 9);
+      for (let j = 0; j < 2; j++) {
+        const pulseWidth = j ? echo : beat;
+        const r = 0.084 + 0.076 * j + 0.04 * pulseWidth;
+        const h = r * (0.75 + 0.15 * bright);
+        const edge = sway + s * r;
+        stroke(
+          edge,
+          hub + h,
+          edge + s * r * 0.82,
+          hub + 0.017 * Math.sin(phase - j),
+          edge,
+          hub - h,
+          0.001,
+          0.012 + 0.006 * pulseWidth,
+          0.001,
+          18 + j * 6,
+          0.16 * j,
+        );
+        bead(edge + s * 0.011, hub - h - 0.025, 0.006 + 0.005 * pulseWidth);
+      }
+    }
+  } else if (kind === 69) {
+    // A pocket radio. A flexible whip and a dancing tuning needle.
+    const whip = 0.042 * Math.sin(phase * 0.73) + 0.041 * pulse;
+    const roof = 0.109 + 0.012 * echo;
+    stroke(-0.183, roof, -0.082, 0.222, 0.091 + whip, 0.29, 0.008, 0.001, 0.002, 19, 0.14);
+    bead(0.091 + whip, 0.29, 0.012);
+    for (let s = -1; s <= 1; s += 2) {
+      stroke(s * 0.249, roof, s * 0.277, -0.032, s * 0.239, -0.195, 0.012, 0.005, 0.009, 18);
+      stroke(s * 0.249, roof, s * 0.116, roof + 0.017, 0, roof + 0.014, 0.013, 0.002, 0.013, 16);
+      stroke(s * 0.239, -0.195, s * 0.145, -0.223, 0, -0.207, 0.009, 0.009, 0.014, 16);
+      const r = 0.089 + 0.017 * beat;
+      stroke(-0.105, -0.051 + r, -0.105 + s * r, -0.051 + r, -0.105 + s * r, -0.051, 0.012, 0.005, 0.01, 11);
+      stroke(-0.105 + s * r, -0.051, -0.105 + s * r, -0.051 - r, -0.105, -0.051 - r, 0.01, 0.005, 0.012, 11);
+    }
+    bead(-0.105, -0.051, 0.045 + 0.008 * strike);
+    stroke(0.027, 0.04, 0.109, 0.051, 0.195, 0.04, 0.001, 0.007, 0.002, 14);
+    const needle = 0.104 + 0.048 * Math.sin(phase * 0.92) + 0.03 * beat;
+    stroke(needle, 0.068, needle, 0.039, needle - 0.007, 0.014, 0.002, 0.005, 0, 7);
+    bead(0.072, -0.092, 0.029);
+    bead(0.162, -0.092, 0.022 + 0.013 * echo);
+  } else if (kind === 70) {
+    // Studio monitor. The cone moves out before the cabinet takes up
+    // the vibration. Its ringing sides shed a pair of fine filaments.
+    const r = 0.104 + 0.028 * beat - 0.006 * echo;
+    const y = -0.076 + 0.008 * pulse;
+    const wall = 0.161 + 0.019 * echo;
+    const tilt = 0.019 * Math.sin(0.82 * phase) + 0.013 * pulse;
+    stroke(-wall + tilt, 0.236, tilt, 0.268, wall + tilt, 0.236, 0.009, 0.009, 0.009, 20);
+    stroke(-wall, -0.226, 0, -0.243, wall, -0.226, 0.009, 0.012, 0.009, 20);
+    for (let s = -1; s <= 1; s += 2) {
+      stroke(s * wall + tilt, 0.236, s * wall * 1.14 + tilt * 0.52, 0, s * wall, -0.226, 0.009, 0.003, 0.009, 22);
+      const bow = 0.233 + 0.057 * echo;
+      stroke(s * 0.212, 0.122, s * (2 * bow - 0.18), -0.014, s * 0.21, -0.162, 0, 0.011 + 0.008 * strike, 0, 18, 0.2);
+      bead(s * bow, -0.162 - 0.039 * beat, 0.005 + 0.004 * bright);
+    }
+    for (let i = 0; i < 4; i++) {
+      const a = i * Math.PI * 0.5 + 0.18 * Math.sin(phase * 0.61);
+      const u = Math.cos(a),
+        v = Math.sin(a);
+      stroke(u * r, y + v * r, (u - v) * r, y + (u + v) * r, -v * r, y + u * r, 0.011, 0.007 + 0.006 * (i % 2), 0.011, 13);
+      const t = 0.051 + 0.01 * bright;
+      stroke(tilt + u * t, 0.124 + v * t, tilt + (u - v) * t, 0.124 + (u + v) * t, tilt - v * t, 0.124 + u * t, 0.006, 0.004, 0.006, 8);
+    }
+    bead(tilt, 0.124, 0.021 + 0.004 * bright);
+    bead(0, y, 0.048 + 0.023 * beat);
+  } else if (kind === 71) {
+    // Fader bank. Opposing channels lead and follow the same phrase.
+    for (let i = -2; i <= 2; i++) {
+      const x = 0.112 * i;
+      const high = 0.198 - 0.014 * i * i;
+      const breath = Math.sin(phase * 0.93 + i * 2.35);
+      const y = breath * (0.086 + 0.043 * bright) + 0.069 * (i % 2 ? beat : -echo);
+      stroke(x, -0.219, x + 0.015 * breath, 0, x, high, 0.002, 0.004, 0.002, 26, 0.046 * (i + 2));
+      stroke(x - 0.041, y - 0.004, x, y + 0.014, x + 0.041, y - 0.004, 0.01, 0.013, 0.01, 10, 0.09);
+      stroke(x - 0.034, y - 0.035, x, y - 0.045, x + 0.034, y - 0.035, 0.001, 0.006, 0.001, 6, 0.12);
+      bead(x, high + 0.036, 0.009 + 0.011 * (i % 2 ? echo : beat));
+      bead(x, high + 0.075, 0.004 + 0.006 * strike);
+    }
+  } else if (kind === 72) {
+    // Compact cassette. Ink winds between two independently turning hubs.
+    const bow = 0.018 * Math.sin(phase * 0.71) + 0.038 * pulse;
+    stroke(-0.235, 0.173, -0.043, 0.195 + bow, 0.236, 0.173, 0.014, 0.006, 0.014, 22);
+    stroke(-0.241, -0.175, 0.028, -0.182 - bow, 0.243, -0.175, 0.014, 0.009, 0.014, 22);
+    for (let s = -1; s <= 1; s += 2) {
+      const x = s * (0.275 + 0.012 * pulse);
+      stroke(s * 0.235, 0.173, x, 0.174, x, 0.121, 0.014, 0.005, 0.012, 6);
+      stroke(x, 0.121, x + s * 0.016 * echo, -0.008, x, -0.121, 0.012, 0.007, 0.013, 12);
+      stroke(x, -0.121, x, -0.175, s * 0.24, -0.175, 0.013, 0.004, 0.014, 6);
+      const hub = s * 0.131,
+        r = 0.059 + s * 0.012 * Math.sin(phase * 0.57);
+      for (let j = 0; j < 4; j++) {
+        const a = phase * (0.92 + s * 0.11) + j * Math.PI * 0.5;
+        const u = r * Math.cos(a),
+          v = r * Math.sin(a);
+        stroke(hub + u, 0.025 + v, hub + u - v, 0.025 + v + u, hub - v, 0.025 + u, 0.009, j === 1 ? 0.013 : 0.002, 0.009, 7);
+        bead(hub + u * 0.76, 0.025 + v * 0.76, 0.009);
+      }
+      stroke(0.133 * s, -0.104, 0.157 * s, -0.104, 0.179 * s, -0.17, 0.007, 0.003, 0.006, 8);
+      bead(0.103 * s, -0.136, 0.008);
+      bead(0.232 * s, 0.119, 0.008 + 0.005 * beat);
+    }
+    stroke(-0.135, -0.104, 0.004, -0.091, 0.135, -0.104, 0.008, 0.001, 0.008, 13);
+    stroke(-0.132, 0.115, 0.013, 0.125 + bow, 0.191, 0.116, 0.001, 0.008, 0, 17);
+    stroke(-0.066, 0.022, 0.033, 0.014 + 0.027 * echo, 0.066, 0.022, 0.007, 0.005, 0.006, 10);
+  } else if (kind === 73) {
+    // A platter with eccentric grooves. The stylus rides the lead-in,
+    // then slides inwards as the kick relaxes.
+    const cx = -0.052,
+      r = 0.228 + 0.013 * pulse;
+    bead(cx, 0, 0.014 + 0.009 * beat);
+    for (let j = 0; j < 6; j++) {
+      const a = phase * 0.79 + (j * Math.PI) / 3;
+      const mid = a + Math.PI / 6;
+      stroke(
+        cx + r * Math.cos(a),
+        r * Math.sin(a),
+        cx + r * 1.155 * Math.cos(mid),
+        r * 1.155 * Math.sin(mid),
+        cx + r * Math.cos(a + Math.PI / 3),
+        r * Math.sin(a + Math.PI / 3),
+        0.012,
+        j === 1 ? 0.021 : 0.005,
+        0.012,
+        13,
+      );
+    }
+    for (let j = 0; j < 4; j++) {
+      const a = phase * 0.79 + j * Math.PI * 0.5;
+      const u = Math.cos(a),
+        v = Math.sin(a);
+      stroke(cx + 0.069 * u, 0.069 * v, cx + 0.069 * (u - v), 0.069 * (v + u), cx - 0.069 * v, 0.069 * u, 0.007, 0.006, 0.007, 8);
+      const ring = 0.158 + 0.023 * Math.sin(j * 2.7) + 0.018 * echo;
+      stroke(cx + ring * u, ring * v, cx + ring * (u - v), ring * (v + u), cx - ring * v, ring * u, 0.001, 0.005 + j * 0.002, 0, 13, 0.12);
+    }
+    const arm = 0.405 + 0.081 * echo - 0.072 * pulse + 0.04 * Math.sin(phase * 0.43);
+    const x = 0.261 - 0.319 * Math.sin(arm),
+      y = 0.175 - 0.319 * Math.cos(arm);
+    bead(0.261, 0.175, 0.038 + 0.009 * beat);
+    stroke(0.281, 0.235, 0.25, 0.19, 0.261, 0.175, 0.018, 0.002, 0.013, 6);
+    stroke(0.261, 0.175, 0.243, -0.043, x, y, 0.011, 0.002, 0.009, 16);
+    stroke(x, y, x - 0.041, y - 0.011, x - 0.073, y + 0.014, 0.011, 0.011, 0.005, 9);
+    stroke(x - 0.061, y + 0.009, x - 0.082, y + 0.021, x - 0.093, y + 0.03, 0.021, 0.005, 0.008, 6);
+    flick(cx - r * 0.62, -r * 0.78, 0.41, -0.09);
+  } else if (kind === 74) {
+    // Two three-spoke reels shed a springy length of tape over the heads.
+    const pull = 0.012 * Math.sin(phase) + 0.024 * pulse;
+    for (let s = -1; s <= 1; s += 2) {
+      const x = 0.148 * s,
+        y = 0.073 + s * pull * 0.38;
+      const r = 0.117 + 0.011 * s * Math.sin(phase * 0.5);
+      const turn = -phase * (0.74 + s * 0.087) + 0.42 * s;
+      for (let j = 0; j < 4; j++) {
+        const a = turn + j * Math.PI * 0.5,
+          u = r * Math.cos(a),
+          v = r * Math.sin(a);
+        stroke(x + u, y + v, x + u - v, y + v + u, x - v, y + u, 0.009, 0.004, 0.009, 9);
+      }
+      for (let j = 0; j < 3; j++) {
+        const a = turn + (j * 2 * Math.PI) / 3,
+          u = Math.cos(a),
+          v = Math.sin(a);
+        stroke(x, y, x + 0.047 * u - 0.032 * v, y + 0.047 * v + 0.032 * u, x + r * u, y + r * v, 0.015, 0.017, 0.007, 8);
+      }
+      bead(x, y, 0.026);
+      const roller = 0.164 * s;
+      stroke(x + s * r, y, 0.248 * s, -0.037, roller, -0.103, 0.004, 0.003, 0.005, 12);
+      bead(roller, -0.102, 0.021 + 0.006 * beat);
+      stroke(roller, -0.115, 0.083 * s, -0.124 + pull, 0, -0.112, 0.005, 0.002, 0.005, 9);
+      stroke(0.24 * s, -0.023, 0.244 * s, -0.209, 0.207 * s, -0.203, 0.001, 0.006, 0.009, 11);
+    }
+    stroke(-0.207, -0.203, -0.034, -0.213 + pull, 0.207, -0.203, 0.009, 0.005, 0.009, 17);
+    for (let j = 0; j < 4; j++) bead(-0.161 + j * 0.046, -0.155, 0.011 + 0.003 * beat);
+    stroke(0.051, -0.156, 0.116, -0.151, 0.179, -0.156, 0.002, 0.012, 0.002, 11);
+  } else if (kind === 75) {
+    // A wet VU dial. Fast attack swings the needle across the arc,
+    // the suspended droplets on the hot end trail its return.
+    const swing = -0.76 + 1.23 * beat + 0.56 * echo + 0.15 * Math.sin(phase * 1.17);
+    const pivot = -0.142;
+    for (let i = -6; i <= 6; i++) {
+      const a = i * 0.179,
+        u = Math.sin(a),
+        v = Math.cos(a);
+      const hot = ease(0.66, 1, 1 - Math.abs(a - swing));
+      const end = 0.314 + (i % 3 === 0 ? 0.046 : 0.019) + hot * 0.033;
+      stroke(
+        0.288 * u,
+        pivot + 0.288 * v,
+        u * 0.316,
+        pivot + 0.316 * v,
+        u * end,
+        pivot + v * end,
+        0.003,
+        i % 3 === 0 ? 0.009 : 0.004,
+        0.002,
+        6,
+        0.02 * (i + 6),
+      );
+      if (i > 2) bead(u * (end + 0.026), pivot + v * (end + 0.026), 0.005 + 0.009 * hot);
+    }
+    stroke(-0.285, -0.011, -0.163, 0.169, 0, 0.141, 0.002, 0.006, 0.007, 18);
+    stroke(0, 0.141, 0.158, 0.146, 0.271, -0.018, 0.007, 0.013, 0.001, 18);
+    stroke(-0.285, -0.089, -0.118, -0.296, 0.159, -0.199, 0.001, 0.019, 0.011, 21);
+    stroke(0.159, -0.199, 0.274, -0.163, 0.283, -0.072 + 0.019 * echo, 0.011, 0.008, 0, 11);
+    const tip = 0.312 + 0.023 * pulse;
+    stroke(
+      0,
+      pivot,
+      0.114 * Math.sin(swing - 0.14 * pulse),
+      pivot + 0.114 * Math.cos(swing),
+      tip * Math.sin(swing),
+      pivot + tip * Math.cos(swing),
+      0.019,
+      0.001,
+      0.001,
+      23,
+    );
+    bead(0, pivot, 0.036 + 0.009 * beat);
+    stroke(-0.087, pivot, 0, pivot + 0.123, 0.087, pivot, 0.002, 0.011, 0.002, 14);
+    flick(0.289, 0.052, 0.23, 0.55);
+  } else if (kind === 76) {
+    // A narrow wave of pigment travels through an uneven bank of reeds.
+    const tide = Math.sin(phase * 0.55);
+    for (let i = -6; i <= 6; i++) {
+      const x = i * 0.047,
+        wave = Math.sin(phase * 1.39 - i * 0.91);
+      const bend = 0.018 * Math.cos(phase - i * 0.51) + 0.022 * pulse;
+      const y = 0.039 * Math.sin(i * 0.59 + phase * 0.47);
+      const amp = (1 - Math.abs(i) / 7) * (0.11 + 0.067 * wave + 0.098 * (i < 0 ? beat : echo));
+      const top = y + amp + 0.015,
+        low = y - amp * (0.76 + 0.15 * tide) - 0.012;
+      const pressure = 0.009 + 0.006 * (1 - Math.abs(i) / 6);
+      stroke(x, low, x - bend, y, x + bend * 0.42, top, 0.003, pressure, 0.002, 13, 0.035 * Math.abs(i));
+      if (i % 2 === 0) {
+        bead(x + bend * 0.58, top + 0.018 + 0.023 * strike, 0.006 + 0.006 * bright);
+        bead(x - bend * 0.38, low - 0.021 - 0.022 * echo, 0.005 + 0.004 * echo);
+      }
+    }
+    stroke(-0.282, 0.011, -0.328, 0.045 * tide, -0.355, -0.031, 0.007, 0.003, 0, 9);
+    stroke(0.282, -0.011, 0.324, -0.047 * tide, 0.354, 0.032, 0.006, 0.002, 0, 9);
+  } else if (kind === 77) {
+    // The reflector rocks on its pivot. The far wave lingers behind the feed.
+    const nod = 0.019 * Math.sin(0.82 * phase) + 0.029 * pulse;
+    const lip = 0.187 + nod,
+      rim = -0.108 - nod;
+    const x = 0.051 + 0.033 * beat - nod,
+      y = 0.155 + 0.028 * beat + nod;
+    stroke(-0.269, lip, -0.215, -0.251, 0.163, rim, 0.001, 0.038, 0.003, 30);
+    stroke(-0.269, lip, -0.142, -0.101, 0.163, rim, 0.001, 0.012, 0.003, 25);
+    stroke(-0.269, lip, 0.041, 0.163, 0.163, rim, 0.002, 0.005, 0.001, 26);
+    stroke(-0.235, 0.133, -0.191, -0.043, -0.102, -0.059, 0.001, 0.015, 0, 13, 0.09);
+    stroke(-0.133, 0.001, -0.034, 0.063, x, y, 0.018, 0.002, 0.009, 14);
+    stroke(0.081, -0.074, 0.095, 0.013, x, y, 0.006, 0.002, 0.004, 12, 0.12);
+    bead(x, y, 0.026 + 0.007 * strike);
+    stroke(-0.091, -0.097, -0.082, -0.228, -0.159, -0.24, 0.018, 0.012, 0.004, 14);
+    stroke(-0.092, -0.094, -0.046, -0.25, 0.041, -0.242, 0.01, 0.004, 0.001, 14);
+    stroke(-0.24, -0.257, -0.118, -0.217, 0.127, -0.256, 0.002, 0.015, 0, 17);
+    for (let i = 0; i < 2; i++) {
+      const r = 0.082 + i * 0.081 + 0.03 * (i ? echo : beat);
+      stroke(x - r * 0.39, y + r * 0.82, x + r * 0.85, y + r * 0.97, x + r, y - r * 0.27, 0.001, 0.012 - i * 0.004, 0, 15, 0.07 + i * 0.15);
+      bead(x + r, y - r * 0.47, 0.007 + 0.003 * bright);
+    }
+  } else if (kind === 78) {
+    // The solar wings flex out of phase. Divisions in the ink catch the light.
+    const tilt = 0.36 + 0.14 * Math.sin(0.79 * phase) + 0.1 * pulse;
+    const dish = -0.089 - 0.018 * echo;
+    for (let s = -1; s <= 1; s += 2) {
+      const wing = s * (0.298 + 0.02 * (s > 0 ? beat : echo)) * (0.62 + 0.38 * opening);
+      const root = s * 0.104,
+        rise = wing * tilt + 0.046;
+      stroke(s * 0.058, 0.043, s * 0.092, 0.045, root, root * tilt + 0.049, 0.014, 0.002, 0.01, 6);
+      stroke(root - 0.026, root * tilt + 0.117, wing * 0.69, rise + 0.055, wing - 0.029, rise + 0.066, 0.009, 0.006, 0.001, 11);
+      stroke(root + 0.026, root * tilt - 0.018, wing * 0.69, rise - 0.079, wing + 0.027, rise - 0.035, 0.01, 0.004, 0.002, 11);
+      for (let j = 0; j < 4; j++) {
+        const x = root + ((wing - root) * j) / 3;
+        const y = x * tilt + 0.046;
+        stroke(x - 0.026, y + 0.07, x - 0.002, y + 0.012, x + 0.026, y - 0.065, 0.003, j === 1 ? 0.018 : 0.007, 0.003, 7);
+      }
+      stroke(-0.027 + s * 0.06, 0.147 + s * 0.022, s * 0.076, 0.088, 0.027 + s * 0.056, -0.033 + s * 0.018, 0.006, 0.022, 0.015, 13);
+    }
+    stroke(-0.081, 0.127, -0.024, 0.173, 0.035, 0.169, 0.003, 0.022, 0.006, 10);
+    stroke(-0.051, dish - 0.047, -0.018, 0.067, 0.144, dish + 0.023, 0.002, 0.034, 0.002, 17);
+    stroke(-0.051, dish - 0.047, 0.031, dish - 0.013, 0.144, dish + 0.023, 0.001, 0.007, 0.002, 12);
+    stroke(0.042, dish + 0.014, 0.068, dish - 0.033, 0.083, dish - 0.092, 0.012, 0.001, 0.005, 9);
+    bead(0.083, dish - 0.092, 0.018);
+    stroke(0.011, dish - 0.089, 0.076, dish - 0.205, 0.178, dish - 0.093, 0.001, 0.01, 0.001, 15, 0.19);
+    flick(0.178, dish - 0.093, 0.116, 0.18);
+  } else if (kind === 79) {
+    // A round stage capsule. Energy travels down the slack cable to the tip.
+    const lift = 0.021 * beat + 0.009 * Math.sin(phase);
+    const x = 0.112 + lift,
+      y = 0.145 + lift;
+    const r = 0.101 + 0.009 * beat;
+    for (let s = -1; s <= 1; s += 2) {
+      stroke(x - s * r, y, x - s * r, y + r, x, y + r, 0.016, 0.018, 0.009, 13);
+      stroke(x - s * r, y, x - s * r, y - r, x, y - r, 0.016, 0.009, 0.02, 13);
+      stroke(
+        -0.122 - s * 0.016,
+        -0.11 + s * 0.016,
+        -0.042 - s * 0.029,
+        -0.006 + s * 0.029,
+        x - 0.062 - s * 0.045,
+        y - 0.068 + s * 0.045,
+        0.009,
+        0.009,
+        0.015,
+        17,
+      );
+    }
+    stroke(x - r * 0.69, y + r * 0.71, x - 0.032, y - 0.043, x + r * 0.72, y - r * 0.7, 0.009, 0.004, 0.006, 16);
+    stroke(x - 0.028, y + 0.044, x + 0.029, y + 0.096, x + 0.07, y + 0.018, 0.001, 0.02, 0.004, 11);
+    stroke(x - 0.066, y - 0.005, x - 0.051, y - 0.051, x + 0.013, y - 0.064, 0.004, 0.014, 0.002, 10);
+    stroke(-0.123, -0.108, -0.06, -0.038, x - 0.091, y - 0.049, 0.018, 0.014, 0.001, 15);
+    stroke(-0.16, -0.122, -0.145, -0.143, -0.126, -0.152, 0.008, 0.01, 0.003, 7);
+    const swing = 0.045 * Math.sin(phase * 1.14) - 0.03 * echo;
+    const end = 0.063 * Math.sin(phase * 1.14 - 1.6) + 0.06 * echo;
+    stroke(-0.14, -0.138, -0.299, -0.288, -0.094, -0.249 + swing, 0.01, 0.003, 0.009, 20);
+    stroke(-0.094, -0.249 + swing, 0.107, -0.201 - swing, 0.172, -0.205 + end, 0.009, 0.003, 0.006, 18);
+    stroke(0.172, -0.205 + end, 0.255, -0.196 + end, 0.265, -0.102 + end, 0.006, 0.007, 0, 12);
+    flick(0.265, -0.102 + end, -0.051, 0.169);
+  } else if (kind === 80) {
+    // A flared horn. The voice bends through the mouth before fanning out.
+    const lift = 0.024 * beat + 0.016 * Math.sin(0.93 * phase);
+    const rim = 0.101 + 0.027 * beat;
+    const mouth = 0.09 + lift;
+    const flare = 0.168 + 0.024 * pulse;
+    for (let s = -1; s <= 1; s += 2) {
+      const end = rim - s * 0.048,
+        high = mouth + s * flare;
+      stroke(-0.168, 0.009 + s * 0.057, -0.027, 0.04 + s * 0.062, end, high, 0.014, s > 0 ? 0.017 : 0.01, 0.005, 21);
+      stroke(rim - 0.069, mouth - 0.017, rim - 0.068 - s * 0.047, high - 0.014, end, high, 0.013, 0.004, 0.005, 12);
+      stroke(rim + 0.068, mouth + 0.014, rim + 0.068 - s * 0.048, high + 0.014, end, high, 0.018, 0.005, 0.005, 12);
+    }
+    stroke(-0.174, -0.049, -0.202, 0.003, -0.179, 0.073, 0.014, 0.014, 0.006, 12);
+    stroke(-0.187, 0.056, -0.309, 0.07, -0.256, -0.035, 0.013, 0.027, 0.014, 14);
+    stroke(-0.256, -0.035, -0.222, -0.046, -0.168, -0.032, 0.014, 0.005, 0.007, 8);
+    stroke(-0.168, -0.043, -0.166, -0.163, -0.098, -0.225, 0.027, 0.012, 0.018, 16);
+    stroke(-0.107, -0.045, -0.108, -0.174, -0.066, -0.203, 0.01, 0.002, 0.004, 14);
+    stroke(-0.111, -0.224, -0.083, -0.228, -0.059, -0.197, 0.013, 0.011, 0.002, 7);
+    stroke(-0.125, 0.03, -0.05, 0.068, 0.015, 0.138 + lift, 0.001, 0.014, 0, 15);
+    bead(rim - 0.015, mouth, 0.024 + 0.009 * beat);
+    for (let j = -1; j <= 1; j++) {
+      const x = 0.306 - 0.04 * j * j + 0.027 * echo;
+      const y = mouth + j * (0.136 + 0.041 * echo) + 0.025;
+      stroke(rim + 0.112, mouth + j * 0.062, x - 0.044, y - 0.026 * j, x, y, 0.008, 0.005, 0, 10, 0.12);
+      bead(x + 0.018, y + 0.015 * j, 0.005 + 0.004 * bright);
+    }
+  } else if (kind === 81) {
+    // A globe in a tilted, open orbit. The wet front of the orbit carries
+    // the signal, leaving a string of smaller drops as the wave recedes.
+    const r = 0.187 + 0.012 * beat;
+    const twist = 0.047 * Math.sin(phase * 0.66) + 0.014 * pulse;
+    for (let s = -1; s <= 1; s += 2) {
+      const x = s * r;
+      stroke(x, 0, x, r, 0, r, 0.014, 0.009, 0.009, 14);
+      stroke(x, 0, x, -r, 0, -r, 0.014, 0.005, 0.009, 14);
+      stroke(0, r, x * 0.58 + twist, r, x * 0.58 + twist, 0, 0.005, 0.005, 0.006, 10);
+      stroke(x * 0.58 + twist, 0, x * 0.58 + twist, -r, 0, -r, 0.006, 0.003, 0.002, 10);
+      stroke(x, 0, x * 0.88, -0.038, 0, -0.038, 0.004, 0.004, 0.006, 9);
+      stroke(x * 0.86, 0.096, x * 0.69, 0.057, 0, 0.059, 0.002, 0.003, 0.005, 9);
+    }
+    const tilt = 0.138 + 0.043 * echo + 0.018 * Math.sin(0.86 * phase);
+    stroke(-0.322, -tilt, -0.35, -tilt + 0.062, -0.203, -tilt * 0.46, 0.009, 0.004, 0.001, 11);
+    stroke(-0.322, -tilt, -0.287, -tilt - 0.091, 0.048, -0.061, 0.009, 0.006, 0.011, 19);
+    stroke(0.048, -0.061, 0.322, tilt - 0.065, 0.321, tilt, 0.011, 0.008, 0.004, 18);
+    stroke(0.321, tilt, 0.316, tilt + 0.056, 0.21, tilt - 0.003, 0.004, 0.004, 0, 10);
+    const t = 0.69 + 0.13 * Math.sin(phase * 1.5) + 0.055 * beat;
+    const x = 0.048 + 0.548 * t - 0.275 * t * t;
+    const y = -0.061 + (tilt - 0.004) * (2 - t) * t + 0.065 * t * t;
+    bead(x, y, 0.028 + 0.009 * beat);
+    for (let i = 1; i <= 4; i++) bead(x - 0.012 * i, y - 0.021 * i - 0.002 * i * i, 0.017 - 0.003 * i);
+    const swell = 0.014 * echo;
+    stroke(-0.225, 0.07, -0.2, 0.195, -0.078, 0.219, 0.001, 0.012, 0.002, 10, 0.09);
+    stroke(-0.274 - swell, 0.103, -0.24, 0.234 + swell, -0.12, 0.263 + swell, 0, 0.008, 0, 11, 0.17);
   }
 }

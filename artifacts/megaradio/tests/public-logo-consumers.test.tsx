@@ -65,6 +65,9 @@ it('shows the shared music tooltip on keyboard focus and preserves direct link a
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   const user = userEvent.setup();
   render(<MetaActionsButtonGroup hideChromecast />);
+  const share = screen.getByTestId('share-button');
+  expect(share).toHaveAccessibleName('Share station');
+  expect(share.querySelector('img[src$="share-arrow-mobile.svg"]')).toBeInTheDocument();
   const link = screen.getByRole('link', { name: 'Find on YouTube' });
   expect(link).toHaveAttribute('href', 'https://www.youtube.com/results?search_query=Live%20fixture%20track');
   expect(link).toHaveAttribute('target', '_blank');

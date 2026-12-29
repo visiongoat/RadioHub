@@ -7,6 +7,7 @@ import StationCard from "@/components/ui/station-card";
 import UserAvatar from "@/components/ui/user-avatar";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
+import { followFeedback } from '@/components/social/follow-feedback';
 import { apiRequest, getQueryFn } from "@/lib/queryClient";
 import { useAuth } from '@/hooks/useAuth';
 import NotFound from "@/pages/not-found";
@@ -128,6 +129,8 @@ export default function UserProfile() {
       await queryClient.invalidateQueries({ queryKey: [`/api/user-engagement/profile/${userId}`] });
     },
     onError: (error: any) => {
+      const notice = followFeedback(error, language, getLocalizedUrl('/premium'));
+      if (notice) { toast(notice); return; }
       if (error.message.includes('401')) {
         toast({
           title: t('profile_login_required') || "You must be logged in to follow",

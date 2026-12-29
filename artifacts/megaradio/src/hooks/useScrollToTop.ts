@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { useLocation } from 'wouter';
+import { readHomeCatalogReturn } from '@/lib/home-catalog-return';
 
 /**
  * Hook that automatically scrolls to the top of the page when the route changes.
@@ -9,6 +10,7 @@ export function useScrollToTop() {
   const [location] = useLocation();
 
   useEffect(() => {
+    if (readHomeCatalogReturn()) return;
     // INSTANT scroll (2026-07-04): the previous smooth scroll raced against
     // async content rendering on route change — layout shifts cancelled the
     // animation mid-flight and station detail pages regularly opened stuck

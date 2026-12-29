@@ -629,7 +629,13 @@ it.each([true, false])('keeps a single vote, chat and owner action in the intend
   const vote = screen.getByTestId('button-vote-station');
   expect(vote).toHaveTextContent('907');
   expect(vote).toHaveClass('station-vote-count');
-  expect(vote).toHaveAccessibleName(/907/);
+  expect(vote).toHaveAccessibleName(/907 likes/);
+  expect(vote.querySelector('.station-vote-number')).toHaveTextContent('907');
+  const share = screen.getByTestId(mobile ? 'station-share-mobile' : 'station-share-desktop');
+  expect(Array.from(share.querySelectorAll('img'), img => img.getAttribute('src'))).toEqual([
+    '/icons/playing-section/share-circle-mobile.svg',
+    '/icons/playing-section/share-arrow-mobile.svg',
+  ]);
   expect(screen.getByRole('heading', { level: 1 }).nextElementSibling).toBe(vote);
   expect(container.querySelectorAll('.station-vote-count')).toHaveLength(1);
   const chat = screen.getByRole('button', { name: mobile ? 'Live chat' : 'Minimize chat' });

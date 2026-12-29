@@ -1,3 +1,4 @@
+import { socialCopy, socialError, type ChatRequestState } from '@/lib/social-access';
 import { ChatRadioMessage } from '@/components/chat-radio-message';
 import { ChatGroupPresence } from '@/components/chat-group-presence';
 import type { DiscoveryStation } from '@/lib/chat-group-discovery';
@@ -74,6 +75,7 @@ interface Message {
 }
 
 interface WsEvent {
+  partnerId?: string;
   participants?: string[];
   groupId?: string;
   entries?: {userId:string;messageId:string;expiresAt:number}[];
@@ -322,6 +324,7 @@ function MessagesSession({ myId, dock, groupPage }: {
   const qc = useQueryClient();
   const [pathname, navigate] = useLocation();
   const workflow = getChatWorkflowCopy(language);
+  const consent = socialCopy(language);
 
   const isGroup = Boolean(groupPage) || dock?.target.kind === 'group';
   const showsConversationList = !dock;
@@ -370,7 +373,7 @@ function MessagesSession({ myId, dock, groupPage }: {
   const cameraButton = useRef<HTMLButtonElement>(null);
   const tr = language === 'tr';
   const [uploadingImage, setUploadingImage] = useState(false);
-  const [sendError, setSendError] = useState('');
+  const [sendError, setSendError] = useState<React.ReactNode>('');
   const [olderMessages, setOlderMessages] = useState<Message[]>([]);
   const [olderHasMore, setOlderHasMore] = useState<boolean | null>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
@@ -507,6 +510,7 @@ function MessagesSession({ myId, dock, groupPage }: {
     pinnedMessages?: Message[];
     partner: UserInfo | null;
     canSend?: boolean;
+    requestState?: ChatRequestState;
     hasMore: boolean;
   }>({
     queryKey: [conversationPrefix, myId, activeId],
@@ -516,7 +520,24 @@ function MessagesSession({ myId, dock, groupPage }: {
     refetchInterval: wsOk ? false : 5_000,
     retry: 1,
   });
-  const canCompose = isGroup ? group?.status === 'active' : !!chatData && chatData.canSend !== false;
+  const requestState = !isGroup ? chatData?.requestState : undefined;
+  const respond = useMutation({
+    mutationFn: ({ partnerId, action }: { partnerId: string; actor: string; action: 'accept' | 'decline' }) =>
+      apiRequest('POST', '/api/social/request/' + partnerId, { body: { action }, headers: oauthBearerHeader() }),
+    retry: false,
+    onError: (_error, { partnerId, actor }) => {
+      if (mountedRef.current && myId === actor && !isGroup && selectedIdRef.current === partnerId) setActionError(consent.unavailable);
+    },
+    onSettled: async (_result, _error, { partnerId, actor }) => {
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['/api/messages/conversation', actor, partnerId] }),
+        qc.invalidateQueries({ queryKey: ['/api/messages/conversations', actor] }),
+      ]);
+    },
+  });
+  const deciding = respond.isPending && respond.variables?.partnerId === activeId && respond.variables?.actor === myId;
+  const canCompose = isGroup ? group?.status === 'active' : !!chatData && chatData.canSend !== false
+    && requestState !== 'outgoing' && requestState !== 'declined' && !deciding;
   const shareDiscoveredStation = async (station: DiscoveryStation) => {
     if (!activeId || !canCompose || busyRef.current || activeIdRef.current !== activeId) throw new Error('Conversation unavailable');
     busyRef.current = true;
@@ -566,6 +587,14 @@ function MessagesSession({ myId, dock, groupPage }: {
     switch (ev.type) {
       case "chat:connected":
         if (ev.onlineUsers) setOnline(new Set(ev.onlineUsers));
+        break;
+
+      case 'chat:permissions':
+      case 'chat:safety':
+        if (ev.partnerId) {
+          void qc.invalidateQueries({ queryKey: ['/api/messages/conversation', myId, ev.partnerId] });
+          void qc.invalidateQueries({ queryKey: ['/api/messages/conversations', myId] });
+        }
         break;
 
       case "chat:message": {
@@ -787,9 +816,17 @@ function MessagesSession({ myId, dock, groupPage }: {
       qc.invalidateQueries({ queryKey: [conversationPrefix, myId, data.toUserId] });
       qc.invalidateQueries({ queryKey: isGroup ? groupInboxKey(myId) : ["/api/messages/conversations", myId] });
     },
-    onError: (_err, data) => {
-      if (mountedRef.current && selectedIdRef.current === data.toUserId)
-        setSendError(mediaCopy.sendFailed);
+    onError: (error, data) => {
+      const restriction = socialError(error, language);
+      if (restriction?.state && !isGroup) {
+        const key = [conversationPrefix, myId, data.toUserId];
+        qc.setQueryData(key, (old: typeof chatData) => old && { ...old, requestState: restriction.state, canSend: false });
+        void qc.invalidateQueries({ queryKey: key });
+      } else if (mountedRef.current && selectedIdRef.current === data.toUserId) {
+        setSendError(restriction ? <>{restriction.text}
+          {restriction.showPremium && <Link className="ms-2 font-semibold text-[#FF75B5] underline" href={`/${language}/premium`}>Premium</Link>}
+        </> : mediaCopy.sendFailed);
+      }
     },
     onSettled: () => { busyRef.current = false; },
   });
@@ -1497,7 +1534,19 @@ function MessagesSession({ myId, dock, groupPage }: {
               )}
 
               {group?.status === 'left' && <p className="border-t border-white/10 p-4 text-center text-sm text-[#b3b3ba]">{workflow.inbox_left_hint}</p>}
-              {!isGroup && chatData?.canSend === false && <p className="border-t border-white/10 p-4 text-center text-sm text-[#b3b3ba]">{workflow.chat_follow_required}</p>}
+              {requestState === 'incoming' && chatData?.canSend !== false && myId && activeId && <div className="flex flex-wrap items-center justify-center gap-x-3 border-t border-white/10 px-3 py-2 text-sm text-white">
+                <span>{consent.incoming}</span>
+                {(['decline','accept'] as const).map(action => <button key={action} type="button"
+                  className={`min-h-11 px-2 font-semibold disabled:opacity-50 ${action === 'accept' ? 'text-[#FF75B5]' : 'text-white/80'}`}
+                  disabled={respond.isPending || sendMut.isPending || uploadingImage}
+                  onClick={() => { setActionError(''); setSendError(''); respond.mutate({ partnerId: activeId, actor: myId, action }); }}>
+                  {consent[action]}
+                </button>)}
+              </div>}
+              {!isGroup && chatData && !canCompose && !deciding &&
+                <p role="status" className="border-t border-white/10 p-4 text-center text-sm text-[#b3b3ba]">
+                  {requestState === 'outgoing' || requestState === 'declined' ? consent[requestState] : workflow.chat_follow_required}
+                </p>}
 
               {actionError && !deleteTargets.length && <p role="alert" className="px-3 text-sm text-[#ff91b8]">{actionError}</p>}
               {selectedMessages.length > 0 && <div className="chat-pinned-strip">

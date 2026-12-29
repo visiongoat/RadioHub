@@ -1,8 +1,9 @@
 import { genreDisplayName } from '@workspace/seo-shared/genre-localization';
-import { useState, useEffect, useRef, useCallback, useMemo, Suspense, lazy } from "react";
+import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, Suspense, lazy } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { homeStationPageOptions } from '@/lib/home-station-query';
 import { homeStationGenreFor } from '@/lib/station-card-subtitle';
+import { homeCatalogControls, readHomeCatalogReturn, restoreHomeCatalogReturn, saveHomeCatalogReturn } from '@/lib/home-catalog-return';
 import { homeSearchUsesMobileOverlay, OPEN_HOME_SEARCH, revealSearchResult, type HomeSearchOpenEvent } from '@/lib/home-search';
 import { stationQueryFreshness } from '@/lib/station-query-policy';
 import { useAvailableStationSnapshots } from '@/hooks/useAvailableStationSnapshots';
@@ -22,6 +23,7 @@ import OptimizedImage from "@/components/ui/optimized-image";
 import { useGlobalPlayer } from "@/hooks/useGlobalPlayer";
 import { useTranslation } from "@/hooks/useTranslation";
 import { useAuth } from "@/hooks/useAuth";
+import { toast } from '@/hooks/use-toast';
 import { apiRequest, getQueryFn } from '@/lib/queryClient';
 import { communityDisplayName, communityFavoriteCount, communityLabels, communityListeningDuration, type CommunityProfile } from '@/lib/community-profile';
 import { PublicProfileAvatar } from '@/components/ui/public-profile-avatar';
@@ -79,7 +81,10 @@ import 'swiper/css/free-mode';
 import 'swiper/css/navigation';
 
 // Public Users Section Component - OPTIMIZED FOR TBT
-function PublicUsersSection({ inViewFromParent }: { inViewFromParent: boolean }) {
+function PublicUsersSection({ inViewFromParent, onSeeAll }: {
+  inViewFromParent: boolean;
+  onSeeAll: (event: React.MouseEvent<HTMLAnchorElement>) => void;
+}) {
   const { t, language, localeTranslations } = useTranslation();
   const labels = communityLabels(language, localeTranslations);
   const { getLocalizedUrl } = useSeoRouting();
@@ -190,6 +195,11 @@ function PublicUsersSection({ inViewFromParent }: { inViewFromParent: boolean })
         newMap.delete(userId);
         return newMap;
       });
+      if (!isCurrentlyFollowing) {
+        const feedback = await import('@/components/social/follow-feedback').catch(() => null);
+        const notice = feedback?.followFeedback(error, language, getLocalizedUrl('/premium'));
+        if (notice) toast(notice);
+      }
     }
   };
 
@@ -235,7 +245,7 @@ function PublicUsersSection({ inViewFromParent }: { inViewFromParent: boolean })
         <h2 className="section-header">
           {t('homepage_community_favorites')}
         </h2>
-        <Link className="see-all-link" href={getLocalizedUrl('/users')}>
+        <Link id={homeCatalogControls.listeners} tabIndex={0} className="see-all-link" href={getLocalizedUrl('/users')} onClick={onSeeAll}>
           {t('homepage_see_all')}
         </Link>
       </div>
@@ -348,9 +358,22 @@ export default function RadioFrontend({
   // Country detection only used for internal navigation, not automatic redirects
   const [countryReady] = useState(true);
 
-  // Auto-scroll to top when entering the main page
-  useEffect(() => {
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+  const [catalogReturn] = useState(readHomeCatalogReturn);
+  useLayoutEffect(() => {
+    let stopRestoring: (() => void) | undefined;
+    const restoreCurrentEntry = () => {
+      stopRestoring?.();
+      const saved = readHomeCatalogReturn();
+      stopRestoring = saved ? restoreHomeCatalogReturn(saved) : undefined;
+    };
+    restoreCurrentEntry();
+    // A quick Back can reveal the existing home tree while the destination
+    // chunk is still loading. Re-read the history entry even in that case.
+    window.addEventListener('popstate', restoreCurrentEntry);
+    return () => {
+      window.removeEventListener('popstate', restoreCurrentEntry);
+      stopRestoring?.();
+    };
   }, []);
 
   
@@ -361,9 +384,8 @@ export default function RadioFrontend({
 
   
   // Load More functionality for "All Stations" section (matches original AllStations.vue)
-  const [loadMorePage, setLoadMorePage] = useState(1);
-  const [allLoadedStations, setAllLoadedStations] = useState<any[]>([]);
-  const availableLoadedStations = useAvailableStationSnapshots(allLoadedStations);
+  const [expandedCountry, setExpandedCountry] = useState(() => catalogReturn?.expanded ? catalogReturn.country : undefined);
+  const loadMorePage = expandedCountry === selectedCountry ? 2 : 1;
   const [isSearching, setIsSearching] = useState(false);
 
   
@@ -503,10 +525,23 @@ export default function RadioFrontend({
   
   // PROGRESSIVE LOADING: Ultra-fast precomputed stations (7-day cache, zero DB queries)
   // 🚀 PERF FIX: Gate behind countryReady to prevent fetching for 'all' if redirect coming
-  const { data: stationsData, isLoading: stationsLoading } = useQuery({
-    ...homeStationPageOptions(selectedCountry, loadMorePage),
-    enabled: countryReady, // 🚀 PERF: Wait for country detection on first visit
+  const { data: popularPage, isPending: popularStationsPending, isLoading: firstPageLoading } = useQuery({
+    ...homeStationPageOptions(selectedCountry),
+    enabled: countryReady,
   });
+  const { data: moreStations, isLoading: moreStationsLoading } = useQuery({
+    ...homeStationPageOptions(selectedCountry, 2),
+    enabled: countryReady && loadMorePage === 2,
+  });
+  const stationsData = (loadMorePage === 2 ? moreStations : undefined) ?? popularPage;
+  const stationsLoading = firstPageLoading || (loadMorePage === 2 && moreStationsLoading);
+  const allLoadedStations = useMemo(() => {
+    const first = popularPage?.stations ?? [];
+    if (loadMorePage === 1 || !moreStations?.stations.length) return first;
+    const existingIds = new Set(first.map(station => station._id));
+    return [...first, ...moreStations.stations.filter(station => !existingIds.has(station._id))];
+  }, [popularPage, loadMorePage, moreStations]);
+  const availableLoadedStations = useAvailableStationSnapshots(allLoadedStations);
 
   // ASYNC LOAD: Load more all stations in background from 7-day cache
   // DEFERRED: Load extended stations only after initial page paint (for Load More)
@@ -534,38 +569,16 @@ export default function RadioFrontend({
   // PERF: Removed broad invalidateQueries — query keys already include `selectedCountry`,
   // so TanStack Query refetches automatically when the key changes. The previous broad
   // invalidate caused duplicate /api/stations/precomputed calls (5+ second each on mobile).
+  const previousCountry = useRef(selectedCountry);
   useEffect(() => {
-    setLoadMorePage(1);
-    setAllLoadedStations([]);
-
+    if (previousCountry.current === selectedCountry) return;
+    previousCountry.current = selectedCountry;
+    setExpandedCountry(country => country === selectedCountry ? country : undefined);
     // Clear search results when country changes
     setSearchQuery("");
     setDebouncedSearchQuery("");
     setFilteredStations([]);
   }, [selectedCountry]);
-
-  // Handle stations data - SIMPLIFIED to match original performance pattern
-  useEffect(() => {
-    if (stationsData && stationsData.stations) {
-      if (loadMorePage === 1) {
-        // First page - replace all stations
-        setAllLoadedStations(stationsData.stations);
-      } else {
-        // Subsequent pages - append to existing stations, preventing duplicates
-        setAllLoadedStations((prev: any[]) => {
-          const existingIds = new Set(prev.map(station => station._id));
-          const newStations = stationsData.stations.filter((station: any) => !existingIds.has(station._id));
-          return [...prev, ...newStations];
-        });
-      }
-      
-      // Don't update global stations list to prevent performance issues
-      // Only update if no station is currently playing to prevent audio disruption
-      if (!isPlaying || !currentStation) {
-        // Stations are handled directly in component now
-      }
-    }
-  }, [stationsData, loadMorePage, isPlaying, currentStation]);
 
   // DEFERRED: Countries only needed for dropdown, not LCP hero section
   const { data: countries = [] } = useQuery<any[]>({
@@ -738,11 +751,6 @@ export default function RadioFrontend({
     }
   });
 
-  // Share the initial catalog request. Refreshing Popular can reuse later pages.
-  const { data: popularPage, isPending: popularStationsPending } = useQuery({
-    ...homeStationPageOptions(selectedCountry),
-    enabled: countryReady,
-  });
   const popularStationsData = popularPage?.stations;
 
   // Use global player for proper audio handling - MOVE TO TOP TO FIX INITIALIZATION
@@ -1256,8 +1264,8 @@ export default function RadioFrontend({
             </InView>
 
             {/* 5. FAVORITES FROM USERS SECTION - LAZY LOADED FOR TBT OPTIMIZATION */}
-            <InView rootMargin="200px">
-              {(inView) => inView ? (
+            <InView rootMargin="200px" className="home-listeners-section">
+              {(inView) => inView || catalogReturn ? (
                 <Suspense fallback={
                   <div className="container">
                     <div>
@@ -1270,7 +1278,10 @@ export default function RadioFrontend({
                     </div>
                   </div>
                 }>
-                  <PublicUsersSection inViewFromParent={true} />
+                  <PublicUsersSection inViewFromParent={true} onSeeAll={event => {
+                    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+                    saveHomeCatalogReturn('listeners', event.currentTarget, selectedCountry, loadMorePage === 2);
+                  }} />
                 </Suspense>
               ) : (
                 <div className="container">
@@ -1290,7 +1301,8 @@ export default function RadioFrontend({
             <div className="container relative">
               <div className="flex flex-wrap items-center justify-between gap-3 pb-5 md:pb-[30px]">
                 <h2 className="section-header">{t('homepage_all_stations', 'All Stations')}</h2>
-                <Link className="see-all-link" href={getLocalizedUrl('/stations')}>
+                <Link id={homeCatalogControls.directory} className="see-all-link" href={getLocalizedUrl('/stations')}
+                  onClick={event => saveHomeCatalogReturn('directory', event.currentTarget, selectedCountry, loadMorePage === 2)}>
                   {t('see_all', 'See all')}
                 </Link>
               </div>
@@ -1308,12 +1320,14 @@ export default function RadioFrontend({
                 <div className="flex justify-center my-8">
                   <button 
                     type="button"
+                    id={homeCatalogControls.stations}
                     onClick={(e) => {
                       e.preventDefault();
                       e.stopPropagation();
                       
                       // CRITICAL: Use wouter navigation to preserve audio during redirect
-                      if (loadMorePage + 1 === 3) {
+                      if (loadMorePage === 2) {
+                        saveHomeCatalogReturn('stations', e.currentTarget, selectedCountry, true);
                         logger.log('🎵 Audio-preserving redirect to /radios page (preserving playback)');
                         
                         // Use navigateTranslated to get proper translated URL
@@ -1322,7 +1336,7 @@ export default function RadioFrontend({
                         return;
                       }
                       
-                      setLoadMorePage(prev => prev + 1);
+                      setExpandedCountry(selectedCountry);
                     }}
                     disabled={stationsLoading}
                     className="home-see-more"

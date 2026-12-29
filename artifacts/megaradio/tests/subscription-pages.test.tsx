@@ -87,7 +87,7 @@ it('keeps the billing return path on the signup login link and links the support
   mount(<SignupPage />);
   expect(screen.getByRole('link', { name: 'Already have an account?' }).getAttribute('href')).toBe('/de/login?returnTo=%2Fde%2Factivate%3Fcode%3D123456');
   for (const provider of ['apple', 'facebook', 'google']) {
-    expect(screen.getByTestId(`social-login-${provider}`)).toHaveAttribute('href', `/api/auth/${provider}?returnTo=%2Fde%2Factivate%3Fcode%3D123456`);
+    expect(screen.getByTestId(`social-login-${provider}`)).toHaveAttribute('href', `/api/auth/${provider}?${provider === 'facebook' ? '' : 'surface=web&'}returnTo=%2Fde%2Factivate%3Fcode%3D123456`);
   }
 });
 

@@ -32,6 +32,7 @@ type Summary = {
   lastWeek: number;
   playing: number;
   tables: number;
+  occupancy?: [number, number, number, number];
   guests: number;
   completed: number;
   abandoned: number;
@@ -193,6 +194,14 @@ export default function AdminGames() {
       | "lastDay"
       | "lastWeek",
   ) => rows.reduce((n, x) => n + x[key], 0);
+  const showOccupancy =
+    data?.source === "network" &&
+    rows.length > 0 &&
+    rows.every((r) => r.occupancy?.length === 4);
+  const bySize = [0, 1, 2, 3].map((i) =>
+    rows.reduce((n, r) => n + (r.occupancy?.[i] ?? 0), 0),
+  );
+  const shared = bySize[1] + bySize[2] + bySize[3];
   const cards = [
     {
       icon: Users,
@@ -204,7 +213,9 @@ export default function AdminGames() {
       icon: Activity,
       title: "Active tables",
       value: total("tables"),
-      hint: "Excludes spectators and bots",
+      hint: showOccupancy
+        ? fmt(shared) + " with multiple people"
+        : "Excludes spectators and bots",
     },
     {
       icon: Gamepad2,
@@ -272,7 +283,8 @@ export default function AdminGames() {
             <span className="rounded-full bg-muted px-3 py-1 text-xs font-medium text-foreground">
               {multi ? "Web and mobile · Tables and solo" : "Mobile · Solo"}
             </span>
-            A shared hand counts once. Inactive connections expire after 75 seconds.
+            A shared hand counts once. Inactive connections expire after 75
+            seconds.
           </div>
           <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
             {cards.map(({ icon: Icon, title, value, hint }) => (
@@ -288,6 +300,58 @@ export default function AdminGames() {
               </div>
             ))}
           </div>
+          {showOccupancy && (
+            <AdminSection
+              title="Online tables by player count"
+              description="Each table counts once. Players include members and guests. Bots, spectators and offline practice are excluded."
+              bodyClassName="p-0 sm:p-0"
+            >
+              <Table className="whitespace-nowrap text-right tabular-nums max-sm:[&_td]:px-2 max-sm:[&_th]:px-2">
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="pl-5 text-left">Game</TableHead>
+                    {["1 player", "2 players", "3 players", "4 players"].map(
+                      (size) => (
+                        <TableHead
+                          key={size}
+                          className="text-right"
+                          aria-label={size}
+                        >
+                          <span className="hidden sm:inline">{size}</span>
+                          <span aria-hidden className="sm:hidden">
+                            {size[0]}
+                          </span>
+                        </TableHead>
+                      ),
+                    )}
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {rows.map((r) => (
+                    <TableRow key={r.mode}>
+                      <TableCell className="pl-5 text-left font-medium">
+                        {games[r.mode]}
+                      </TableCell>
+                      {r.occupancy?.map((n, i) => (
+                        <TableCell
+                          key={i}
+                          className={n === 0 ? "text-muted-foreground" : ""}
+                        >
+                          {fmt(n)}
+                        </TableCell>
+                      ))}
+                    </TableRow>
+                  ))}
+                  <TableRow className="bg-muted/50 font-semibold">
+                    <TableCell className="pl-5 text-left">All games</TableCell>
+                    {bySize.map((n, i) => (
+                      <TableCell key={i}>{fmt(n)}</TableCell>
+                    ))}
+                  </TableRow>
+                </TableBody>
+              </Table>
+            </AdminSection>
+          )}
           <AdminSection
             title="Hands by game"
             description="A new deal counts once, including a rematch."

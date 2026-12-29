@@ -112,3 +112,26 @@ it("reports a failed refresh instead of substituting zero players and lets an ad
   expect(await screen.findByText("Playing now")).toBeInTheDocument();
   expect(screen.queryByRole("alert")).toBeNull();
 });
+
+it("shows current occupancy by game and counts only tables with 2 or more people as shared", async () => {
+  mock.mockResolvedValueOnce(
+    Response.json({
+      source: "network",
+      asOf: "2026-12-01T10:00:00Z",
+      games: [
+        { ...row, occupancy: [0, 0, 0, 1] },
+        { ...row, mode: "101", playing: 6, tables: 4, occupancy: [2, 2, 0, 0] },
+      ],
+    }),
+  );
+  show();
+  expect(await screen.findByText("3 with multiple people")).toBeInTheDocument();
+  const totals = within(screen.getByRole("row", { name: /All games/ }));
+  expect(totals.getAllByRole("cell").map((c) => c.textContent)).toEqual([
+    "All games",
+    "2",
+    "2",
+    "0",
+    "1",
+  ]);
+});

@@ -88,16 +88,16 @@ it('protects dirty TV config from refetch, preserves other locales and locks a p
 });
 
 it('isolates feedback drafts across records and tolerates historical invalid dates', async () => {
-  const feedback = ['A', 'B'].map(_id => ({ _id, subject: `Feedback ${_id}`, type: 'bug', status: 'open', message: 'A report', createdAt: 'invalid' }));
+  const feedback = ['A', 'B'].map(_id => ({ _id, replyRecipient: `${_id}@example.invalid`, subject: `Feedback ${_id}`, type: 'bug', status: 'open', message: 'A report', createdAt: 'invalid' }));
   fetchMock.mockResolvedValue(Response.json({ feedback, stats: { total: 2 } }));
   mount(Feedback); await screen.findByRole('button', { name: 'View feedback: Feedback A' });
   expect(screen.getAllByText('Unknown date')).toHaveLength(2);
   fireEvent.click(screen.getByRole('button', { name: 'View feedback: Feedback A' }));
-  fireEvent.change(screen.getByLabelText('Admin response'), { target: { value: 'Private draft A' } });
+  fireEvent.change(screen.getByLabelText('Email reply'), { target: { value: 'Private draft A' } });
   fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   fireEvent.click(screen.getByRole('button', { name: 'View feedback: Feedback B' }));
-  expect(screen.getByLabelText('Admin response')).toHaveValue('');
+  expect(screen.getByLabelText('Email reply')).toHaveValue('');
   expect(fetchMock.mock.calls.every(call => call[1]?.method === 'GET')).toBe(true);
 });
 
@@ -195,20 +195,28 @@ it('pages through the complete feedback queue and recovers after the last page b
   await screen.findByText('Report page 1'); expect(screen.queryByRole('navigation', { name: 'Feedback pages' })).toBeNull();
 });
 
-it('saves feedback responses without changing status and can reopen a resolved report', async () => {
-  const report = { _id: 'resolved', subject: 'Resolved report', type: 'bug', status: 'resolved', message: 'Report', createdAt: '2026-09-01' };
-  fetchMock.mockImplementation(async (_url: string, init?: RequestInit) => Response.json(init?.method === 'PATCH' ? report : { feedback: [report] }));
+it('sends an email reply independently of status and can reopen a resolved report', async () => {
+  const report = { _id: 'resolved', subject: 'Resolved report', type: 'bug', status: 'resolved', message: 'Report',
+    createdAt: '2026-09-01', replyRecipient: 'listener@example.invalid' };
+  fetchMock.mockImplementation(async (_url: string, init?: RequestInit) => Response.json(
+    init?.method === 'POST' ? { sentAt: '2026-09-02T12:00:00Z' } :
+    init?.method === 'PATCH' ? { ...report, status: 'open' } : { feedback: [report] }));
   mount(Feedback); fireEvent.click(await screen.findByRole('button', { name: 'View feedback: Resolved report' }));
-  expect(screen.getByRole('button', { name: 'Save Response' })).toBeDisabled();
-  fireEvent.change(screen.getByLabelText('Admin response'), { target: { value: ' Follow-up answer ' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Save Response' }));
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  expect(JSON.parse(fetchMock.mock.calls.find(call => call[1]?.method === 'PATCH')![1].body)).toEqual({ status: 'resolved', response: 'Follow-up answer' });
-  fireEvent.click(screen.getByRole('button', { name: 'View feedback: Resolved report' }));
+  expect(screen.getByRole('button', { name: 'Send email reply' })).toBeDisabled();
+  fireEvent.change(screen.getByLabelText('Email reply'), { target: { value: ' Follow-up answer ' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Send email reply' }));
+  await screen.findByText('Last email reply');
+  expect(screen.getByLabelText('Email reply')).toHaveValue('');
+  const posts = fetchMock.mock.calls.filter(call => call[1]?.method === 'POST');
+  expect(posts).toHaveLength(1);
+  expect(posts[0][0]).toBe('/api/admin/feedback/resolved/reply');
+  expect(JSON.parse(posts[0][1].body)).toEqual({ recipient: report.replyRecipient, response: 'Follow-up answer' });
+  expect(fetchMock.mock.calls.some(call => call[1]?.method === 'PATCH')).toBe(false);
   fireEvent.click(screen.getByRole('button', { name: 'Reopen' }));
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Reopen' })).toBeNull());
   const changes = fetchMock.mock.calls.filter(call => call[1]?.method === 'PATCH');
-  expect(JSON.parse(changes[1][1].body)).toEqual({ status: 'open' });
+  expect(changes).toHaveLength(1);
+  expect(JSON.parse(changes[0][1].body)).toEqual({ status: 'open' });
 });
 
 it.each([[AdminUsers, { users: [], total: 0, totalPages: 1 }], [ApiKeys, { users: [], requests: {}, byPlan: {}, pages: 1 }], [IapEvents, { items: [], total: 0, byResult: {} }]] as const)('authenticates custom admin reads (%s)', async (Page, payload) => {

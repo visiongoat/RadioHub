@@ -4,7 +4,7 @@ import { useStationShare } from '@/hooks/useStationShare';
 import { useTranslation } from '@/hooks/useTranslation';
 import { getStationControlLabels } from '@/utils/station-control-labels';
 import { StationCastButton } from '@/components/stations/station-cast-button';
-import shareIcon from "@assets/sharebutton.png";
+import { StationShareIcon } from "@/components/ui/station-share-icon";
 import { StationTrackLinks } from '@/components/stations/station-track-links';
 
 interface MetaActionsButtonGroupProps {
@@ -31,13 +31,13 @@ export default function MetaActionsButtonGroup({ className, iconSize = 26, hideC
 
       <button
         onClick={handleShare}
-        className="hover:opacity-80 transition-opacity"
+        className="rounded-full hover:opacity-80 transition-opacity focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
         type="button"
         title={share}
         aria-label={share}
         data-testid="share-button"
       >
-        <img src={shareIcon} alt="" style={{ width: iconSize, height: iconSize }} />
+        <StationShareIcon size={iconSize} />
       </button>
     </div>
   );
