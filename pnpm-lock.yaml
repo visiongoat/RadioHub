@@ -209,9 +209,9 @@ importers:
       http-proxy-middleware:
         specifier: ^3.0.5
         version: 3.0.5
-      ip3country:
-        specifier: 5.0.0
-        version: 5.0.0
+      '@ip-location-db/dbip-country':
+        specifier: 2.3.2026060120
+        version: 2.3.2026060120
       jose:
         specifier: ^6.2.3
         version: 6.2.3
@@ -4007,8 +4007,8 @@ packages:
     resolution: {integrity: sha512-XXADHxXmvT9+CRxhXg56LJovE+bmWnEWB78LB83VZTprKTmaC5QfruXocxzTZ2Kl0DNwKuBdlIhjL8LeY8Sf8Q==}
     engines: {node: '>= 12'}
 
-  ip3country@5.0.0:
-    resolution: {integrity: sha512-lcFLMFU4eO1Z7tIpbVFZkaZ5ltqpeaRx7L9NsAbA9uA7/O/rj3RF8+evE5gDitooaTTIqjdzZrenFO/OOxQ2ew==}
+  '@ip-location-db/dbip-country@2.3.2026060120':
+    resolution: {integrity: sha512-WpBx8o5zluatlYg6eX6lauO0NQUopfPcPulGmQ1lZCJimr5LKTX2VUitl6kuRPvbQ4HYvjw+qsWpFyglVKr5SA==}
 
   ipaddr.js@1.9.1:
     resolution: {integrity: sha512-0KI/607xoxSToH7GjN1FfSbLoU0+btTicjsQSWQlh/hZykN8KpmMf7uYwPW3R+akZ6R/w18ZlXSHBYXiYUPO3g==}
@@ -9262,7 +9262,7 @@ snapshots:
 
   ip-address@10.1.0: {}
 
-  ip3country@5.0.0: {}
+  '@ip-location-db/dbip-country@2.3.2026060120': {}
 
   ipaddr.js@1.9.1: {}
 

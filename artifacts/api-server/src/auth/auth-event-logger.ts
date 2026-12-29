@@ -1,3 +1,4 @@
+import { visitorAddress } from "../middleware/unique-visitor-tracking";
 import type { Request } from 'express';
 import { pgInsertAuthEvent } from '../data/postgres-api-access-store';
 import { logger } from '../utils/logger';
@@ -66,13 +67,7 @@ function redactDetail(value: any, depth = 0): any {
 
 function getClientIp(req?: Request): string | undefined {
   if (!req) return undefined;
-  const xff = (req.headers['x-forwarded-for'] || '') as string;
-  const candidate =
-    xff.split(',')[0].trim() ||
-    req.ip ||
-    (req.socket as any)?.remoteAddress ||
-    '';
-  return candidate ? String(candidate).slice(0, 64) : undefined;
+  return visitorAddress(req)?.ip;
 }
 
 export async function logAuthEvent(

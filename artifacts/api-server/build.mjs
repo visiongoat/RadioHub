@@ -53,9 +53,6 @@ async function buildAll() {
     // - use path traversal to read files (e.g. @google-cloud/secret-manager loads sibling .proto files)
     external: [
       "*.node",
-      // init() resolves a sibling data module relative to the installed package.
-      // Bundling it makes require.resolve("./ip_supalite") run from dist/.
-      "ip3country",
       "sharp",
       "better-sqlite3",
       "sqlite3",

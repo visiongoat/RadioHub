@@ -1,3 +1,4 @@
+import { recordRegistrationCountry } from './admin-device-history';
 import {googleIdentity, canLinkGoogleAccount} from './google-identity-policy';
 import passport from 'passport';
 import { Strategy as GoogleStrategy } from 'passport-google-oauth20';
@@ -62,8 +63,8 @@ if (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) {
         clientID: process.env.GOOGLE_CLIENT_ID,
         clientSecret: process.env.GOOGLE_CLIENT_SECRET,
         callbackURL: callbackURL,
-        passReqToCallback: false // Standard OAuth2 flow
-    }, async (accessToken, refreshToken, profile, done) => {
+        passReqToCallback: true
+    }, async (req, accessToken, refreshToken, profile, done) => {
         try {
             const raw = profile._json as any;
             const identity = googleIdentity({sub: profile.id, email: raw?.email || profile.emails?.[0]?.value,
@@ -148,6 +149,7 @@ if (process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET) {
                 lastLoginAt: new Date()
             });
             console.log(`✅ New Google user created with slug: "${userSlug}" (${newUser.email})`);
+            void recordRegistrationCountry(String(newUser._id), req);
             return done(null, newUser);
         }
         catch (error) {

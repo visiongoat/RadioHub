@@ -1,7 +1,7 @@
 import { isMusicMatchMode } from '../data/music-match-sql';
 import { isSocialPremium, respondSocialError } from '../services/social-usage';
 import { registerListenerSuggestions } from './listener-suggestions';
-import { observeLoginDevice } from "../auth/admin-device-history";
+import { observeLoginDevice, recordRegistrationCountry } from "../auth/admin-device-history";
 import { registerFacebookAuthRoutes } from './facebook-auth-routes';
 import { desktopOAuthFailure, finishDesktopOAuth, isDesktopOAuthReturn, readDesktopOAuth, registerDesktopAuthRoutes } from './desktop-auth-routes';
 import {publishStoredNotification} from '../services/notification-events';
@@ -146,10 +146,11 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
         }
         return candidate;
     }
-    async function createSocialIdentity(input: Record<string, any>): Promise<any> {
+    async function createSocialIdentity(req: import('express').Request, input: Record<string, any>): Promise<any> {
         const id = newPublicUserId();
         let user: any;
         user = await pgCreateUser({ ...input, id } as any);
+        void recordRegistrationCountry(id, req);
         return user;
     }
     registerListenerSuggestions(app);
@@ -846,7 +847,7 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
                     };
                     const baseSlug = generateSlug(appleFullName || '', appleEmail || '');
                     const userSlug = await uniqueUserSlug(baseSlug || 'apple-user');
-                    const newUser = await createSocialIdentity({
+                    const newUser = await createSocialIdentity(req, {
                         appleId: appleId,
                         email: appleEmail || `apple-${appleId}@oauth.invalid`,
                         fullName: appleFullName || undefined,
@@ -961,7 +962,7 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
                     };
                     const baseSlug = generateSlug(verifiedName || '', verifiedEmail);
                     const userSlug = await uniqueUserSlug(baseSlug);
-                    user = await createSocialIdentity({
+                    user = await createSocialIdentity(req, {
                         googleId: verifiedGoogleId,
                         email: verifiedEmail,
                         fullName: verifiedName || verifiedEmail.split('@')[0],
@@ -1052,7 +1053,7 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
                     };
                     const baseSlug = generateSlug(displayName || '', verifiedEmail || '');
                     const userSlug = await uniqueUserSlug(baseSlug || 'apple-user');
-                    user = await createSocialIdentity({
+                    user = await createSocialIdentity(req, {
                         appleId: verifiedAppleId,
                         email: verifiedEmail || `apple-${verifiedAppleId}@oauth.invalid`,
                         fullName: displayName || 'Apple User',
@@ -1200,6 +1201,7 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
             };
             let newUser: any;
             newUser = await pgCreateUser(userValues);
+            void recordRegistrationCountry(String(newUser._id), req);
             void observeLoginDevice(String(newUser._id), req, 'web');
             logger.log(`✅ User created with slug: "${userSlug}" (${email})`);
             void logAuthEvent(req, { method: 'email', event: 'signup_user_created', ok: true, email: normalizedEmail, userId: newUser._id?.toString(), message: `slug=${userSlug}` });
