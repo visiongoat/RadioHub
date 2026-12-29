@@ -133,7 +133,9 @@ it('direct shell requests same-origin config without credentials, referrer, tran
   expect(String(target)).toBe(window.location.origin + '/api/subscription/paddle/client-config');
   expect(init).toEqual({ credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store' });
   expect(sdk.Initialize).toHaveBeenCalledOnce();
-  expect(sdk.Initialize).toHaveBeenCalledWith({ token: config.clientToken, eventCallback: expect.any(Function) });
+  expect(sdk.Initialize).toHaveBeenCalledWith({
+    token: config.clientToken, checkout: { settings: { theme: 'dark' } }, eventCallback: expect.any(Function),
+  });
   expect(sdk.Environment.set).toHaveBeenCalledWith('sandbox');
   expect(sdk.Checkout.open).not.toHaveBeenCalled();
   expect(view.container.textContent).not.toContain(txn);

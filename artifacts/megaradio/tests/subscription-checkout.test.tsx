@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useSubscriptionCheckout } from '../src/hooks/useSubscriptionCheckout';
 import { loadPaddle, type PaddleEvent } from '../src/lib/paddle-checkout';
 
-const state = vi.hoisted(() => ({ user: { _id: 'user-a' } as { _id: string } | null, navigate: vi.fn() }));
+const state = vi.hoisted(() => ({ user: { _id: 'user-a' } as { _id: string; email?: string } | null, navigate: vi.fn() }));
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ user: state.user, isLoading: false, error: null }) }));
 vi.mock('@/hooks/useTranslation', () => ({ useTranslation: () => ({ language: 'de' }) }));
 vi.mock('wouter', () => ({ useLocation: () => ['/de/premium', state.navigate] }));
@@ -29,6 +29,45 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
+it.each([
+  ['premium_quarterly', 'member+premium@example.org'],
+  ['remove_ads', 'relay@privaterelay.appleid.com'],
+])('prefills the member only on the current %s overlay', async (plan, email) => {
+  state.user = { _id: 'user-a', email: ' ' + email + ' ' };
+  const { result } = renderHook(() => useSubscriptionCheckout());
+  await act(async () => { await result.current.checkout(plan); });
+  expect(window.Paddle!.Checkout.open).toHaveBeenCalledWith(expect.objectContaining({
+    customer: { email },
+    customData: payload().paddleCheckout.customData,
+    settings: expect.objectContaining({ displayMode: 'overlay', theme: 'dark' }),
+  }));
+  expect(JSON.stringify(vi.mocked(window.Paddle!.Initialize).mock.calls)).not.toContain(email);
+  expect(request.mock.calls[0][1].body).not.toContain(email);
+});
+it.each([undefined, '', 'not-an-email', 'apple-123@oauth.invalid', 'facebook-123@OAUTH.INVALID'])(
+  'allows manual entry when the account address is unusable (%s)', async email => {
+    state.user = { _id: 'user-a', email };
+    const { result } = renderHook(() => useSubscriptionCheckout());
+    await act(async () => { await result.current.checkout('premium_yearly'); });
+    expect(window.Paddle!.Checkout.open).toHaveBeenCalledOnce();
+    expect(vi.mocked(window.Paddle!.Checkout.open).mock.calls[0][0]).not.toHaveProperty('customer');
+  },
+);
+it('does not replace a transaction customer with the signed-in member', async () => {
+  state.user = { _id: 'user-a', email: 'member@example.org' };
+  request.mockResolvedValue(Response.json({ paddleCheckout: { ...payload().paddleCheckout, transactionId: 'txn_fixture' } }));
+  const { result } = renderHook(() => useSubscriptionCheckout());
+  await act(async () => { await result.current.checkout('premium_yearly'); });
+  expect(window.Paddle!.Checkout.open).toHaveBeenCalledWith(expect.objectContaining({ transactionId: 'txn_fixture' }));
+  expect(vi.mocked(window.Paddle!.Checkout.open).mock.calls[0][0]).not.toHaveProperty('customer');
+});
+it('does not disclose a cached email if the server responds for another account', async () => {
+  state.user = { _id: 'user-b', email: 'other@example.org' };
+  const { result } = renderHook(() => useSubscriptionCheckout());
+  await act(async () => { await result.current.checkout('premium_yearly'); });
+  expect(window.Paddle!.Checkout.open).not.toHaveBeenCalled();
+  expect(result.current.error).toBeTruthy();
+});
 it('deduplicates rapid clicks and initializes Paddle only once across reopen', async () => {
   const { result } = renderHook(() => useSubscriptionCheckout());
   await act(async () => { await Promise.all([result.current.checkout('premium_yearly'), result.current.checkout('premium_yearly')]); });

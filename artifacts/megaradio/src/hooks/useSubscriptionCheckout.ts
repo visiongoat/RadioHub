@@ -1,10 +1,14 @@
 import { isOffer, offerUrl } from '@/lib/subscription-offers';
 import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'wouter';
+import { z } from 'zod';
 import { useAuth } from '@/hooks/useAuth';
 import { apiRequest } from '@/lib/queryClient';
 import { useTranslation } from '@/hooks/useTranslation';
 import { openPaddleCheckout, releaseCheckout, reserveCheckout } from '@/lib/paddle-checkout';
+
+// Social sign-ins without an email can have a synthetic @oauth.invalid address.
+const billingEmail = z.string().trim().email().max(254).refine(value => !/\.invalid$/i.test(value));
 
 interface CheckoutOptions {
   onUnauthenticated?: () => void;
@@ -92,6 +96,9 @@ export function useSubscriptionCheckout(opts: CheckoutOptions = {}) {
       if (!isCurrent() || request.signal.aborted) return;
       if (data.paddleCheckout) {
         const config = data.paddleCheckout;
+        if (config.customData?.userId && config.customData.userId !== userId) {
+          throw new Error('Checkout account changed.');
+        }
         const token = config.clientToken || import.meta.env.VITE_PADDLE_CLIENT_TOKEN;
         if (!token || (!config.priceId && !config.transactionId)) throw new Error('Payment provider is not configured.');
         const target = new URL(config.successUrl, window.location.origin);
@@ -100,10 +107,14 @@ export function useSubscriptionCheckout(opts: CheckoutOptions = {}) {
         }
         target.pathname = `/${currentLanguage}/${target.pathname.includes('/activate/') ? 'activate' : 'premium'}/success`;
         successUrl = target.href;
+        // The signed user ID binds the purchase. Email is only an editable receipt address.
+        // An existing transaction owns its own billing identity.
+        const email = billingEmail.safeParse(user.email);
         await openPaddleCheckout(lease, token, config.environment === 'sandbox' ? 'sandbox' : 'production', {
           ...(config.transactionId ? { transactionId: config.transactionId } : { items: [{ priceId: config.priceId, quantity: 1 }] }),
+          ...(!config.transactionId && email.success ? { customer: { email: email.data } } : {}),
           customData: config.customData,
-          settings: { successUrl, displayMode: 'overlay',
+          settings: { successUrl, displayMode: 'overlay', theme: 'dark',
             // Paddle does not support every language offered by MegaRadio.
             locale: currentLanguage === 'zh' ? 'zh-Hans' :
               ['ar', 'da', 'nl', 'en', 'fr', 'de', 'it', 'ja', 'ko', 'no', 'pl', 'pt', 'tr', 'ru', 'es', 'sv'].includes(currentLanguage) ? currentLanguage : 'en' },
