@@ -1,3 +1,4 @@
+import { offerUrl } from '@/lib/subscription-offers';
 import { useEffect, useState } from 'react';
 import { ArrowLeft, Loader2, RotateCw } from 'lucide-react';
 import { getBrowserLanguage } from '@/lib/browser-language';
@@ -27,7 +28,7 @@ export default function PaymentLinkPage() {
         <h1 id="payment-title" className="mb-5 text-2xl font-semibold">Payment details</h1>
         <p role="status" aria-live="polite" className="flex items-start gap-3 text-base leading-7 text-white/75">{transactionId && status === 'loading' && <Loader2 className="mt-1 h-5 w-5 shrink-0 animate-spin" aria-hidden="true" />}{message}</p>
         {transactionId && status !== 'loading' && status !== 'submitted' && <button type="button" onClick={retry} className="mt-6 inline-flex items-center gap-2 rounded-md bg-[#FF4199] px-4 py-2 text-sm font-semibold text-white"><RotateCw size={16} aria-hidden="true" />{copy.retry}</button>}
-        <a href={`/${language}/premium`} className="mt-8 flex items-center gap-2 text-sm text-white/65 hover:text-white"><ArrowLeft size={16} aria-hidden="true" />Premium</a>
+        <a href={offerUrl(language)} className="mt-8 flex items-center gap-2 text-sm text-white/65 hover:text-white"><ArrowLeft size={16} aria-hidden="true" />Premium</a>
       </section>
     </div>
   </main>;

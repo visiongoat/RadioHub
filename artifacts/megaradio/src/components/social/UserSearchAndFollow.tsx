@@ -1,3 +1,4 @@
+import { offerUrl } from '@/lib/subscription-offers';
 import { useState, useEffect } from "react";
 import { useQuery, useQueries, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useLocation } from "wouter";
@@ -98,7 +99,7 @@ export default function UserSearchAndFollow() {
       queryClient.invalidateQueries({ queryKey: [`/api/user/is-following/${userId}`] });
     },
     onError: (error: any) => {
-      const notice = followFeedback(error, language, getLocalizedUrl('/premium'));
+      const notice = followFeedback(error, language, offerUrl(language));
       if (notice) { toast(notice); return; }
       toast({
         title: "Follow failed",

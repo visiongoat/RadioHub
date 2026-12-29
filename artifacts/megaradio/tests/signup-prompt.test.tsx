@@ -196,13 +196,13 @@ it('lets the guest prompt run when the always-open desktop room is idle', () => 
   expect(screen.getByTestId('ask-to-signup-modal')).toBeInTheDocument();
 });
 
-it('offers free members the plan page without a signup prompt or a playback action', () => {
+it('offers free members the plan picker without a signup prompt or a playback action', () => {
   state.auth.user = { _id: 'free-a' };
   state.auth.isAuthenticated = true;
   const page = render(<GlobalPlayer />);
   advance(policy.SIGNUP_MODAL_DELAY_MS);
   expect(screen.getByRole('dialog')).toHaveAccessibleName('Remove ads');
-  expect(screen.getByRole('link', { name: 'Go Premium' })).toHaveAttribute('href', '/en/premium');
+  expect(screen.getByRole('link', { name: 'Go Premium' })).toHaveAttribute('href', '/en?offer=premium_yearly');
   expect(screen.getByRole('status')).toHaveTextContent(/5.99.*Renews yearly/);
   expect(state.checkout).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Remove ads' }));

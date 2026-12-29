@@ -1,140 +1,132 @@
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { Loader2, CheckCircle, Crown, Sparkles, X } from "lucide-react";
+import { Check, Crown, Loader2, X } from "lucide-react";
+import { useAuth } from '@/hooks/useAuth';
 import { useSubscriptionCheckout } from "@/hooks/useSubscriptionCheckout";
-import { annualRenewal, fmtPrice } from "@/lib/premium";
+import { fmtPrice, isAdFreeSubscription } from "@/lib/premium";
 import { useSubscriptionPlans } from '@/hooks/useSubscriptionPlans';
 import { useTranslation } from '@/hooks/useTranslation';
 import { subscriptionCopy } from '@/lib/subscription-copy';
+import { premiumInvitationCopy } from '@/lib/listener-invitation';
+import { premiumPlans, type PremiumPlan } from '@/lib/subscription-offers';
+import { ManageSubscriptionButton } from './ManageSubscriptionButton';
 
-const FEATURES = [
-  "MegaRadio website ads removed",
-  "Linked to your MegaRadio account",
-  "Stream quality depends on the station",
-];
+const periods: Record<string, readonly [string, string, string]> = {
+  en: ['Annual', 'Every 3 months', 'Monthly'],
+  tr: ['Yıllık', '3 aylık', 'Aylık'],
+  de: ['Jährlich', 'Alle 3 Monate', 'Monatlich'],
+  es: ['Anual', 'Cada 3 meses', 'Mensual'],
+  fr: ['Annuel', 'Tous les 3 mois', 'Mensuel'],
+  it: ['Annuale', 'Ogni 3 mesi', 'Mensile'],
+  pt: ['Anual', 'A cada 3 meses', 'Mensal'],
+  ru: ['Ежегодно', 'Каждые 3 месяца', 'Ежемесячно'],
+  ar: ['سنويًا', 'كل ٣ أشهر', 'شهريًا'],
+  he: ['שנתי', 'כל 3 חודשים', 'חודשי'],
+  hi: ['वार्षिक', 'हर 3 महीने', 'मासिक'],
+  ja: ['年額', '3か月ごと', '月額'],
+  ko: ['매년', '3개월마다', '매월'],
+  zh: ['每年', '每 3 个月', '每月'],
+};
+
+const secureCheckout: Record<string, string> = {
+  "tr": "Güvenli ödeme. Ödemeden önce son fiyatı ve faturalandırma koşullarını kontrol edin.",
+  "de": "Sichere Zahlung. Prüfe den Endpreis und die Abrechnungsbedingungen vor dem Bezahlen.",
+  "es": "Pago seguro. Revisa el precio final y las condiciones de facturación antes de pagar.",
+  "fr": "Paiement sécurisé. Vérifiez le prix final et les conditions de facturation avant de payer.",
+  "it": "Pagamento sicuro. Controlla il prezzo finale e le condizioni di fatturazione prima di pagare.",
+  "pt": "Pagamento seguro. Confira o preço final e as condições de cobrança antes de pagar.",
+  "ru": "Безопасная оплата. Перед оплатой проверьте итоговую цену и условия списания средств.",
+  "ar": "دفع آمن. راجع السعر النهائي وشروط الفوترة قبل الدفع.",
+  "he": "תשלום מאובטח. בדקו את המחיר הסופי ותנאי החיוב לפני התשלום.",
+  "hi": "सुरक्षित भुगतान। भुगतान से पहले अंतिम कीमत और बिलिंग की शर्तें जाँचें।",
+  "ja": "安全なお支払い。お支払い前に最終価格と請求条件をご確認ください。",
+  "ko": "안전한 결제. 결제 전에 최종 가격과 청구 조건을 확인하세요.",
+  "zh": "安全付款。付款前请核对最终价格和计费条款。",
+  "en": "Secure checkout. Review the final price and billing terms before paying."
+};
 
 interface PaywallModalProps {
   open: boolean;
   onClose: () => void;
-  /** Optional title override, e.g. "Remove Ads" */
-  title?: string;
-  /** Premium feature that triggered the gate, e.g. "HD streams" */
-  feature?: string;
+  initialPlan?: PremiumPlan;
 }
 
-export function PaywallModal({ open, onClose, title = "Go Premium", feature }: PaywallModalProps) {
-  const [selectedPlan, setSelectedPlan] = useState("premium_yearly");
+export function PaywallModal({ open, onClose, initialPlan = 'premium_yearly' }: PaywallModalProps) {
+  const [selected, select] = useState(initialPlan);
   const { language, t } = useTranslation();
   const copy = subscriptionCopy(language);
-
-  const { loading, error, checkout } = useSubscriptionCheckout({
-    onUnauthenticated: onClose,
+  const { user, isLoading, error: accountError } = useAuth();
+  const active = isAdFreeSubscription(user?.subscription);
+  const { loading, error, checkout } = useSubscriptionCheckout({ onUnauthenticated: onClose });
+  const catalog = useSubscriptionPlans(open && !isLoading && !active && !accountError);
+  const labels = periods[language] ?? periods.en;
+  const plans = premiumPlans.map((id, index) => {
+    const plan = catalog.plans.find(item => item.planId === id);
+    const price = plan && fmtPrice(plan.amount, plan.currency, language);
+    return { id, label: labels[index], price: price && catalog.canCheckout(id) ? price : null };
   });
+  const pending = !accountError && catalog.isPending;
+  const ready = !accountError && plans.some(plan => plan.id === selected && plan.price);
 
-  const catalog = useSubscriptionPlans(open);
-  const plans = catalog.plans;
-  useEffect(() => {
-    if (selectedPlan !== 'remove_ads' && plans.length && !plans.some(plan => plan.planId === selectedPlan)) setSelectedPlan(plans[0].planId);
-  }, [plans, selectedPlan]);
+  if (!open || isLoading) return null;
+  // Paddle must own keyboard focus and pointer events while its overlay is open.
+  if (loading) return <div role="status" className="fixed inset-0 z-50 grid place-items-center bg-black/70">
+    <Loader2 className="animate-spin text-white" aria-label={copy.continuePayment} />
+  </div>;
 
   return (
-    <Dialog open={open} onOpenChange={v => { if (!v) onClose(); }}>
-      <DialogContent className="p-0 max-w-md w-full border-0 bg-transparent shadow-none overflow-visible">
-        <div className="relative bg-[#0a0a0a] rounded-2xl overflow-hidden border border-white/10">
-
-          {/* Gradient header */}
-          <div className="relative h-28 bg-gradient-to-br from-[#FF4199]/30 via-[#9B59B6]/20 to-transparent flex items-center justify-center">
-            <div className="absolute inset-0 bg-gradient-to-b from-transparent to-[#0a0a0a]" />
-            <div className="relative w-12 h-12 rounded-2xl bg-gradient-to-br from-[#FF4199] to-[#FF6B35] flex items-center justify-center shadow-lg shadow-[#FF4199]/30">
-              <Crown className="w-6 h-6 text-white" />
-            </div>
-            <button
-              onClick={onClose}
-              aria-label={t('close', 'Close')}
-              className="absolute top-3 right-3 w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition-colors"
-            >
-              <X className="w-4 h-4 text-white" />
-            </button>
+    <Dialog open onOpenChange={next => { if (!next) onClose(); }}>
+      <DialogContent dismiss={false} data-testid="premium-offer"
+        onOpenAutoFocus={event => {
+          event.preventDefault();
+          (event.currentTarget as HTMLElement).focus({ preventScroll: true });
+        }}
+        className="block max-h-[calc(100dvh-32px)] w-[calc(100%-32px)] max-w-[410px] overflow-y-auto overscroll-contain rounded-2xl outline-none sm:rounded-2xl border-white/10 bg-[#131418] p-0 text-white">
+        <div className="relative flex justify-center bg-gradient-to-b from-[#ff4199]/20 to-transparent pt-7 pb-4">
+          <div className="grid size-12 place-items-center rounded-2xl bg-gradient-to-br from-[#dd54dc] to-[#ff4199] shadow-lg shadow-[#ff4199]/20">
+            <Crown aria-hidden="true" className="size-6" />
           </div>
-
-          <div className="px-5 pb-6 space-y-5 -mt-1">
-            <div className="text-center">
-              <DialogTitle className="text-xl font-bold text-white">{title}</DialogTitle>
-              <DialogDescription className="text-sm text-gray-400 mt-1">{copy.broadcastAds}</DialogDescription>
-              {feature && (
-                <p className="text-sm text-gray-400 mt-1">
-                  <span className="text-[#FF4199]">{feature}</span>
-                </p>
-              )}
-            </div>
-
-            <ul className="space-y-2">
-              {FEATURES.map(f => (
-                <li key={f} className="flex items-center gap-2.5 text-sm text-gray-300">
-                  <CheckCircle className="w-4 h-4 text-[#FF4199] flex-shrink-0" />
-                  {f}
-                </li>
-              ))}
-            </ul>
-
+          <button type="button" aria-label={t('close', 'Close')} onClick={onClose}
+            className="absolute top-3 end-3 grid size-9 place-items-center rounded-full bg-white/10 hover:bg-white/20">
+            <X className="size-4" />
+          </button>
+        </div>
+        <div className="space-y-5 px-6 pb-6 text-center">
+          <div>
+            <DialogTitle className="text-2xl font-bold">MegaRadio Premium</DialogTitle>
+            <DialogDescription className="mt-2 text-sm leading-5 text-gray-300">
+              {active ? copy.active : premiumInvitationCopy(language).description}
+            </DialogDescription>
+          </div>
+          {active ? <ManageSubscriptionButton /> : pending ? (
+            <div role="status" className="flex justify-center"><Loader2 className="animate-spin" aria-label={copy.checking} /></div>
+          ) : <>
             <div className="space-y-2">
-              {plans.map(plan => {
-                const badge = null;
-                const price = fmtPrice(plan.amount, plan.currency, language);
-                const isSelected = selectedPlan === plan.planId;
-                return (
-                  <button
-                    key={plan.planId}
-                    onClick={() => setSelectedPlan(plan.planId)}
-                    className={`w-full rounded-xl border p-3.5 text-left transition-all ${
-                      isSelected
-                        ? "border-[#FF4199] bg-[#FF4199]/10 shadow-sm shadow-[#FF4199]/20"
-                        : "border-white/10 bg-white/5 hover:border-white/20"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2.5">
-                        <div className={`w-4 h-4 rounded-full border-2 flex-shrink-0 transition-colors ${
-                          isSelected ? "border-[#FF4199] bg-[#FF4199]" : "border-white/30"
-                        }`} />
-                        <div>
-                          <div className="flex items-center gap-2">
-                            <span className="font-semibold text-white text-sm">{plan.label}</span>
-                            {badge && (
-                              <Badge className="bg-[#FF4199]/20 text-[#FF4199] border-[#FF4199]/30 text-[10px] px-1.5 py-0">
-                                {badge}
-                              </Badge>
-                            )}
-                          </div>
-                          <p className="text-xs text-gray-400">{plan.planId === 'remove_ads' && price ? annualRenewal(language) : plan.description}</p>
-                        </div>
-                      </div>
-                      <span className="text-sm font-bold text-white">{price || copy.price}</span>
-                    </div>
-                  </button>
-                );
+              {plans.map(({ id, label, price }) => {
+                const checked = selected === id;
+                return <button key={id} type="button" aria-pressed={checked} disabled={!price || !!accountError}
+                  onClick={() => select(id)}
+                  className={`flex min-h-14 w-full items-center gap-3 rounded-xl border p-3.5 text-start font-medium transition-colors disabled:opacity-50 ${checked
+                    ? 'border-[#ff4199] bg-[#ff4199]/10' : 'border-white/10 bg-white/5 hover:border-white/30'}`}>
+                  <span className={`grid size-5 shrink-0 place-items-center rounded-full border ${checked ? 'border-[#ff4199] bg-[#ff4199]' : 'border-white/30'}`}>
+                    {checked && <Check aria-hidden="true" size={14} strokeWidth={3} />}
+                  </span>
+                  <span>{label}</span>
+                  <bdi className="ms-auto font-bold tabular-nums">{price || '—'}</bdi>
+                </button>;
               })}
             </div>
-
-            {error && <p className="text-red-400 text-xs text-center">{error}</p>}
-            {!catalog.isPending && !catalog.canCheckout(selectedPlan) && <p role="status" className="text-amber-400 text-sm">{copy.unavailable}</p>}
-
-            <Button
-              className="w-full h-12 text-base font-bold rounded-xl bg-gradient-to-r from-[#FF4199] to-[#FF6B35] hover:opacity-90 border-0 text-white shadow-lg shadow-[#FF4199]/30"
-              onClick={() => checkout(selectedPlan)}
-              disabled={loading || !catalog.canCheckout(selectedPlan)}
-            >
-              {loading
-                ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" /> Redirecting...</>
-                : <><Sparkles className="w-4 h-4 mr-2" /> {copy.continuePayment}</>}
+            {!ready && <p role="status" className="text-sm text-amber-300">{copy.unavailable}</p>}
+            {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
+            <Button className="h-12 w-full rounded-xl border-0 bg-[#ff4199] text-base font-bold text-white hover:bg-[#e93588]"
+              onClick={() => checkout(selected)} disabled={!ready}>
+              {user ? copy.continuePayment : copy.signIn}
             </Button>
-
-            <p className="text-center text-[11px] text-gray-500">
-              {t('premium_secure_checkout', 'Secure checkout. Review the final price and billing terms before paying.')}
+            <p className="text-xs leading-5 text-gray-400">
+              {t('premium_secure_checkout', secureCheckout[language] ?? secureCheckout.en)}
             </p>
-          </div>
+          </>}
         </div>
       </DialogContent>
     </Dialog>

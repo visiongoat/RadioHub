@@ -3,7 +3,9 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import PremiumSuccessPage from '../src/pages/premium-success';
-import PremiumPage from '../src/pages/premium';
+import SubscriptionDialog from '../src/components/SubscriptionDialog';
+import { OpenOffer } from '../src/components/OfferLink';
+import type { Offer } from '../src/lib/subscription-offers';
 import SignupPage from '../src/pages/signup';
 import { getQueryFn } from '../src/lib/queryClient';
 
@@ -18,7 +20,7 @@ let client: QueryClient;
 const network = vi.fn();
 const mount = (page: React.ReactNode) => render(<QueryClientProvider client={client}>{page}</QueryClientProvider>);
 beforeEach(() => {
-  vi.useFakeTimers(); state.user = { _id: 'user-a', subscription: { plan: 'remove_ads', isActive: false } };
+  vi.useFakeTimers(); state.checkout.mockClear(); state.user = { _id: 'user-a', subscription: { plan: 'remove_ads', isActive: false } };
   client = new QueryClient({ defaultOptions: { queries: { retry: false, queryFn: getQueryFn({ on401: 'throw' }) } } });
   network.mockReset().mockImplementation(async () => Response.json({ authenticated: true, user: state.user }));
   vi.stubGlobal('fetch', network);
@@ -57,29 +59,63 @@ it('does not substitute fictional prices or allow checkout when the provider is 
   network.mockImplementation(async () => Response.json({ providerAvailable: false, plans: [
     { planId: 'premium_yearly', label: 'Annual', amount: 0, currency: 'eur', checkoutAvailable: false },
   ] }));
-  mount(<PremiumPage />);
+  mount(<SubscriptionDialog offer="premium_yearly" close={vi.fn()} />);
   await act(async () => { await vi.advanceTimersByTimeAsync(100); });
   expect(screen.queryByText(/29\.99|29,99|37%/)).toBeNull();
   expect(screen.getAllByText('Zahlungen sind vorübergehend nicht verfügbar.').length).toBeGreaterThan(0);
-  const purchase = screen.getAllByRole('button').filter(button => /Get |Subscribe/.test(button.textContent || ''));
-  expect(purchase.length).toBe(3);
-  for (const button of purchase) expect((button as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByRole('button', { name: 'Weiter zur Zahlung' })).toBeDisabled();
+});
+it('keeps No Ads separate and switches in place to just the three recurring Premium plans', async () => {
+  const plans = [
+    { planId: 'premium_lifetime', label: 'Lifetime', amount: 5999 },
+    { planId: 'premium_yearly', amount: 2999 },
+    { planId: 'premium_quarterly', amount: 999 },
+    { planId: 'premium_monthly', amount: 499 },
+    { planId: 'remove_ads', amount: 599, billingInterval: 'year', billingFrequency: 1 },
+  ].map(plan => ({ ...plan, checkoutAvailable: true, currency: 'eur' }));
+  network.mockImplementation(async () => Response.json({ providerAvailable: true, plans }));
+  function Host() {
+    const [offer, open] = React.useState<Offer | null>('remove_ads');
+    return <OpenOffer.Provider value={open}>{offer && <SubscriptionDialog offer={offer} close={() => open(null)} />}</OpenOffer.Provider>;
+  }
+  state.checkout.mockClear();
+  const url = window.location.href;
+  mount(<Host />);
+  await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+  await act(async () => screen.getByRole('link', { name: 'Zu Premium' }).click());
+  await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+  expect(window.location.href).toBe(url);
+  expect(screen.getByRole('dialog')).toHaveAccessibleName('MegaRadio Premium');
+  expect(screen.queryByText(/Lifetime|59,99|5,99/)).toBeNull();
+  expect(screen.getByRole('button', { name: /Jährlich.*29,99/ })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('button', { name: /Monatlich.*4,99/ })).toBeEnabled();
+  await act(async () => screen.getByRole('button', { name: /Alle 3 Monate.*9,99/ }).click());
+  expect(state.checkout).not.toHaveBeenCalled();
+  screen.getByRole('button', { name: 'Weiter zur Zahlung' }).click();
+  expect(state.checkout).toHaveBeenCalledWith('premium_quarterly');
+});
+it('retains existing access and never offers a second purchase', async () => {
+  state.user.subscription = { plan: 'premium_lifetime', isActive: true, expiresAt: null };
+  mount(<SubscriptionDialog offer="premium_yearly" close={vi.fn()} />);
+  expect(screen.getByText('Dein Abonnement ist aktiv')).toBeTruthy();
+  expect(screen.queryByText(/Lifetime|59,99|Weiter zur Zahlung/)).toBeNull();
+  expect(network).not.toHaveBeenCalled();
 });
 it.each([
   ['year', 1, 599, 'eur', true], [null, null, 599, 'eur', false],
   ['month', 1, 599, 'eur', false], ['year', 2, 599, 'eur', false],
   ['year', 1, 5999, 'eur', false], ['year', 1, 599, 'usd', false],
-] as const)('checks the Remove Ads rate on the plan card (%s × %s, %s %s)', async (billingInterval, billingFrequency, amount, currency, valid) => {
+] as const)('checks the Remove Ads rate on the separate dialog (%s × %s, %s %s)', async (billingInterval, billingFrequency, amount, currency, valid) => {
   network.mockImplementation(async () => Response.json({ providerAvailable: true, plans: [
     { planId: 'remove_ads', label: 'Remove Ads', amount, currency, checkoutAvailable: true, billingInterval, billingFrequency },
   ] }));
-  mount(<PremiumPage />);
+  mount(<SubscriptionDialog offer="remove_ads" close={vi.fn()} />);
   await act(async () => { await vi.advanceTimersByTimeAsync(100); });
-  const card = screen.getByRole('button', { name: /^Remove Ads/ });
+  const card = screen.getByRole('status');
   expect(card.textContent).not.toContain('One-time payment');
   if (valid) expect(card).toHaveTextContent(/5,99.*Jährliche Verlängerung/);
   else expect(card).toHaveTextContent('Zahlungen sind vorübergehend nicht verfügbar.');
-  expect((screen.getByRole('button', { name: 'Subscribe' }) as HTMLButtonElement).disabled).toBe(!valid);
+  expect((screen.getByRole('button', { name: 'Werbung entfernen' }) as HTMLButtonElement).disabled).toBe(!valid);
   expect(state.checkout).not.toHaveBeenCalled();
 });
 it('keeps the billing return path on the signup login link and links the supported OAuth providers', () => {
@@ -100,7 +136,7 @@ it.each(['annual', 'old', 'missing'])('keeps the dedicated remove ads screen ind
     ...(variant !== 'missing' ? [{ planId: 'remove_ads', amount: 599, currency: 'eur', checkoutAvailable: true,
       billingInterval: available ? 'year' : null, billingFrequency: available ? 1 : null }] : []),
   ] }));
-  const page = mount(<PremiumPage />);
+  const page = mount(<SubscriptionDialog offer="remove_ads" close={vi.fn()} />);
   await act(async () => { await vi.advanceTimersByTimeAsync(100); });
   expect(screen.getByRole('dialog')).toHaveAccessibleName('Werbung entfernen');
   const button = screen.getByRole('button', { name: 'Werbung entfernen' });

@@ -197,8 +197,8 @@ it('keeps both discovery cards when the catalog has no configured artwork', () =
 
 it('offers free members separate Premium and Remove Ads links', () => {
   mount();
-  expect(screen.getByTestId('premium-banner-button')).toHaveAttribute('href', '/en/premium');
-  expect(screen.getByRole('link', { name: 'Remove ads' })).toHaveAttribute('href', '/en/premium?plan=remove_ads');
+  expect(screen.getByTestId('premium-banner-button')).toHaveAttribute('href', '/en?offer=premium_yearly');
+  expect(screen.getByRole('link', { name: 'Remove ads' })).toHaveAttribute('href', '/en?offer=remove_ads');
   expect(screen.queryByTestId('signup-banner')).not.toBeInTheDocument();
 });
 

@@ -1,3 +1,4 @@
+import { offerUrl } from '@/lib/subscription-offers';
 import { genreDisplayName } from '@workspace/seo-shared/genre-localization';
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, Suspense, lazy } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -197,7 +198,7 @@ function PublicUsersSection({ inViewFromParent, onSeeAll }: {
       });
       if (!isCurrentlyFollowing) {
         const feedback = await import('@/components/social/follow-feedback').catch(() => null);
-        const notice = feedback?.followFeedback(error, language, getLocalizedUrl('/premium'));
+        const notice = feedback?.followFeedback(error, language, offerUrl(language));
         if (notice) toast(notice);
       }
     }

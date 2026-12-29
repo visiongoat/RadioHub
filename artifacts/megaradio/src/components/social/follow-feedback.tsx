@@ -1,3 +1,4 @@
+import { OfferLink } from '@/components/OfferLink';
 import { socialError } from '@/lib/social-access';
 
 export function followFeedback(error: unknown, language: string, premiumHref: string) {
@@ -6,7 +7,7 @@ export function followFeedback(error: unknown, language: string, premiumHref: st
   return {
     title: restriction.text,
     description: restriction.showPremium
-      ? <a href={premiumHref} className="font-semibold text-[#FF75B5] underline">Premium</a>
+      ? <OfferLink href={premiumHref} className="font-semibold text-[#FF75B5] underline">Premium</OfferLink>
       : undefined,
   };
 }

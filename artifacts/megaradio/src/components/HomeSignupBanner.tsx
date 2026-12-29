@@ -1,3 +1,5 @@
+import { OfferLink } from '@/components/OfferLink';
+import { offerUrl } from '@/lib/subscription-offers';
 import { Link } from 'wouter';
 import { useSeoRouting } from '@/hooks/useSeoRouting';
 import { useTranslation } from '@/hooks/useTranslation';
@@ -24,11 +26,15 @@ export default function HomeSignupBanner({ invitation = 'signup' }: { invitation
       <div className="home-signup-banner__copy">
         <h2 className="home-signup-banner__title">{premium ? 'MegaRadio Premium' : (language === 'tr' ? 'Daha fazla özellik için kaydol' : t('sign_up_for_more_features', 'Sign up for more features'))}</h2>
         <p>{premium?.description ?? t('favorites_listening_stats_and_more', signupSubtitles[language] ?? signupSubtitles.en)}</p>
-        <Link href={getLocalizedUrl(premium ? '/premium' : '/signup')} className="home-signup-banner__button" data-testid={premium ? 'premium-banner-button' : 'signup-banner-button'}>
-          {premium?.action ?? t('sign_up', language === 'tr' ? 'Kayıt ol' : 'Sign Up')}
-        </Link>
-        {premium && <Link href={getLocalizedUrl('/premium') + '?plan=remove_ads'} className="home-signup-banner__ad-free">
-          {premium.title}
+        {premium ? <>
+          <OfferLink href={offerUrl(language)} className="home-signup-banner__button" data-testid="premium-banner-button">
+            {premium.action}
+          </OfferLink>
+          <OfferLink href={offerUrl(language, 'remove_ads')} offer="remove_ads" className="home-signup-banner__ad-free">
+            {premium.title}
+          </OfferLink>
+        </> : <Link href={getLocalizedUrl('/signup')} className="home-signup-banner__button" data-testid="signup-banner-button">
+          {t('sign_up', language === 'tr' ? 'Kayıt ol' : 'Sign Up')}
         </Link>}
       </div>
       <picture>

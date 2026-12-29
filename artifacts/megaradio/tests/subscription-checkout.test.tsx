@@ -132,3 +132,13 @@ it('does not open an old account checkout when the SDK finishes loading after a 
   expect(sdk.Checkout.open).toHaveBeenCalledOnce();
   expect(sdk.Checkout.open).toHaveBeenCalledWith(expect.objectContaining({ customData: expect.objectContaining({ userId: 'user-b' }) }));
 });
+
+it('refuses a stale lifetime offer and preserves the chosen recurring plan through login', async () => {
+  state.user = null;
+  const { result } = renderHook(() => useSubscriptionCheckout());
+  await act(async () => { await result.current.checkout('premium_lifetime'); });
+  expect(state.navigate).not.toHaveBeenCalled();
+  await act(async () => { await result.current.checkout('premium_quarterly'); });
+  expect(state.navigate).toHaveBeenCalledWith('/de/login?returnTo=%2Fde%3Foffer%3Dpremium_quarterly');
+  expect(request).not.toHaveBeenCalled();
+});

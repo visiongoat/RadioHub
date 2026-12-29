@@ -1,3 +1,5 @@
+import { OfferLink } from '@/components/OfferLink';
+import { offerUrl } from '@/lib/subscription-offers';
 import {PlaybackSubtitle} from './playback-subtitle';
 import { useState, useMemo, useRef } from "react";
 import { useGlobalPlayer } from "@/hooks/useGlobalPlayer";
@@ -89,9 +91,11 @@ export default function GlobalPlayer({ docked = false }: { docked?: boolean } = 
                 }}>
                 {t('later', language === 'tr' ? 'Sonra' : 'Later')}
               </button>
-              <Link href={getLocalizedUrl(premium ? '/premium' : '/signup')} className="mini-player-signup-action" onClick={dismiss}>
+              {premium ? <OfferLink href={offerUrl(language)} className="mini-player-signup-action" onOpen={dismiss}>
                 {banner.action}
-              </Link>
+              </OfferLink> : <Link href={getLocalizedUrl('/signup')} className="mini-player-signup-action" onClick={dismiss}>
+                {banner.action}
+              </Link>}
             </div>
           </div>
         </aside>

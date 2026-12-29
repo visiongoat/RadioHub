@@ -280,7 +280,7 @@ it('preserves the draft when the shared daily quota is exhausted and links to th
   fireEvent.change(box, { target: { value: 'Save for later' } });
   fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Nachrichtenlimit für heute erreicht.');
-  expect(within(screen.getByRole('alert')).getByRole('link', { name: 'Premium' })).toHaveAttribute('href', '/de/premium');
+  expect(within(screen.getByRole('alert')).getByRole('link', { name: 'Premium' })).toHaveAttribute('href', '/de?offer=premium_yearly');
   expect(box).toHaveValue('Save for later');
   expect(sessionStorage.getItem('megaradio:chat-draft:' + A + ':direct:' + B)).toBe('Save for later');
 });

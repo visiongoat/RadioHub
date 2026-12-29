@@ -1,6 +1,6 @@
+import { OfferLink } from '@/components/OfferLink';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { Layers, Maximize, Mic, MicOff, Minimize, Pause, Play } from 'lucide-react';
-import { Link } from 'wouter';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { useToast } from '@/hooks/use-toast';
 import type copy from './copy.json';
@@ -243,7 +243,7 @@ export default function StationVisualizer({
       <DialogContent className="max-w-sm border-[#393939] bg-[#191919] text-white">
         <DialogTitle>{limit === 'ink' ? m.player_fluid_limit_title : m.player_fluid_ink_title}</DialogTitle>
         <DialogDescription className="text-gray-300">{m.player_fluid_limit_reached}</DialogDescription>
-        <Link href={premiumUrl} className="rounded-full bg-[#ff4199] py-3 text-center font-medium">MegaRadio Premium</Link>
+        <OfferLink href={premiumUrl} onOpen={() => setLimit(undefined)} className="rounded-full bg-[#ff4199] py-3 text-center font-medium">MegaRadio Premium</OfferLink>
       </DialogContent>
     </Dialog>
   </>;

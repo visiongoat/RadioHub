@@ -2275,35 +2275,16 @@ const SUBSCRIPTION_ENDPOINTS: Endpoint[] = [
     path: "/api/subscription/plans",
     auth: "public",
     title: "List Subscription Plans",
-    description: "Get all available subscription plans (monthly, annual, lifetime, remove-ads). No authentication required.",
-    responseExample: `[
-  {
-    "_id": "...",
-    "name": "Monthly",
-    "plan": "monthly",
-    "price": 3.99,
-    "currency": "USD",
-    "interval": "month",
-    "features": ["Ad-free", "Premium stations", "Offline favorites"]
-  },
-  {
-    "_id": "...",
-    "name": "Annual",
-    "plan": "annual",
-    "price": 29.99,
-    "currency": "USD",
-    "interval": "year",
-    "savings": "37%"
-  },
-  {
-    "_id": "...",
-    "name": "Lifetime",
-    "plan": "lifetime",
-    "price": 59.99,
-    "currency": "USD",
-    "interval": "once"
-  }
-]`,
+    description: "Public subscription catalog. Amounts are in minor currency units. Check availability and the billing interval before checkout.",
+    responseExample: `{
+  "providerAvailable": true,
+  "plans": [
+    { "planId": "premium_monthly", "amount": 499, "currency": "eur", "billingInterval": "month", "billingFrequency": 1, "checkoutAvailable": true },
+    { "planId": "premium_quarterly", "amount": 999, "currency": "eur", "billingInterval": "month", "billingFrequency": 3, "checkoutAvailable": true },
+    { "planId": "premium_yearly", "amount": 2999, "currency": "eur", "billingInterval": "year", "billingFrequency": 1, "checkoutAvailable": true },
+    { "planId": "remove_ads", "amount": 599, "currency": "eur", "billingInterval": "year", "billingFrequency": 1, "checkoutAvailable": true }
+  ]
+}`,
     codeExamples: {
       curl: `curl "${BASE_URL}/api/subscription/plans"`,
       javascript: `const plans = await fetch('${BASE_URL}/api/subscription/plans').then(r => r.json());`,
@@ -2728,7 +2709,7 @@ const ADMIN_ENDPOINTS: Endpoint[] = [
   "byPlan": {
     "monthly": 420,
     "annual": 380,
-    "lifetime": 265
+    "quarterly": 265
   },
   "byPlatform": {
     "ios": 620,

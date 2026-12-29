@@ -29,7 +29,6 @@ const PLAN_LABELS: Record<string, string> = {
   premium_monthly:  "Monthly",
   premium_quarterly: "Quarterly",
   premium_yearly:   "Annual",
-  premium_lifetime: "Lifetime",
 };
 
 const PLAN_MODE: Record<string, string> = {
@@ -37,7 +36,6 @@ const PLAN_MODE: Record<string, string> = {
   premium_monthly:  "subscription",
   premium_quarterly: "subscription",
   premium_yearly:   "subscription",
-  premium_lifetime: "one-time payment",
 };
 
 const ENV_VAR: Record<string, string> = {
@@ -45,7 +43,6 @@ const ENV_VAR: Record<string, string> = {
   premium_monthly:  "STRIPE_PRICE_MONTHLY",
   premium_quarterly: "STRIPE_PRICE_QUARTERLY",
   premium_yearly:   "STRIPE_PRICE_ANNUAL",
-  premium_lifetime: "STRIPE_PRICE_LIFETIME",
 };
 
 interface VerifyResult {
@@ -286,7 +283,6 @@ const DEFAULT_PLANS: StripePlan[] = [
   { planId: "premium_monthly",  label: "Monthly",    description: "Billed monthly, cancel anytime",       currency: "usd", amount: 0, isActive: true, stripePriceId: "", updatedAt: "" },
   { planId: "premium_quarterly", label: "Quarterly", description: "Billed every 3 months, cancel anytime", currency: "eur", amount: 0, isActive: true, stripePriceId: "", updatedAt: "" },
   { planId: "premium_yearly",   label: "Annual",     description: "Best value — save vs monthly",         currency: "usd", amount: 0, isActive: true, stripePriceId: "", updatedAt: "" },
-  { planId: "premium_lifetime", label: "Lifetime",   description: "One-time payment, never pay again",    currency: "usd", amount: 0, isActive: true, stripePriceId: "", updatedAt: "" },
 ];
 
 export default function StripePlansPage() {

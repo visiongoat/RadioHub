@@ -26,7 +26,6 @@ const PLAN_LABELS: Record<string, string> = {
   premium_monthly:  "Monthly",
   premium_quarterly: "Quarterly",
   premium_yearly:   "Annual",
-  premium_lifetime: "Lifetime",
 };
 
 const PLAN_MODE: Record<string, string> = {
@@ -34,7 +33,6 @@ const PLAN_MODE: Record<string, string> = {
   premium_monthly:  "subscription",
   premium_quarterly: "subscription",
   premium_yearly:   "subscription",
-  premium_lifetime: "one-time payment",
 };
 
 const ENV_VAR: Record<string, string> = {
@@ -42,7 +40,6 @@ const ENV_VAR: Record<string, string> = {
   premium_monthly:  "PADDLE_PRICE_MONTHLY",
   premium_quarterly: "PADDLE_PRICE_QUARTERLY",
   premium_yearly:   "PADDLE_PRICE_ANNUAL",
-  premium_lifetime: "PADDLE_PRICE_LIFETIME",
 };
 
 interface VerifyResult {
@@ -70,7 +67,7 @@ function PlanCard({ plan }: { plan: PlanRecord }) {
   const saveMutation = useMutation({
     mutationFn: async ({ priceId, verification }: { priceId: string; verification: VerifyResult | null }) => {
       const body: Record<string, unknown> = { paddlePriceId: priceId.trim() };
-      // Include amount + currency from Paddle when verified, so /premium shows real prices
+      // Include amount + currency from Paddle when verified, so the plan picker shows real prices
       if (verification?.valid && typeof verification.unitAmount === "number" && verification.currency) {
         body.amount = verification.unitAmount;
         body.currency = verification.currency.toLowerCase();
@@ -215,7 +212,6 @@ const DEFAULT_PLANS: PlanRecord[] = [
   { planId: "premium_monthly",  label: "Monthly",    description: "Billed monthly, cancel anytime",       isActive: true, paddlePriceId: "", updatedAt: "" },
   { planId: "premium_quarterly", label: "Quarterly", description: "Billed every 3 months, cancel anytime", isActive: true, paddlePriceId: "", updatedAt: "" },
   { planId: "premium_yearly",   label: "Annual",     description: "Best value — save vs monthly",         isActive: true, paddlePriceId: "", updatedAt: "" },
-  { planId: "premium_lifetime", label: "Lifetime",   description: "One-time payment, never pay again",    isActive: true, paddlePriceId: "", updatedAt: "" },
 ];
 
 export default function PaddlePlansPage() {
