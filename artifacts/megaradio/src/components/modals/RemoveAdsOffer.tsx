@@ -1,3 +1,5 @@
+import { OfferLink } from '@/components/OfferLink';
+import { offerUrl } from '@/lib/subscription-offers';
 import { useRef } from 'react';
 import { Link } from 'wouter';
 import { Loader2 } from 'lucide-react';
@@ -37,8 +39,8 @@ export function RemoveAdsOffer({ open, onClose }: { open: boolean; onClose: () =
   const { getLocalizedUrl } = useSeoRouting();
   const { user, isLoading, error: accountError } = useAuth();
   const active = isAdFreeSubscription(user?.subscription);
-  const premiumUrl = getLocalizedUrl('/premium');
-  const returnTo = premiumUrl + '?plan=' + PLAN;
+  const premiumUrl = offerUrl(language);
+  const returnTo = offerUrl(language, PLAN);
   const catalog = useSubscriptionPlans(open && !isLoading && !active && !accountError);
   const { checkout, loading, error } = useSubscriptionCheckout({ returnTo });
   const content = useRef<HTMLDivElement>(null);
@@ -86,7 +88,7 @@ export function RemoveAdsOffer({ open, onClose }: { open: boolean; onClose: () =
             onClick={() => checkout(PLAN)}>{user ? title : copy.signIn}</button>
           {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
           <p className="remove-ads-offer__notice">{copy.broadcastAds}</p>
-          <Link className="remove-ads-offer__premium" href={premiumUrl}>{action}</Link>
+          <OfferLink className="remove-ads-offer__premium" href={premiumUrl} onOpen={onClose}>{action}</OfferLink>
           <div className="remove-ads-offer__footer">
             <Link href={user ? getLocalizedUrl('/premium/success') : login}>{paid}</Link>
             <div>

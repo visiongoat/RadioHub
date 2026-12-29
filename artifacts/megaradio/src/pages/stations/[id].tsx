@@ -1,3 +1,4 @@
+import { offerUrl } from '@/lib/subscription-offers';
 import { useStationShare } from '@/hooks/useStationShare';
 import {PlaybackSubtitle,playbackTrack} from '@/components/playback-subtitle';
 import { useRoute, Link, useLocation, useSearch } from "wouter";
@@ -668,7 +669,7 @@ export default function StationDetails({ selectedCountry }: { selectedCountry?: 
                     />
                     {!isStationInformationPage(station) && <StationArtwork key={station._id}
                       track={pageTrack} country={station.countryCode} spotifyTrackId={pageStationMeta?.spotifyTrackId}
-                      language={language} labels={controlLabels} premiumUrl={getLocalizedUrl('/premium')}
+                      language={language} labels={controlLabels} premiumUrl={offerUrl(language)}
                       userId={owner ?? undefined} premium={isPremium} playing={isCurrentStationPlaying}
                       buffering={currentStation?._id === station._id && playbackLoading}
                       audio={audioElement} onPlay={handlePlay} onStep={async forward => {

@@ -1,3 +1,5 @@
+import { OfferLink } from '@/components/OfferLink';
+import { offerUrl } from '@/lib/subscription-offers';
 import { socialCopy, socialError, type ChatRequestState } from '@/lib/social-access';
 import { ChatRadioMessage } from '@/components/chat-radio-message';
 import { ChatGroupPresence } from '@/components/chat-group-presence';
@@ -824,7 +826,7 @@ function MessagesSession({ myId, dock, groupPage }: {
         void qc.invalidateQueries({ queryKey: key });
       } else if (mountedRef.current && selectedIdRef.current === data.toUserId) {
         setSendError(restriction ? <>{restriction.text}
-          {restriction.showPremium && <Link className="ms-2 font-semibold text-[#FF75B5] underline" href={`/${language}/premium`}>Premium</Link>}
+          {restriction.showPremium && <OfferLink className="ms-2 font-semibold text-[#FF75B5] underline" href={offerUrl(language)}>Premium</OfferLink>}
         </> : mediaCopy.sendFailed);
       }
     },

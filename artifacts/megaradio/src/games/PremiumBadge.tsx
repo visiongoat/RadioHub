@@ -1,6 +1,7 @@
+import { OfferLink } from '@/components/OfferLink';
 import { createContext, useContext } from 'react'
 
-// Opening the offer in a separate tab keeps an active seat and its socket.
+// The offer opens in place so the current seat and its socket stay connected.
 export const PremiumOffer = createContext<string | null>(null)
 
 export function PremiumBadge({ active }: { active?: boolean }) {
@@ -8,18 +9,16 @@ export function PremiumBadge({ active }: { active?: boolean }) {
   if (!active) return null
   const badge = <img src="/images/premium/profile-badge.svg" alt="Premium" width={53} height={16} />
   return href ? (
-    <a
+    <OfferLink
       className="mg-premium"
       href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      aria-label="Premium paketlerini gör (yeni sekme)"
+      aria-label="Premium paketlerini gör"
       onClick={(e) => e.stopPropagation()}
       onPointerDown={(e) => e.stopPropagation()}
       onContextMenu={(e) => e.stopPropagation()}
     >
       {badge}
-    </a>
+    </OfferLink>
   ) : (
     <span className="mg-premium">{badge}</span>
   )

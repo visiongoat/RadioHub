@@ -1,3 +1,4 @@
+import { isOffer, offerUrl } from '@/lib/subscription-offers';
 import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'wouter';
 import { useAuth } from '@/hooks/useAuth';
@@ -43,11 +44,11 @@ export function useSubscriptionCheckout(opts: CheckoutOptions = {}) {
   }, [user?._id]);
 
   async function checkout(plan: string) {
-    if (busy.current || authLoading) return;
+    if (busy.current || authLoading || !isOffer(plan)) return;
     if (authError) { setError('Please reload your account before starting checkout.'); return; }
     if (!user) {
       opts.onUnauthenticated?.();
-      const returnTo = opts.returnTo || `/${currentLanguage}/premium`;
+      const returnTo = opts.returnTo || offerUrl(currentLanguage, plan);
       setLocation(`/${currentLanguage}/login?returnTo=${encodeURIComponent(returnTo)}`);
       return;
     }

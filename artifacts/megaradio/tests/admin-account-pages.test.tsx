@@ -44,7 +44,10 @@ it.each([[PaddlePlans, 'Paddle', 'paddlePriceId'], [StripePlans, 'Stripe', 'stri
   queryClient.setQueryData(['/api/admin/stripe-plans'], { plans });
   const pending = deferred<Response>();
   fetchMock.mockImplementation((_url: string, init: RequestInit) => init?.method === 'POST' ? pending.promise : Promise.resolve(Response.json({ plans })));
-  mount(Page); fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
+  mount(Page);
+  expect(screen.queryByText(/Lifetime/i)).toBeNull();
+  expect(screen.getAllByRole('button', { name: 'Edit' })).toHaveLength(4);
+  fireEvent.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
   const input = screen.getByLabelText(`${provider} Price ID`);
   fireEvent.change(input, { target: { value: provider === 'Paddle' ? 'pri_old' : 'price_old' } });
   fireEvent.click(screen.getByRole('button', { name: 'Verify' }));

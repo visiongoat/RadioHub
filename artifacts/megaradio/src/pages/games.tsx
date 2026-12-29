@@ -1,3 +1,4 @@
+import { offerUrl } from '@/lib/subscription-offers';
 import { LeagueEntry } from '@/games/LeagueEntry'
 import { prepareLandscape, releaseLandscape } from '@/games/landscape'
 import { GameDialog as DialogContent } from '@/games/GameDialog'
@@ -239,7 +240,7 @@ export default function GamesPage() {
       {view ? (
         <PremiumOffer.Provider
           value={
-            ('self' in view ? view.premium : view.people[0]?.premium) ? null : getLocalizedUrl('/premium')
+            ('self' in view ? view.premium : view.people[0]?.premium) ? null : offerUrl(language)
           }
         >
           <TableStage key={view.id} room={room} view={view} league={<Leagues room={room} />} />

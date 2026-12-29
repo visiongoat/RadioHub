@@ -126,10 +126,10 @@ it('only links a visible badge for non-subscribers, without selecting the chat r
       </article>
     </PremiumOffer.Provider>
   )
-  const { rerender } = render(badge('/tr/premium'))
+  const { rerender } = render(badge('/tr?offer=premium_yearly'))
   const link = screen.getByRole('link')
-  expect(link).toHaveAttribute('href', '/tr/premium')
-  expect(link).toHaveAttribute('target', '_blank')
+  expect(link).toHaveAttribute('href', '/tr?offer=premium_yearly')
+  expect(link).not.toHaveAttribute('target')
   fireEvent.click(link)
   expect(click).not.toHaveBeenCalled()
   rerender(badge(null))

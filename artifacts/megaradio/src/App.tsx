@@ -1,3 +1,4 @@
+import { LegacyOfferRedirect, SubscriptionOffers } from '@/components/SubscriptionOffers';
 import { AccountAcquisitionBridge } from "@/components/layout/AccountAcquisitionBridge";
 import { CountryPickerAnchorContext } from '@/components/layout/country-picker-anchor';
 import { MobileAppRecommendation, useMobileAppRecommendation } from '@/components/layout/mobile-app-recommendation';
@@ -344,7 +345,7 @@ export function PublicRouter({ selectedCountry, onCountryChange }: { selectedCou
     if (pathToUse === '/activate/success') return <LazyRoutes.ActivateSuccessPage />;
     if (pathToUse === '/activate') return <LazyRoutes.ActivatePage />;
     if (pathToUse === '/premium/success') return <LazyRoutes.PremiumSuccessPage />;
-    if (pathToUse === '/premium') return <LazyRoutes.PremiumPage />;
+    if (pathToUse === '/premium' || pathToUse === '/premium/') return <LegacyOfferRedirect language={currentLanguage} />;
     if (pathToUse === '/trending') return <LazyRoutes.TrendingStations />;
     if (pathToUse === '/test-user') return <div className="min-h-screen bg-[#0E0E0E] text-white flex items-center justify-center"><h1 className="text-2xl">Test Route Works!</h1></div>;
     if (pathToUse === '/request-station') return <Redirect to={`${getLocalizedUrl('/')}?request-station=1`} replace />;
@@ -1320,9 +1321,11 @@ function App() {
         <ThemeProvider defaultTheme="system" storageKey="radio-ui-theme">
           <LazyGlobalPlayerProvider>
             <TooltipProvider>
-              <LazyToaster />
-              <StructuredData />
-              <WebChatDockProvider><Router /></WebChatDockProvider>
+              <SubscriptionOffers>
+                <LazyToaster />
+                <StructuredData />
+                <WebChatDockProvider><Router /></WebChatDockProvider>
+              </SubscriptionOffers>
             </TooltipProvider>
           </LazyGlobalPlayerProvider>
         </ThemeProvider>

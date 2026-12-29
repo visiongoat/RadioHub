@@ -1,3 +1,4 @@
+import { offerUrl } from '@/lib/subscription-offers';
 import { useParams } from "wouter";
 import { stationQueryFreshness } from '@/lib/station-query-policy';
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -129,7 +130,7 @@ export default function UserProfile() {
       await queryClient.invalidateQueries({ queryKey: [`/api/user-engagement/profile/${userId}`] });
     },
     onError: (error: any) => {
-      const notice = followFeedback(error, language, getLocalizedUrl('/premium'));
+      const notice = followFeedback(error, language, offerUrl(language));
       if (notice) { toast(notice); return; }
       if (error.message.includes('401')) {
         toast({

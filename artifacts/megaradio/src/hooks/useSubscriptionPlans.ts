@@ -1,12 +1,13 @@
 import { useQuery } from '@tanstack/react-query';
-import { PAID_PLANS, type PlanInfo } from '@/lib/premium';
+import { isOffer } from '@/lib/subscription-offers';
+import { type PlanInfo } from '@/lib/premium';
 
 export function useSubscriptionPlans(enabled = true) {
   const query = useQuery<{ plans: PlanInfo[]; providerAvailable?: boolean }>({
     queryKey: ['/api/subscription/plans'], staleTime: 60_000, enabled,
   });
   const plans = Array.isArray(query.data?.plans) ? query.data.plans
-    .filter(plan => PAID_PLANS.includes(plan.planId as typeof PAID_PLANS[number]))
+    .filter(plan => isOffer(plan.planId))
     .map(plan => {
       // A stale catalog may still refer to the former one-time price. Keep the
       // selection disabled instead of silently switching a listener to Premium.

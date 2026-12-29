@@ -1,5 +1,5 @@
 // Shared types and constants for the web premium subscription flow.
-// Consumed by PaywallModal, /premium page, and /activate page.
+// Existing entitlements include retired products. Use subscription-offers for new sales.
 import { subscriptionAccess, type SubscriptionAccessInput } from '@workspace/db-shared/subscription-access';
 
 export interface PlanInfo {
@@ -25,14 +25,6 @@ const annualTerms: Record<string, string> = {
 export function annualRenewal(language: string) {
   return annualTerms[language] ?? annualTerms.en;
 }
-
-export const PLAN_LABEL: Record<string, string> = {
-  remove_ads:       "Remove Ads",
-  premium_monthly:  "Monthly",
-  premium_quarterly: "Quarterly",
-  premium_yearly:   "Annual",
-  premium_lifetime: "Lifetime",
-};
 
 export function fmtPrice(amount: number, currency: string, locale = 'en'): string {
   if (!Number.isFinite(amount) || amount <= 0) return "";
