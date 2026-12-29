@@ -91,7 +91,7 @@ it('retains add/remove requests, all favorites invalidation and one cache-only b
   await waitFor(() => expect(view.getByRole('button')).toHaveAttribute('aria-pressed', 'true'));
   expect(effects.request).toHaveBeenNthCalledWith(1, 'POST', '/api/user/favorites', { body: { stationId: 'station-0' } });
   expect(effects.toast).toHaveBeenCalledTimes(1);
-  expect(effects.toast).toHaveBeenLastCalledWith({ playerMessage: 'Added to favorites' });
+  expect(effects.toast).toHaveBeenLastCalledWith({ playerMessage: 'Added to favorites', favoriteAction: 'added' });
   expect(effects.added).not.toHaveBeenCalled();
   expect(effects.analytics).toHaveBeenCalledWith('Current name', 'Austria', 'add');
   expect(client.getQueryState(['/api/user/favorites', 'profile'])?.isInvalidated).toBe(true);
@@ -101,7 +101,7 @@ it('retains add/remove requests, all favorites invalidation and one cache-only b
   await waitFor(() => expect(view.getByRole('button')).toHaveAttribute('aria-pressed', 'false'));
   expect(effects.request).toHaveBeenNthCalledWith(2, 'DELETE', '/api/user/favorites/station-0');
   expect(effects.toast).toHaveBeenCalledTimes(2);
-  expect(effects.toast).toHaveBeenLastCalledWith({ playerMessage: 'Removed from favorites' });
+  expect(effects.toast).toHaveBeenLastCalledWith({ playerMessage: 'Removed from favorites', favoriteAction: 'removed' });
   expect(effects.removed).not.toHaveBeenCalled();
   expect(network.mock.calls.filter(([url]) => url === '/api/user/favorites')).toHaveLength(2);
   expect(network.mock.calls.some(([url]) => url.startsWith('/api/stations/'))).toBe(false);

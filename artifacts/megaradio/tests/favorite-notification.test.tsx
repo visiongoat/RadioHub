@@ -40,14 +40,22 @@ it('uses one centered player notice even when favorite actions follow a vote', (
   focus.focus();
   const text = favoriteNotificationText('tr');
   act(() => { toast({ playerMessage: 'Bu radyoya zaten oy verdin.' }); });
-  act(() => { toast({ playerMessage: text.added }); });
+  expect(screen.getByRole('status').querySelector('svg')).toBeNull();
+  act(() => { toast({ playerMessage: text.added, favoriteAction: 'added' }); });
+  const full = screen.getByRole('status').querySelector('svg');
+  expect(full).toHaveAttribute('fill', '#FF4199');
+  expect(full).toHaveAttribute('aria-hidden', 'true');
   expect(screen.getByRole('status')).toHaveClass('player-feedback');
   expect(screen.getByRole('status').textContent).toBe(text.added);
   expect(screen.queryByText('Bu radyoya zaten oy verdin.')).toBeNull();
   expect(screen.getAllByRole('button')).toHaveLength(1);
   expect(document.activeElement).toBe(focus);
   act(() => { vi.advanceTimersByTime(6000); });
-  act(() => { toast({ playerMessage: text.removed }); });
+  act(() => { toast({ playerMessage: text.removed, favoriteAction: 'removed' }); });
+  const empty = screen.getByRole('status').querySelector('svg');
+  expect(empty).toHaveAttribute('fill', 'none');
+  expect(empty).toHaveAttribute('stroke', '#c6c6ca');
+  expect(empty).toHaveAttribute('aria-hidden', 'true');
   act(() => { vi.advanceTimersByTime(6999); });
   expect(screen.getByRole('status').textContent).toBe(text.removed);
   expect(screen.queryByText(text.added)).toBeNull();
@@ -61,6 +69,7 @@ it('keeps failure feedback accessible for nine seconds', () => {
   act(() => { toast({ playerMessage: 'Favorilere eklenemedi.', variant: 'destructive' }); });
   act(() => { vi.advanceTimersByTime(8999); });
   expect(screen.getByRole('alert')).toHaveClass('player-feedback');
+  expect(screen.getByRole('alert').querySelector('svg')).toBeNull();
   act(() => { vi.advanceTimersByTime(1); });
   expect(screen.queryByRole('alert')).toBeNull();
 });
@@ -70,7 +79,7 @@ it('preserves localized RTL text in the same buttonless notice', () => {
   try {
     render(<Toaster />);
     const text = favoriteNotificationText('ar');
-    act(() => { toast({ playerMessage: text.removed }); });
+    act(() => { toast({ playerMessage: text.removed, favoriteAction: 'removed' }); });
     expect(screen.getByRole('status').textContent).toBe(text.removed);
     expect(screen.queryByRole('button')).toBeNull();
   } finally { document.documentElement.removeAttribute('dir'); }

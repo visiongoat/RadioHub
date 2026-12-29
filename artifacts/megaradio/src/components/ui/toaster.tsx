@@ -14,11 +14,11 @@ export function Toaster() {
 
   return (
     <ToastProvider>
-      {toasts.map(function ({ id, title, description, action, playerMessage, ...props }) {
+      {toasts.map(function ({ id, title, description, action, playerMessage, favoriteAction, ...props }) {
         if (playerMessage) {
           return props.open && (
             <PlayerFeedback key={id} message={playerMessage} error={props.variant === 'destructive'}
-              onOpenChange={props.onOpenChange} />
+              favoriteAction={favoriteAction} onOpenChange={props.onOpenChange} />
           )
         }
         return (

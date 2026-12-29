@@ -14,6 +14,7 @@ type ToasterToast = ToastProps & {
   description?: React.ReactNode
   action?: ToastActionElement
   playerMessage?: string
+  favoriteAction?: 'added' | 'removed'
 }
 
 const actionTypes = {

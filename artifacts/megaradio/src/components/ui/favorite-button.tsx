@@ -54,7 +54,7 @@ const FavoriteButton = memo(function FavoriteButton({ stationId, className = "",
       // value only when a notification is needed, without a per-card observer.
       const stationData = queryClient.getQueryData<any>(['/api/stations', stationId]);
       if (!data.alreadyFavorited) {
-        toast({ playerMessage: feedback.added });
+        toast({ playerMessage: feedback.added, favoriteAction: 'added' });
 
         // Reuse cached metadata for analytics and the existing push integration.
         const stationName = stationData?.name || "Unknown Station";
@@ -121,7 +121,7 @@ const FavoriteButton = memo(function FavoriteButton({ stationId, className = "",
     onSuccess: (data) => {
       if (data.duplicate) return;
       const stationData = queryClient.getQueryData<any>(['/api/stations', stationId]);
-      toast({ playerMessage: feedback.removed });
+      toast({ playerMessage: feedback.removed, favoriteAction: 'removed' });
 
       // Reuse cached metadata without making a per-station request.
       const stationName = stationData?.name || "Unknown Station";
