@@ -20,7 +20,7 @@ export function withAuthReturnTo(destination: string, returnTo: string | null | 
 
 export function tvReceiverQuery(params:URLSearchParams):string {
   const receiver=params.get('receiver')||'',application=params.get('application')||'';
-  return /^uuid:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(receiver)&&['MgRadioDev.MegaRadioTVAPP','lJoKY533ah.MegaRadioTVAPP'].includes(application)?`&receiver=${encodeURIComponent(receiver)}&application=${encodeURIComponent(application)}`:'';
+  return /^uuid:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(receiver)&&['MgRadioDev.MegaRadioTVAPP','lJoKY533ah.MegaRadioTVAPP','MRtvTxhOUS.MegaRadioTVAPP'].includes(application)?`&receiver=${encodeURIComponent(receiver)}&application=${encodeURIComponent(application)}`:'';
 }
 
 /** The header's router location has no query. Keep only the TV's valid pairing

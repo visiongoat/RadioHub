@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { figures } from "../src/pages/admin/ink/catalog";
 import { drawInkForm, inkStrokeCapacity } from "../src/pages/admin/ink/forms";
 import { createInkMotion } from "../src/pages/admin/ink/motion";
 import { createPavelMotion } from "../src/pages/admin/ink/pavel-motion";
@@ -6,7 +7,7 @@ import { createPreviewTrack } from "../src/pages/admin/ink/preview-track";
 
 describe("ink gallery motion", () => {
   const { bandsAt, duration } = createPreviewTrack();
-  const selections = Array.from({ length: 65 }, (_, i) => i + 1);
+  const selections = figures.map((figure) => figure.id);
 
   it.each(selections)("draws selection %i on the preview track", (selected) => {
     const motion = createInkMotion(selected);

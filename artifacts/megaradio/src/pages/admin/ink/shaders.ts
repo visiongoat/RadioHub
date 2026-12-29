@@ -70,6 +70,12 @@ vec3 chamberLight(vec2 p,vec2 tilt,out float beam){
 void main(){
     vec2 uv=gl_FragCoord.xy/size;
     vec2 p=(gl_FragCoord.xy-.5*size)/min(size.x,size.y);
+    // A shallow curved return on the *inside* of the artwork. Bend the
+    // existing field a little at grazing angles, with no second texture.
+    vec2 corner=abs(p)-.452;
+    float inset=.048-length(max(corner,vec2(0.)))-min(0.,max(corner.x,corner.y));
+    float roll=1.-smoothstep(.0,.046,inset);
+    uv-=p*(.018*roll);
     float beam;
     vec3 chamber=chamberLight(p,tilt,beam);
 
@@ -114,6 +120,16 @@ void main(){
     float reflection=bell((p.y-.463+.22*(p.x+.05)*(p.x+.05)-tilt.y*.018)/.029);
     float reflectionMask=bell((p.x+.053)/.18);
     chamber+=vec3(.075,.111,.135)*reflection*reflectionMask;
+    if(inset<.065){
+      // The softbox glances off the top left and the reflected floor.
+      // Leave the opposite walls in shade; avoid a uniform frame.
+      float glint=bell((p.x+.24+tilt.x*.13)/.24)*smoothstep(.32,.49,p.y)
+                 +bell((p.y-.24+tilt.y*.09)/.30)*(1.-smoothstep(-.49,-.35,p.x));
+      float bounce=bell((p.x-.12-tilt.x*.14)/.32)*(1.-smoothstep(-.50,-.35,p.y));
+      chamber*=1.-roll*(.092+.048*p.x+.030*p.y);
+      chamber+=vec3(.115,.131,.145)*bell((inset-.010)/.006)*(glint+.61*bounce);
+      chamber+=vec3(.036,.043,.046)*bell((inset-.024)/.014)*(glint+bounce);
+    }
     gl_FragColor=vec4(clamp(chamber,0.,1.),1.);
 }
 `;

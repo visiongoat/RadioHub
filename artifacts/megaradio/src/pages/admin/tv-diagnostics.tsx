@@ -48,7 +48,7 @@ export default function TvDiagnostics() {
   });
   return (
     <main className="p-6 space-y-4">
-      <h1 className="text-2xl font-bold">Samsung / LG TV diagnostics</h1>
+      <h1 className="text-2xl font-bold">TV diagnostics</h1>
       <p>
         Opt-in event counts, retained for 30 days. These are not unique users,
         native crash-free rates or ANRs. Disabled reporting and offline TVs are
@@ -82,6 +82,8 @@ export default function TvDiagnostics() {
             <option value="">All TVs</option>
             <option value="tizen">Samsung Tizen</option>
             <option value="webos">LG webOS</option>
+            <option value="androidtv">Android TV</option>
+            <option value="firetv">Amazon Fire TV</option>
           </select>
         </label>
         <label>

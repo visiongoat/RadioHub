@@ -40,7 +40,7 @@ function TagsStatusBadge({ onClick }: { onClick: () => void }) {
     refetchOnWindowFocus: false,
   });
 
-  if (!data || data.emptyCooldown <= 0) return null;
+  if (!data || !Number.isSafeInteger(data.emptyCooldown) || data.emptyCooldown <= 0) return null;
 
   const formatted = data.emptyCooldown.toLocaleString();
   return (
@@ -65,7 +65,7 @@ function NeverCheckedTagsBadge({ onClick }: { onClick: () => void }) {
     refetchOnWindowFocus: false,
   });
 
-  if (!data || data.neverChecked <= 0) return null;
+  if (!data || !Number.isSafeInteger(data.neverChecked) || data.neverChecked <= 0) return null;
 
   const formatted = data.neverChecked.toLocaleString();
   return (
@@ -99,7 +99,10 @@ export default function Stations() {
     }
   }, []);
 
-  const [filters, setFilters] = useState<StationFilters>({ ...ADMIN_STATION_DEFAULTS });
+  const [filters, setFilters] = useState<StationFilters>(() => ({
+    ...ADMIN_STATION_DEFAULTS,
+    search: new URLSearchParams(window.location.search).get('search')?.slice(0, 160) ?? ADMIN_STATION_DEFAULTS.search,
+  }));
   
   const [editingStation, setEditingStation] = useState<any | undefined>();
   const [isFormOpen, setIsFormOpen] = useState(false);

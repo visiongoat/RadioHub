@@ -1,4 +1,6 @@
 import { useState, useEffect, useRef, memo, lazy, Suspense } from "react";
+import { ActionTooltip } from './action-tooltip';
+import { TooltipProvider } from './tooltip';
 import { ThumbsUp } from 'lucide-react';
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
@@ -14,10 +16,11 @@ interface VoteButtonProps {
   size?: 'default' | 'mobile';
   appearance?: 'default' | 'plain';
   label?: string;
+  tooltip?: string;
   children?: React.ReactNode;
 }
 
-const VoteButton = memo(function VoteButton({ stationId, className = "", size = 'default', appearance = 'default', label = 'Vote for this station', children }: VoteButtonProps) {
+const VoteButton = memo(function VoteButton({ stationId, className = "", size = 'default', appearance = 'default', label = 'Vote for this station', tooltip, children }: VoteButtonProps) {
   // Figma: mobile icon 18.74x18.74, default icon 24x24
   const iconSize = size === 'mobile' ? '18.74px' : '24px';
   const [isAnimating, setIsAnimating] = useState(false);
@@ -76,14 +79,13 @@ const VoteButton = memo(function VoteButton({ stationId, className = "", size = 
     voteMutation.mutate({id:stationId,actor:owner});
   };
 
-  return (
-    <>
+  const button = (
     <button
       type="button"
       onClick={handleVoteClick}
       disabled={voteMutation.isPending || authLoading}
       className={`relative flex items-center justify-center rounded-full ${appearance !== 'default' ? 'hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white' : 'bg-black hover:opacity-80'} transition-all ${className}`}
-      title={label}
+      title={tooltip ? undefined : label}
       aria-label={label}
       aria-pressed={hasVoted}
       data-confirmed={isAnimating || undefined}
@@ -93,10 +95,14 @@ const VoteButton = memo(function VoteButton({ stationId, className = "", size = 
         transition: 'transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1)'
       }}
     >
-      {voteMutation.isPending ? (
-        <div aria-hidden="true" className={`${appearance === 'plain' ? 'size-[14px]' : 'size-5'} border-2 border-gray-400 border-t-white rounded-full animate-spin`} />
-      ) : appearance === 'plain' ? (
-        <ThumbsUp size={14} strokeWidth={2} fill={hasVoted ? 'currentColor' : 'none'} aria-hidden="true" />
+      {appearance === 'plain' ? (
+        <span className="station-vote-mark" aria-hidden="true">
+          {voteMutation.isPending
+            ? <span className="size-3.5 rounded-full border-2 border-current border-t-transparent motion-safe:animate-spin" />
+            : <ThumbsUp size={16} strokeWidth={2.2} fill={hasVoted ? 'currentColor' : 'none'} />}
+        </span>
+      ) : voteMutation.isPending ? (
+        <div aria-hidden="true" className="size-5 border-2 border-gray-400 border-t-white rounded-full animate-spin" />
       ) : (
         <div 
           style={{
@@ -144,14 +150,23 @@ const VoteButton = memo(function VoteButton({ stationId, className = "", size = 
         }
       `}</style>
     </button>
-    {notice && notice.key === stationId + ':' + owner && (
-      <PlayerFeedback key={notice.seq} message={notice.message} error={notice.error} />
-    )}
-    {authOpen && !owner && (
-      <Suspense fallback={null}>
-        <AuthModal isOpen onClose={() => setAuthOpen(false)} />
-      </Suspense>
-    )}
+  );
+
+  return (
+    <>
+      {tooltip ? (
+        <TooltipProvider delayDuration={250} disableHoverableContent>
+          <ActionTooltip label={tooltip}>{button}</ActionTooltip>
+        </TooltipProvider>
+      ) : button}
+      {notice && notice.key === stationId + ':' + owner && (
+        <PlayerFeedback key={notice.seq} message={notice.message} error={notice.error} />
+      )}
+      {authOpen && !owner && (
+        <Suspense fallback={null}>
+          <AuthModal isOpen onClose={() => setAuthOpen(false)} />
+        </Suspense>
+      )}
     </>
   );
 });

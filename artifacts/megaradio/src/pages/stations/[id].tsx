@@ -39,7 +39,8 @@ import { StationPlaybackReportButton } from '@/components/stations/station-playb
 import { ChevronRight, PencilLine, RotateCcw, X } from 'lucide-react';
 import { getStationEditorial } from '@workspace/seo-shared/station-editorial';
 import { genreDisplayName } from '@workspace/seo-shared/genre-localization';
-import shareIcon from "@assets/sharebutton.png";
+import { StationShareIcon } from "@/components/ui/station-share-icon";
+import { stationVoteLabels } from "@/utils/station-vote-labels";
 import { StationLocationFlag } from '@/components/stations/station-location-flag';
 import { StationCastButton } from '@/components/stations/station-cast-button';
 import nosignalIcon from "@assets/nosignal.png";
@@ -445,6 +446,8 @@ export default function StationDetails({ selectedCountry }: { selectedCountry?: 
   // A narrower viewport can unmount the room. Keep its draft in memory only for this account and station.
   const chatDraft = useMemo(() => createRef<StationChatDraft>(), [station?._id, owner]);
   const totalVotes = vote?.votes ?? station?.votes ?? 0;
+  const likes = useMemo(() => stationVoteLabels(language, totalVotes), [language, totalVotes]);
+  const likeTotal = likes.number + ' ' + likes.unit;
   const isCurrentStationPlaying = currentStation?._id === station?._id && isPlaying;
   const pageStationMeta = currentStation?._id === station?._id ? stationMeta : null;
   const pageTrack = station ? playbackTrack(pageStationMeta,station.name) : undefined;
@@ -687,7 +690,7 @@ export default function StationDetails({ selectedCountry }: { selectedCountry?: 
                       {isMobile && chatButton}
 
                       {/* Station Name + Vote Count Row */}
-                      <div className="mt-2 flex items-center gap-2 md:mt-[9px] md:gap-3">
+                      <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5 md:mt-[9px] md:flex-nowrap md:gap-3">
                         {/* Station Name - Figma: Mobile 16px/700 | Desktop 32px/500 - NO truncate */}
                         <h1 
                           className="text-white text-left text-base md:text-[32px] font-bold md:font-medium min-w-0 break-words leading-none md:leading-[38px]"
@@ -699,13 +702,13 @@ export default function StationDetails({ selectedCountry }: { selectedCountry?: 
                         </h1>
                         
                         <VoteButton key={station._id} stationId={station._id}
-                          label={controlLabels.vote + ' · ' + totalVotes}
+                          label={controlLabels.vote + ' · ' + likeTotal}
+                          tooltip={likeTotal + ' · ' + likes.hint}
                           appearance="plain" className="station-playing-vote station-vote-count">
-                          {formatVoteCount(totalVotes)}
+                          <span className="station-vote-number">{isMobile && totalVotes >= 1000 ? formatVoteCount(totalVotes) : likes.number}</span>
+                          <span className="station-vote-unit">{likes.unit}</span>
                         </VoteButton>
-                        <span className="sr-only" role="status" aria-atomic="true">
-                          {totalVotes} {t('station_vote_total_label', language === 'tr' ? 'oy' : language === 'de' ? 'Stimmen' : 'votes')}
-                        </span>
+                        <span className="sr-only" role="status" aria-atomic="true">{likeTotal}</span>
                       </div>
 
                       {/* Now Playing Meta or Country - Figma: Mobile 14px/500 | Desktop 16px/500 */}
@@ -725,9 +728,9 @@ export default function StationDetails({ selectedCountry }: { selectedCountry?: 
                       <StationTrackLinks track={pageTrack} />
                       {!isMobile && castButton}
                       <button type="button" onClick={handleShare}
-                        className="shrink-0 rounded-full hover:opacity-80" data-testid="station-share-desktop"
+                        className="shrink-0 rounded-full hover:opacity-80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white" data-testid="station-share-desktop"
                         title={controlLabels.share} aria-label={controlLabels.share}>
-                        <img src={shareIcon} alt="" width={26} height={26} />
+                        <StationShareIcon />
                       </button>
                     </div>
 
@@ -750,10 +753,7 @@ export default function StationDetails({ selectedCountry }: { selectedCountry?: 
                       {isMobile ? (
                         <button type="button" onClick={handleShare} className="station-playing-share-mobile md:hidden"
                           title={controlLabels.share} aria-label={controlLabels.share} data-testid="station-share-mobile">
-                          <span className="station-playing-share-icon" aria-hidden="true">
-                            <img src="/icons/playing-section/share-circle-mobile.svg" alt="" width={26} height={26} />
-                            <img src="/icons/playing-section/share-arrow-mobile.svg" alt="" width={14} height={14} />
-                          </span>
+                          <StationShareIcon />
                         </button>
                       ) : chatButton}
                     </div>

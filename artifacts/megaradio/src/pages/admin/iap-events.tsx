@@ -26,7 +26,10 @@ interface IapEventRow {
   _id: string;
   userId: string | null;
   user?: { email?: string; fullName?: string } | null;
+  linkedAfterEvent?: boolean;
   platform: "ios" | "android" | "unknown";
+  environment?: "Production" | "Sandbox";
+  storefront?: string;
   productId: string;
   transactionId: string;
   originalTransactionId: string;
@@ -354,9 +357,10 @@ export default function AdminIapEvents() {
                           <div>
                             <div className="text-gray-900">{row.user.email || "—"}</div>
                             {row.user.fullName && <div className="text-gray-500">{row.user.fullName}</div>}
+                            {row.linkedAfterEvent && <div className="text-gray-500">Linked after notification</div>}
                           </div>
                         ) : (
-                          <span className="text-gray-400">unauthenticated</span>
+                          <span className="text-gray-500">{row.providerCode?.endsWith(":no_user") ? "Unlinked purchase" : "unauthenticated"}</span>
                         )}
                       </TableCell>
                       <TableCell>
@@ -365,7 +369,12 @@ export default function AdminIapEvents() {
                         </Badge>
                       </TableCell>
                       <TableCell className="text-center text-xs font-mono">{row.statusCode}</TableCell>
-                      <TableCell className="text-xs">{row.platform}</TableCell>
+                      <TableCell className="text-xs">
+                        {row.platform}
+                        {(row.environment || row.storefront) && (
+                          <div className="text-gray-500">{[row.environment, row.storefront].filter(Boolean).join(" · ")}</div>
+                        )}
+                      </TableCell>
                       <TableCell className="text-xs font-mono break-all max-w-[180px]">{row.productId || "-"}</TableCell>
                       <TableCell className="text-xs font-mono">{row.providerCode || "-"}</TableCell>
                       <TableCell className="text-xs font-mono break-all max-w-[180px]">{row.originalTransactionId || "-"}</TableCell>
