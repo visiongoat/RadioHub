@@ -1,7 +1,8 @@
 import {messageContextSQL,messageContextRows} from './chat-message-context';
 import {radioRequest} from '../utils/chat-radio';
 import {claimViewOnce,viewOnceId,viewOncePlaceholder} from './chat-view-once';
-import {directPairBlocked} from './direct-chat-safety';
+import {directPairBlocked, lockDirectPair} from './direct-chat-safety';
+import {prepareDirectSend, requestStateSQL} from '../services/social-requests';
 import { getPostgresPool } from "../postgres-runtime";
 import { newPublicUserId } from "./postgres-user-store";
 
@@ -23,11 +24,9 @@ export async function pgCreateMessage(input: {
   const db=await getPostgresPool().connect();
   try{
    await db.query('BEGIN');
-   for(const actor of [input.fromUserId,input.toUserId].sort()){
-    const partner=actor===input.fromUserId?input.toUserId:input.fromUserId;
-    await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[`${actor}:direct:${partner}`]);
-   }
+   await lockDirectPair(db,input.fromUserId,input.toUserId);
    if(await directPairBlocked(input.fromUserId,input.toUserId,db))throw Object.assign(Error('Conversation unavailable'),{status:403});
+   const social = await prepareDirectSend(db,input.fromUserId,input.toUserId);
    const privatePhoto = input.messageType === 'image' && viewOnceId(input.imageUrl);
    const result=await db.query(
     `INSERT INTO direct_messages(id,from_user_id,to_user_id,content,message_type,image_url,created_at,reply_to_id)
@@ -35,7 +34,7 @@ export async function pgCreateMessage(input: {
     [input.id||newPublicUserId(),input.fromUserId,input.toUserId,privatePhoto ? viewOncePlaceholder : input.content,input.messageType,input.imageUrl||null,input.createdAt||new Date(),input.replyToId||null]);
    if(privatePhoto)await claimViewOnce(db,input.fromUserId,input.imageUrl!,'direct',input.toUserId,result.rows[0].id,[input.toUserId],input.content);
    await db.query("UPDATE chat_inbox_state SET deleted=false,updated_at=now() WHERE kind='direct' AND ((user_id=$1 AND target_id=$2) OR (user_id=$2 AND target_id=$1)) AND deleted",[input.fromUserId,input.toUserId]);
-   await db.query('COMMIT');return shape(result.rows[0]);
+   await db.query('COMMIT');return {...shape(result.rows[0]), ...social};
   }catch(error){await db.query('ROLLBACK');throw error;}finally{db.release();}
 }
 
@@ -120,13 +119,15 @@ export async function pgConversations(userId: string, limit = 50): Promise<any[]
            (PARTITION BY LEAST(from_user_id,to_user_id),GREATEST(from_user_id,to_user_id)) unread_count
        FROM direct_messages m WHERE (from_user_id=$1 OR to_user_id=$1) AND NOT ($1=ANY(hidden_for))
      )
-     SELECT r.*,u.username,u.full_name,u.avatar,u.source->>'profileImageUrl' profile_image_url
+     SELECT r.*,u.username,u.full_name,u.avatar,u.source->>'profileImageUrl' profile_image_url,
+       ${requestStateSQL('$1', 'r.partner_id')} AS request_state
      FROM (SELECT * FROM ranked WHERE rn=1 UNION ALL SELECT m.*,p.target_id AS partner_id,1::bigint AS rn,0::bigint AS unread_count FROM chat_inbox_state p JOIN LATERAL (SELECT * FROM direct_messages d WHERE (d.from_user_id=$1 AND d.to_user_id=p.target_id) OR (d.from_user_id=p.target_id AND d.to_user_id=$1) ORDER BY d.created_at DESC,d.id DESC LIMIT 1) m ON true WHERE p.user_id=$1 AND p.kind='direct' AND NOT p.deleted AND NOT EXISTS(SELECT 1 FROM ranked r WHERE r.partner_id=p.target_id)) r JOIN users u ON u.id=r.partner_id
      ORDER BY r.created_at DESC,r.id DESC LIMIT $2`,
     [userId, limit],
   );
   return result.rows.map((row) => ({
     partnerId: row.partner_id,
+    requestState: row.request_state,
     partner: { _id: row.partner_id, username: row.username, fullName: row.full_name,
       avatar: row.avatar, profileImageUrl: row.profile_image_url },
     lastMessageDeleted:!!row.deleted_at&&!row.hidden_for?.includes(userId),lastMessage: row.hidden_for?.includes(userId)||row.deleted_at?'':row.message_type==='station'?(()=>{try{return '📻 '+String(JSON.parse(row.content).name||'Radio').slice(0,140);}catch{return '📻 Radio';}})():row.content, lastMessageAt: row.created_at,

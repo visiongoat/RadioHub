@@ -58,6 +58,14 @@ describe('PostgreSQL TV and cast state',{skip:!connectionString},async()=>{
     assert.equal((await tv.listTvDevices(a)).find(d=>d.deviceId===deviceId)?.receiverApplication,receiver.application);
     assert.deepEqual((await pool.query('SELECT token,user_id FROM auth_tokens ORDER BY token')).rows,tokens);
   });
+  it('accepts the Samsung store receiver on the paired device only', async () => {
+    const owner=await user(), device=await pairedDevice(owner);
+    const identity={receiver:'uuid:32dd4d8c-9926-4c28-8ae2-279621fb0642', application:'MRtvTxhOUS.MegaRadioTVAPP'};
+    await tv.touchTvDevice(owner,device,'tizen',identity);
+    assert.equal((await tv.findTvDevice(owner,device)).receiverApplication,identity.application);
+    assert.equal(tv.tvReceiverIdentity({...identity,receiver:'invalid'}),null);
+    assert.equal(tv.tvReceiverIdentity({...identity,application:'OtherApp'}),null);
+  });
   it('binds a Premium QR to one account and selected plan atomically',async()=>{
     const owner=await user(),other=await user();
     const code=await tv.createTvCode('subscription',randomUUID(),'tizen',{userId:owner,plan:'premium_yearly'});

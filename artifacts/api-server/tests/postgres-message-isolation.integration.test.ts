@@ -1,3 +1,4 @@
+import {addSocialUsageTables} from './helpers/social-usage-fixture';
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, mock, test } from 'node:test';
 import {readFile} from 'node:fs/promises';
@@ -35,6 +36,7 @@ before(async () => {
   mock.module(new URL('../src/postgres-runtime.ts', import.meta.url).href, { namedExports: { getPostgresPool: () => pool } });
   mock.module(new URL('../src/data/postgres-user-store.ts', import.meta.url).href, { namedExports: { newPublicUserId: () => id(99) } });
   await pool.query('CREATE TABLE direct_chat_blocks(user_id text,blocked_user_id text,PRIMARY KEY(user_id,blocked_user_id))');
+  await addSocialUsageTables(pool);
   store = await import('../src/data/postgres-message-store');
   notifications = await import('../src/data/postgres-notification-store');
   await pool.query(`CREATE TABLE user_notifications(id text PRIMARY KEY,user_id text,from_user_id text,type text,title text,message text,

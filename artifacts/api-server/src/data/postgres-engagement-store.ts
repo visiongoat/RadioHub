@@ -1,3 +1,5 @@
+import { directPairBlocked, lockDirectPair } from './direct-chat-safety';
+import { consumeFollow, getSocialUsage, lockSocialAccount, SocialError, withSocialTransaction } from '../services/social-usage';
 import { catalogCountry } from '../utils/normalize-country';
 import crypto from "node:crypto";
 import { recordStationVote } from "./station-vote-store";
@@ -501,15 +503,26 @@ export async function pgSetFavorite(userId: string, stationId: string, enabled: 
 }
 
 export async function pgSetFollow(followerId: string, followeeId: string, enabled: boolean): Promise<any> {
-  if (enabled) {
-    await pool().query(
-      "INSERT INTO user_follows(follower_id,following_id) VALUES ($1,$2) ON CONFLICT DO NOTHING",
-      [followerId, followeeId],
-    );
-  } else {
-    await pool().query("DELETE FROM user_follows WHERE follower_id=$1 AND following_id=$2", [followerId, followeeId]);
-  }
-  return { success: true, message: enabled ? "User followed successfully" : "User unfollowed successfully" };
+  return withSocialTransaction(async db => {
+    await lockDirectPair(db, followerId, followeeId);
+    if (!enabled) {
+      await lockSocialAccount(db, followerId);
+      await db.query("DELETE FROM user_follows WHERE follower_id=$1 AND following_id=$2", [followerId, followeeId]);
+      return { success: true, message: "User unfollowed successfully", usage: await getSocialUsage(followerId, db) };
+    }
+    if (followerId === followeeId || await directPairBlocked(followerId, followeeId, db)) {
+      throw new SocialError('CONTACT_UNAVAILABLE');
+    }
+    const { rows } = await db.query(`
+      SELECT EXISTS(SELECT 1 FROM user_follows WHERE follower_id=$1 AND following_id=$2) AS following,
+             EXISTS(SELECT 1 FROM user_follows WHERE follower_id=$2 AND following_id=$1) AS follows_back
+       FROM users WHERE id=$2 AND (status IS NULL OR status='active')`, [followerId, followeeId]);
+    if (!rows.length) throw new SocialError('CONTACT_UNAVAILABLE');
+    if (rows[0].following) throw new SocialError('ALREADY_FOLLOWING');
+    const usage = await consumeFollow(db, followerId, rows[0].follows_back);
+    await db.query("INSERT INTO user_follows(follower_id,following_id) VALUES ($1,$2)", [followerId, followeeId]);
+    return { success: true, message: "User followed successfully", usage };
+  });
 }
 
 export async function pgIsFollowing(followerId: string, followeeId: string): Promise<boolean> {

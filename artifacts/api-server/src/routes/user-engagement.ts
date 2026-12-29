@@ -1,4 +1,5 @@
 import {publishStoredNotification} from '../services/notification-events';
+import {respondSocialError} from '../services/social-usage';
 import express from 'express';
 import { engagementStore, UserEngagementService } from '../services/user-engagement-service';
 import { pgResolveUserId, pgPublicProfileCacheIdentity, pgFollowPage } from '../data/postgres-engagement-store';
@@ -254,7 +255,9 @@ router.post('/remove-follower/:userId', async (req, res) => {
         const targetUserId = await resolveTargetUserId(req.params.userId);
         if (!targetUserId) return void res.status(404).json({ error: 'User not found' });
         if (targetUserId === currentUserId) return void res.status(400).json({ error: 'Cannot remove yourself' });
-        res.json(await userEngagementService.unfollowUser(targetUserId, currentUserId));
+        // Removing a follower must never return that other account's usage.
+        const { success, message } = await userEngagementService.unfollowUser(targetUserId, currentUserId);
+        res.json({ success, message });
     } catch (error) {
         res.status(500).json({ error: 'Internal server error' });
     }
@@ -292,6 +295,7 @@ router.post('/follow/:userId', async (req, res) => {
         res.json(result);
     }
     catch (error) {
+        if (respondSocialError(res, error)) return;
         res.status(500).json({ error: 'Internal server error' });
     }
 });
