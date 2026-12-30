@@ -114,7 +114,7 @@ import {
 import { ensureGenreWhitelistFresh } from './seo/genre-whitelist-store';
 import { resolveFaqPageItems, resolveFaqPageText } from '@workspace/seo-shared/faq-schema';
 import { loadBlogContent, buildBlogSeo, buildBlogSchema } from '@workspace/seo-shared/blog';
-import { isBlogPath, parseBlogPath, BLOG_LABELS, isBlogLocale, blogPath } from '@workspace/seo-shared/blog-manifest';
+import { isBlogPath, parseBlogPath, BLOG_LABELS, isBlogLocale, blogPath, blogIdsForLocale } from '@workspace/seo-shared/blog-manifest';
 import { renderBlogHtml } from '@workspace/seo-shared/blog-html';
 import { getLegacyStationGuide, buildLegacyStationGuideSeo, buildLegacyStationGuideSchema, renderLegacyStationGuideHtml } from '@workspace/seo-shared/legacy-station-guides';
 
@@ -2658,7 +2658,7 @@ export class SeoRenderer {
             <nav class="footer-links">
               <ul>
                 <li><a href="/${language}/faq">${this.escapeHtml(resolveFaqPageText(language, translations).label)}</a></li>
-                ${isBlogLocale(language) ? `<li><a href="${blogPath(language)}">${this.escapeHtml(BLOG_LABELS[language])}</a></li>` : ''}
+                ${isBlogLocale(language) && blogIdsForLocale(language).length ? `<li><a href="${blogPath(language)}">${this.escapeHtml(BLOG_LABELS[language])}</a></li>` : ''}
                 <li><a href="/${language}/${resolveSeoSegment('about', language, urlTranslations)}">${this.escapeHtml(getLocalizedText('nav_about', 'About Us'))}</a></li>
                 <li><a href="/${language}/${resolveSeoSegment('contact', language, urlTranslations)}">${this.escapeHtml(getLocalizedText('nav_contact', 'Contact'))}</a></li>
                 <li><a href="/${language}/${resolveSeoSegment('privacy-policy', language, urlTranslations)}">${this.escapeHtml(getLocalizedText('nav_privacy', 'Privacy Policy'))}</a></li>

@@ -25,7 +25,6 @@ import type { AddressInfo, Server } from 'node:net';
 import type { Server as HttpServer } from 'node:http';
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
 import { INDEXING_PILOT } from '../src/seo/indexing-pilot';
-import { MARKET_BLOG_MANIFEST, BLOG_SITEMAP_UPDATED } from '@workspace/seo-shared/blog-manifest';
 import { LEGACY_STATION_GUIDES } from '@workspace/seo-shared/legacy-station-guides';
 import { buildLocalizedUrl } from '../src/seo/url-helpers';
 import { PUBLIC_SEO_LOCALE_CODES } from '../src/seo/public-route-matchers';
@@ -885,8 +884,8 @@ test('operational station and genre timestamps do not advertise content freshnes
       for (const entry of parsed.urlset.url) assert.equal(entry.lastmod, undefined);
     } else {
       for (const entry of parsed.sitemapindex.sitemap) {
-        if (entry.loc.endsWith('/sitemap-blog.xml')) assert.ok(entry.lastmod, 'editorial blog dates remain present');
-        else assert.equal(entry.lastmod, undefined);
+        assert.ok(!entry.loc.endsWith('/sitemap-blog.xml'));
+        assert.equal(entry.lastmod, undefined);
       }
     }
     assert.equal(response.headers.get('last-modified'), null);
@@ -1037,8 +1036,8 @@ test('rolling manifest hashes retain every locale and incomplete builds are retr
     assert.equal(rolling.status, 200);
     const body = await rolling.text();
     const parsed = assertValidXml(body, 'rolling cohort index') as any;
-    assert.equal(parsed.sitemapindex.sitemap.length, QUALIFIED_LANGS.length * 3 + 3);
-    assert.ok(body.includes('/sitemap-blog.xml'), 'the independently translated editorial sitemap is discoverable');
+    assert.equal(parsed.sitemapindex.sitemap.length, QUALIFIED_LANGS.length * 3 + 2);
+    assert.ok(!body.includes('/sitemap-blog.xml'));
     for (const lang of QUALIFIED_LANGS) {
       assert.ok(body.includes(`/sitemap-stations-${lang}-1.xml`), `${lang} remains discoverable during the swap`);
     }
@@ -1403,8 +1402,7 @@ test('/llms.txt returns text/plain 200 advertising the sitemap-index', async () 
   assert.match(body, /\/robots\.txt/);
   assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
   assert.match(body, /\/en\/stations/);
-  assert.match(body, /\/en\/blog\/radio-data-usage/);
-  assert.match(body, /\/en\/blog\/listen-to-radio-online/);
+  assert.doesNotMatch(body, /\/en\/blog\b/);
   assert.doesNotMatch(body, /\/api-docs|\/api-user|\/en\/radios|<html/i);
 });
 
@@ -1517,8 +1515,8 @@ test('one compact robots policy permits every HTML route and protects operationa
     'Allow: /api/users/search?page=1&limit=20&sortBy=recent_favorites$',
   ]);
   assert.ok(body.split('\n').length < 40, 'No locale or bot multiplication');
-  assert.equal(body.match(/^Sitemap:/gm)?.length, 2);
-  assert.ok(body.endsWith('/sitemap-blog.xml'));
+  assert.equal(body.match(/^Sitemap:/gm)?.length, 1);
+  assert.ok(body.endsWith('/sitemap-index.xml'));
   assert.doesNotMatch(body, /Google-Extended|GPTBot|utm_|fbclid|gclid/);
   assert.ok(body.split('\n').filter(line => line.startsWith('Disallow:')).every(line => line.startsWith('Disallow: /api/')));
 
@@ -2031,7 +2029,7 @@ test('sitemap CSS is public, cache bounded and independent of DB, without an HTM
 
 test('all sitemap families retain parser-valid XML with one CSS instruction and representation validators', async () => {
   fakeCacheStore.clear();
-  const paths = ['/sitemap.xml', '/sitemap-index.xml', '/sitemap-blog.xml',
+  const paths = ['/sitemap.xml', '/sitemap-index.xml',
     ...QUALIFIED_LANGS.flatMap(lang => [`/sitemap-${lang}.xml`, `/sitemap-main-${lang}.xml`, `/sitemap-genres-${lang}.xml`, `/sitemap-stations-${lang}-1.xml`])];
   for (const path of paths) {
     const response = await fetch(baseUrl + path);
@@ -2083,32 +2081,21 @@ test('CSS presentation invalidates old XML body and validator-only caches withou
   } finally { fakeCacheStore.clear(); }
 });
 
-test('blog sitemap serves core editions plus actual market articles with editorial validators', async () => {
-  const response = await fetch(`${baseUrl}/sitemap-blog.xml`);
-  assert.equal(response.status, 200);
-  assert.match(response.headers.get('content-type') || '', /xml/);
-  const parsed = assertValidXml(await response.text(), 'blog sitemap') as any;
-  const marketCount = Object.keys(MARKET_BLOG_MANIFEST).length;
-  assert.equal(parsed.urlset.url.length, 154 + marketCount);
-  for (const guide of LEGACY_STATION_GUIDES) assert.equal(parsed.urlset.url.filter((entry: any) => entry.loc === `https://themegaradio.com${guide.path}`).length, 0);
-  assert.equal(parsed.urlset.url.filter((entry: any) => entry['image:image']).length, 140 + marketCount);
-  assert.equal(response.headers.get('last-modified'), new Date(BLOG_SITEMAP_UPDATED).toUTCString());
-  const indexResponse = await fetch(`${baseUrl}/sitemap-index.xml`);
-  const index = assertValidXml(await indexResponse.text(), 'blog parent index') as any;
-  assert.equal(index.sitemapindex.sitemap.find((entry: any) => entry.loc.endsWith('/sitemap-blog.xml')).lastmod, BLOG_SITEMAP_UPDATED);
-  const cached = await fetch(`${baseUrl}/sitemap-blog.xml`, { headers: { 'If-None-Match': response.headers.get('etag')! } });
-  assert.equal(cached.status, 304);
-  assert.ok((await (await fetch(`${baseUrl}/robots.txt`)).text()).includes('/sitemap-blog.xml'));
+test('empty blog inventory is withdrawn from discovery', async () => {
+  assert.equal((await fetch(`${baseUrl}/sitemap-blog.xml`)).status, 410);
+  for (const path of ['/sitemap-index.xml', '/robots.txt']) {
+    assert.ok(!(await (await fetch(baseUrl + path)).text()).includes('/sitemap-blog.xml'));
+  }
 });
 
-test('blog slim metadata uses actual editions, returns404 for absent locales and503 for failures', async () => {
-  const path = '/tr/blog/kral-fm-canli-dinle-sorunlari';
-  const valid = await fetch(`${baseUrl}/api/seo/page-data?url=${encodeURIComponent(path)}&slim=1`);
-  assert.equal(valid.status, 200);
-  const payload = await valid.json() as any;
-  assert.equal(payload.seoTags.canonical, `https://themegaradio.com${path}`);
-  assert.deepEqual(payload.seoTags.hreflangs.map((entry: any) => entry.hreflang), ['tr']);
-  assert.equal(payload.structuredData.page.find((entry: any) => entry['@type'] === 'BlogPosting').datePublished, '2026-10-27T00:00:00+01:00');
+test('blog metadata distinguishes withdrawn, absent and temporarily unavailable pages', async () => {
+  const path = '/tr/blog';
+  const retired = await fetch(`${baseUrl}/api/seo/page-data?url=/tr/blog/kral-fm-canli-dinle-sorunlari&slim=1`);
+  assert.equal(retired.status, 410);
+  assert.match(retired.headers.get('x-robots-tag') || '', /noindex/);
+  const index = await fetch(`${baseUrl}/api/seo/page-data?url=/tr/blog&slim=1`);
+  assert.equal(index.status, 200);
+  assert.equal((await index.json() as any).seoTags.noIndex, true);
   const absent = await fetch(`${baseUrl}/api/seo/page-data?url=/en/blog/kral-fm-canli-dinle-sorunlari&slim=1`);
   assert.equal(absent.status, 404);
   const missing = await absent.json() as any;
