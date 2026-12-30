@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { generateSeoTags, getStationMetaDescription, SITEMAP_PRIORITY_LANGUAGES, truncateAtWordBoundary } from '@workspace/seo-shared/seo-config';
+import { generateSeoTags, getStationMetaDescription, SITEMAP_PRIORITY_LANGUAGES } from '@workspace/seo-shared/seo-config';
 
 const englishMeta = 'Listen to Fixture Radio live online for music and local news.';
 const fullByLanguage: Record<string, string> = {
@@ -48,12 +48,12 @@ test('genuine stored locale meta stays intact while English copies ignore case a
   }
 });
 
-test('marker-cleaned English copies use a word-boundary excerpt of the existing locale full', () => {
-  const full = fullByLanguage.de.repeat(5);
+test('marker-cleaned English copies use complete sentences from the localized article', () => {
+  const full = Array(5).fill(fullByLanguage.de).join(' ');
   const station = stationWith({ full: `[TRANSLATED FULL DESCRIPTION] ${full}`, meta: `[TRANSLATED META DESCRIPTION] ${englishMeta}` });
   station.descriptions.en.meta = `[SEO META - 155-160 characters] ${englishMeta}`;
   const result = getStationMetaDescription(station, 'de', {});
-  assert.equal(result, truncateAtWordBoundary(full, 145));
+  assert.equal(result, [fullByLanguage.de, fullByLanguage.de].join(' '));
   assert.ok(result.length <= 145);
 });
 
@@ -165,4 +165,13 @@ test('article excerpts stop at complete sentences including Japanese text', () =
     const station = { name:'Fixture Radio', descriptions: { [language]: { full } } };
     assert.equal(getStationMetaDescription(station, language, {}), first);
   }
+});
+
+test('a long opening without a complete sentence uses facts instead of a fragment', () => {
+  const full = 'An article about the history of the station '.repeat(8);
+  const station = { name:'Fixture Radio', countryCode:'DE', state:'Berlin', descriptions:{ en:{full} } };
+  const tags = generateSeoTags('station', 'en', {}, '/station/fixture-radio', 'https://themegaradio.com', station);
+  assert.match(tags.description, /Fixture Radio .Berlin, Germany/);
+  assert.equal(tags.ogDescription, tags.description);
+  assert.equal(station.descriptions.en.full, full);
 });
