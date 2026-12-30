@@ -107,7 +107,8 @@ test('main and critical CSS preserve all original Unicode coverage, weights and 
       const coverage=unicodePoints(original.get('cmap')!);
       const union=new Set<number>();
       for (const suffix of ['-latin','-latin-ext','-greek','-cyrillic','']) {
-        const url=`/fonts/ubuntu-${assetWeight}${suffix}.woff2`;
+        const version = assetWeight === 400 && suffix === '-latin-ext' ? '-v2' : '';
+        const url=`/fonts/ubuntu-${assetWeight}${suffix}${version}.woff2`;
         const face=matching.find(value=>value.includes(url));
         assert.ok(face,`Missing ${url}`);
         assert.match(face,/font-display:\s*swap;/);

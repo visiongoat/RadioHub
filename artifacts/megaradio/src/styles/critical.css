@@ -13,7 +13,7 @@
 
 @font-face {
   font-family: 'Ubuntu';
-  src: url('/fonts/ubuntu-400-latin-ext.woff2') format('woff2');
+  src: url('/fonts/ubuntu-400-latin-ext-v2.woff2') format('woff2');
   font-weight: 400;
   font-display: swap;
   unicode-range: U+100-24F, U+292, U+1E80-1E85, U+1EF2-1EF3;

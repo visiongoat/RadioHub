@@ -72,7 +72,7 @@ export const preloadImage = (src: string): Promise<void> => {
 export const preloadCriticalImages = async () => {
   if (typeof window === 'undefined') return;
 
-  const criticalImages = ['/logo-icon.webp'];
+  const criticalImages = ['/images/megaradio-brand-hd.webp'];
   // Only home renders the hero. Match its <picture> / HTML preload breakpoint
   // so desktop visitors do not also download the unused mobile image.
   if (getLanguageFromPath(window.location.pathname).cleanPath === '/') {

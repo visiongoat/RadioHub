@@ -868,12 +868,8 @@ app.use('/api/stream', forwardApiRequest(streamServiceProxy));
     <link rel="preconnect" href="https://flagcdn.com">
     <link rel="dns-prefetch" href="https://flagcdn.com">
     <link rel="dns-prefetch" href="https://api.ipify.org">
-    <!-- LCP: the header logo is above-the-fold on every page. The production
-         SSR head (served to 100% of traffic) previously shipped no image
-         preloads at all, so the logo was discovered late by the preload
-         scanner. Preload it with high priority. Matches the asset used by
-         HeaderBrand's original high-resolution /logo-icon.webp asset. -->
-    <link rel="preload" as="image" href="/logo-icon.webp" fetchpriority="high">
+    <!-- Match the eager image in HeaderBrand. -->
+    <link rel="preload" as="image" href="/images/megaradio-brand-hd.webp" fetchpriority="high">
     <!-- Only preload the small shared Latin subsets, not every alphabet.
          Unicode-range selects the other unchanged glyphs when required.
          The 600 and 700 faces have identical metrics and share one source. -->
