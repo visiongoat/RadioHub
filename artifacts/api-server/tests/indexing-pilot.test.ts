@@ -26,11 +26,11 @@ test('pilot is exactly ten distinct existing stations per country with attributa
   }
 });
 
-test('editorial copy is immutable, English-only, and never changes identity, playback or index policy', () => {
+test('an archived pilot must not replace the stored article or meta, even without manual flags', () => {
   const original = structuredClone(station);
   const result = withPilotEditorial(station);
-  assert.equal(result.descriptions.en.full, profile.full);
-  assert.equal(result.descriptions.en.meta, profile.meta);
+  assert.strictEqual(result.descriptions, station.descriptions);
+  assert.equal(result.descriptions.en.meta, station.descriptions.en.meta);
   assert.equal(result.descriptions.en.provenance, station.descriptions.en.provenance);
   assert.strictEqual(result.descriptions.tr, station.descriptions.tr);
   assert.equal(result.homepage, profile.homepage);
@@ -47,7 +47,7 @@ test('explicit administrator ownership wins over the reviewed presentation', () 
   }
   const homepageOwned = withPilotEditorial({ ...station, manualEditFields: { homepage: true } });
   assert.equal(homepageOwned.homepage, station.homepage);
-  assert.equal(homepageOwned.descriptions.en.full, profile.full);
+  assert.strictEqual(homepageOwned.descriptions, station.descriptions);
 });
 
 test('unreviewed, moved, excluded, hidden or ambiguous identities cannot enter the pilot', () => {

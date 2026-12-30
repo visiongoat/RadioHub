@@ -54,3 +54,16 @@ test('ordinary unavailable records retain existing titles and actions; sparse in
   assert.match(getStationStreamUnavailableNotice('en', normal), /temporarily/);
   assert.equal(selectStationVisibleDescription({ ...station, descriptions: {} }, 'en', 'Austria'), '');
 });
+
+test('neutral English history is preserved without enabling a listen action', () => {
+  const meta = 'The history of Verified Radio and its final programme in 2023.';
+  const info = { ...station, descriptions: { en: { full: article, meta } } };
+  const tags = generateSeoTags('station', 'en', {}, '/station/verified', domain, info);
+  for (const key of ['description', 'ogDescription', 'twitterDescription'] as const) assert.equal(tags[key], meta);
+  const schema = new SeoRenderer().generateStructuredData(tags, 'en', {}, '/station/verified', info, new Map(), { pageType: 'station' });
+  assert.equal(schema.page.find((s: any) => s['@type'] === 'RadioBroadcastService')?.description, meta);
+  assert.doesNotMatch(JSON.stringify(schema), /ListenAction/);
+  const unsafe = { ...info, descriptions: { en: { meta: 'Tune in now for live radio.' } } };
+  assert.equal(generateSeoTags('station', 'en', {}, '/station/verified', domain, unsafe).description,
+    getStationInformationCopy('en', station.name).description);
+});

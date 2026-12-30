@@ -11,6 +11,7 @@ export interface StationFilters {
   codec?: string;
   sortBy?: string;
   sortOrder?: 'asc' | 'desc';
+  aboutEn?: 'all' | 'present' | 'missing' | 'missing-meta' | 'pilot' | 'snapshot-diff' | 'draft' | 'applied' | 'changed';
   hasDescriptions?: 'all' | 'yes' | 'no' | 'partial';
   tagsStatus?: 'all' | 'empty-cooldown' | 'never-checked';
   hasLogo?: 'all' | 'yes' | 'no';

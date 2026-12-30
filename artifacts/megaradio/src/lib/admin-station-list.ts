@@ -3,7 +3,7 @@ import type { StationFilters } from './api';
 export type AdminHealthFilter = 'all' | 'working' | 'unavailable' | 'unverified' | 'source-offline';
 export const ADMIN_STATION_DEFAULTS: StationFilters = {
   page: 1, limit: 50, search: '', country: '', language: '', genre: '',
-  sortBy: 'name', sortOrder: 'asc', hasDescriptions: 'all', tagsStatus: 'all', hasLogo: 'all', healthStatus: 'all',
+  sortBy: 'name', sortOrder: 'asc', aboutEn: 'all', hasDescriptions: 'all', tagsStatus: 'all', hasLogo: 'all', healthStatus: 'all',
 };
 
 /** Keep the current page in view, including after page five. */
@@ -26,17 +26,35 @@ export function adminStationDescriptionCount(descriptions: unknown): number {
   }).length;
 }
 
-export function adminStationHealth(station: { availabilityStatus?: string; isListVisible?: boolean; lastCheckOk?: boolean; healthSource?: string }) {
+export function adminStationHealth(station: {
+  availabilityStatus?: string; isListVisible?: boolean; lastCheckOk?: boolean; healthSource?: string;
+  availabilityCheckedAt?: string; availabilityOutcome?: string;
+}) {
+  // The server owns the 24-hour validity window and visibility policy.
+  // lastCheckOk alone is an upstream observation, never a local verdict.
   if (station.availabilityStatus === 'unavailable' && station.isListVisible === false) {
-    return { label: 'Confirmed offline', tone: 'offline', detail: 'Hidden from lists after repeated local checks. The station URL is kept.' } as const;
+    return { label: 'Hidden', tone: 'offline', detail: 'The stream is unavailable and hidden from station lists. Its address is kept.' } as const;
   }
   if (station.availabilityStatus === 'working') {
-    return { label: 'Recent positive check', tone: 'working', detail: 'A recent check succeeded; availability can change.' } as const;
+    return { label: 'Working', tone: 'working', detail: 'MegaRadio confirmed this stream within the past 24 hours.' } as const;
   }
-  return {
-    label: 'Needs verification', tone: 'unverified',
-    detail: station.lastCheckOk === false && station.healthSource !== 'manual-unchecked'
-      ? 'The source reports offline. This is not a confirmed outage; the station remains eligible for lists.'
-      : 'No fresh, conclusive result. The station remains eligible for lists.',
-  } as const;
+  if (!station.availabilityCheckedAt) {
+    return { label: 'Not checked', tone: 'unverified', detail: 'No MegaRadio stream check is recorded. The station stays listed.' } as const;
+  }
+  if (station.availabilityOutcome === 'healthy') {
+    return { label: 'Check expired', tone: 'unverified', detail: 'The last successful check is outside the 24-hour window. The station stays listed.' } as const;
+  }
+  return { label: 'Inconclusive', tone: 'unverified', detail: 'The latest check did not confirm playback. The station stays listed until an outage is confirmed.' } as const;
 }
+
+export const aboutFilters: [NonNullable<StationFilters['aboutEn']>, string][] = [
+  ['all', 'All stations'],
+  ['present', 'Has About text'],
+  ['missing', 'Missing About text'],
+  ['missing-meta', 'Missing SEO description'],
+  ['pilot', 'All pilot stations'],
+  ['snapshot-diff', 'Web differences at review'],
+  ['draft', 'Draft ready'],
+  ['applied', 'Draft applied'],
+  ['changed', 'Changed since review'],
+];

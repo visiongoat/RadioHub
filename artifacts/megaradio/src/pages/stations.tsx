@@ -1,3 +1,4 @@
+import { aboutFilters } from '@/lib/admin-station-list';
 import { useState, useEffect, useMemo, useRef } from "react";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { api, type StationFilters } from "@/lib/api";
@@ -101,6 +102,7 @@ export default function Stations() {
 
   const [filters, setFilters] = useState<StationFilters>(() => ({
     ...ADMIN_STATION_DEFAULTS,
+    aboutEn: aboutFilters.find(([key]) => key === new URLSearchParams(window.location.search).get('aboutEn'))?.[0] ?? 'all',
     search: new URLSearchParams(window.location.search).get('search')?.slice(0, 160) ?? ADMIN_STATION_DEFAULTS.search,
   }));
   
@@ -1206,31 +1208,29 @@ export default function Stations() {
       )}
       
       <Card>
-        <CardHeader className="space-y-4">
-          <div className="flex flex-wrap items-start justify-between gap-4">
+        <CardHeader className="space-y-2 px-3 py-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <p className="text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground mb-1">Radio catalogue</p>
               <CardTitle className="text-2xl tracking-tight">Stations</CardTitle>
-              <p className="mt-1 text-sm text-muted-foreground">Manage broadcasts, health checks and multilingual content.</p>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1 [&>button]:h-8 [&>button]:px-2 [&>button]:text-xs [&>button>svg]:mr-0">
               <AdminMediaGroups />
-              <Button type="button" variant="outline" onClick={() => refetch()} disabled={isFetching} aria-label="Refresh station list">
-                <RefreshCw className={`mr-2 h-4 w-4 ${isFetching ? 'animate-spin' : ''}`} />Refresh
+              <Button type="button" variant="outline" onClick={() => refetch()} disabled={isFetching} aria-label="Refresh station list" title="Refresh station list">
+                <RefreshCw className={`mr-2 h-4 w-4 ${isFetching ? 'animate-spin' : ''}`} /><span className="hidden sm:inline">Refresh</span>
               </Button>
               <Button onClick={handleAddStation}><Plus className="w-4 h-4 mr-2" />Add station</Button>
             </div>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap gap-1 rounded-lg border border-border bg-muted/30 p-1" role="group" aria-label="Station view">
+            <div className="flex flex-wrap gap-1 rounded-lg border border-border bg-muted/30 p-0.5 [&>button]:h-7 [&>button]:px-2 [&>button]:text-xs [&>button>svg]:hidden sm:[&>button>svg]:block" role="group" aria-label="Station view">
               <Button type="button" size="sm" variant={!showDuplicates && !showBlacklisted ? 'default' : 'ghost'} aria-pressed={!showDuplicates && !showBlacklisted} onClick={() => handleViewChange('stations')}>Catalogue</Button>
               <Button type="button" size="sm" variant={showDuplicates ? 'default' : 'ghost'} aria-pressed={showDuplicates} onClick={() => handleViewChange('duplicates')}><Users className="mr-2 h-4 w-4" />Duplicates</Button>
               <Button type="button" size="sm" variant={showBlacklisted ? 'default' : 'ghost'} aria-pressed={showBlacklisted} onClick={() => handleViewChange('blacklist')}><Trash2 className="mr-2 h-4 w-4" />Deleted</Button>
             </div>
             <p className="text-sm tabular-nums text-muted-foreground" aria-live="polite">{isFetching ? 'Updating…' : showDuplicates ? `${stationsData?.duplicates?.length ?? 0} duplicate groups` : `${(stationsData?.total ?? stationsData?.pagination?.total ?? 0).toLocaleString()} matching stations`}</p>
           </div>
-          <details className="group rounded-lg border border-border bg-muted/20 p-3" data-testid="station-maintenance-tools">
-            <summary className="cursor-pointer text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4">Maintenance &amp; translation tools <span className="ml-1 font-normal text-muted-foreground">· optional bulk operations</span></summary>
+          <details className="group rounded-lg border border-border bg-muted/20 px-3 py-1.5" data-testid="station-maintenance-tools">
+            <summary className="cursor-pointer text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4">Maintenance &amp; translation tools <span className="ml-1 hidden font-normal text-muted-foreground sm:inline">· optional bulk operations</span></summary>
             <p className="mt-3 text-xs leading-relaxed text-muted-foreground">Bulk AI repair checks the entire eligible catalogue in all 14 languages. Other bulk tools use their stated selection or country scope. AI generation may incur provider charges.</p>
             <div className="mt-3 flex flex-wrap items-center gap-2">
               <AdminDescriptionRepair busy={bulkAiMutation.isPending || aiJobStatus?.status === 'running'} onStarted={jobId => { setBulkAiJobId(jobId); setShowAiDialog(true); }} />
@@ -1272,7 +1272,7 @@ export default function Stations() {
                 variant="outline"
                 onClick={() => setShowCoverageDialog(true)}
                 className="w-full sm:w-auto"
-                title="Show per-language AI description coverage across all 14 universal languages"
+                title="Show per-language description coverage across all 14 universal languages"
                 data-testid="button-description-coverage"
               >
                 <Database className="w-4 h-4 mr-2" />
@@ -1526,6 +1526,8 @@ export default function Stations() {
           country={filters.country || ''}
           language={filters.language || ''}
           genre={filters.genre || ''}
+          aboutEn={filters.aboutEn}
+          onAboutEnChange={value => handleFilterChange('aboutEn', value)}
           hasDescriptions={filters.hasDescriptions || 'all'}
           tagsStatus={filters.tagsStatus || 'all'}
           hasLogo={filters.hasLogo || 'all'}
@@ -1944,7 +1946,7 @@ export default function Stations() {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Database className="w-5 h-5 text-blue-500" />
-              AI Description Coverage
+              Description coverage
             </DialogTitle>
             <DialogDescription>
               How many stations have a full + meta description in each of the 14 universal languages.

@@ -1,6 +1,6 @@
 import { stationAddress } from '@workspace/seo-shared/station-address';
 import { genreDisplayName } from '@workspace/seo-shared/genre-localization';
-import { generateSeoTags, getLanguageFromPath, getRetiredLocaleFromPath, isSafeStationDetailSlug, DEFAULT_LANGUAGE, generateLanguageUrls, COUNTRY_TO_LANGUAGE, CODE_TO_COUNTRY, SEO_LANGUAGES, MAX_GENRE_DIRECTORY_PAGE, generateLocalizedStationTitle, truncateAtWordBoundary, normalizeSeoTitle, LOCALIZED_FLAG_WORD, getStationCountryName, getStationCountryQuery } from '@workspace/seo-shared/seo-config';
+import { generateSeoTags, getLanguageFromPath, getRetiredLocaleFromPath, isSafeStationDetailSlug, DEFAULT_LANGUAGE, generateLanguageUrls, COUNTRY_TO_LANGUAGE, CODE_TO_COUNTRY, SEO_LANGUAGES, MAX_GENRE_DIRECTORY_PAGE, generateLocalizedStationTitle, getStationMetaDescription, formatPageDescription, normalizeSeoTitle, LOCALIZED_FLAG_WORD, getStationCountryName, getStationCountryQuery } from '@workspace/seo-shared/seo-config';
 import { buildDirectoryIndexSeo } from '@workspace/seo-shared/directory-index-seo';
 import { isStationDirectoryPath, isStationDirectoryData, type StationDirectoryData } from '@workspace/seo-shared/station-directory';
 import { buildRegionBreadcrumbItems, stationCatalogBreadcrumbPath } from '@workspace/seo-shared/region-breadcrumbs';
@@ -1821,7 +1821,7 @@ export class SeoRenderer {
     if (pageType === 'station' && !isStationInformationPage(stationData)) {
       const editorial = getStationEditorial(stationData, language, cleanUrl);
       if (editorial?.kind === 'reviewed') {
-        seoTags = applyReviewedStationMetadata(seoTags, editorial, customMetadata);
+        seoTags = applyReviewedStationMetadata(seoTags, { ...editorial, metaDescription: undefined }, customMetadata);
       }
     }
     // No draft supplied means inspect the actual published result. In
@@ -1851,7 +1851,8 @@ export class SeoRenderer {
     }
     // Legacy admin titles must not promise playback on explicit information pages.
     if (pageType === 'station' && isStationInformationPage(stationData)) {
-      const { title, description } = getStationInformationCopy(language, stationData.name);
+      const { title } = getStationInformationCopy(language, stationData.name);
+      const description = getStationMetaDescription(stationData, language, translations);
       seoTags = { ...seoTags, title, description, ogTitle: title, ogDescription: description,
         twitterTitle: title, twitterDescription: description };
     }
@@ -1867,7 +1868,7 @@ export class SeoRenderer {
     // Hydration must receive the same descriptions the HTML head emits.
     // Keep admin metadata precedence and all stored/full body text intact;
     // only apply the existing presentation limit to the returned head fields.
-    seoTags = this.normalizeDescriptionTags(seoTags, language);
+    seoTags = this.normalizeDescriptionTags(seoTags, language, stationData);
 
     // For the /stations hub AND the /regions|/country country hubs, each
     // paginated variant serves a different slice of stations — the
@@ -2766,7 +2767,7 @@ export class SeoRenderer {
                   <figcaption>${caption}</figcaption>
                 </figure>`;
                 })()}
-                <!-- AI-Generated Description (unique per station) -->
+                <!-- Station catalogue description -->
                 <h2>${this.escapeHtml(getStationPageCopy(language, translations).about)}</h2>
                 <!-- DALGA 4: H1-keyword echo intro (single sentence, station-specific interpolation: name + country) -->
                 ${(() => {
@@ -2780,8 +2781,7 @@ export class SeoRenderer {
                   return `<p class="station-intro">${this.escapeHtml(introText)}</p>`;
                 })()}
                 ${(() => {
-                  const fullText = editorial?.summary
-                    ?? selectStationVisibleDescription(stationData, language, getStationCountryName(stationData, "en"));
+                  const fullText = selectStationVisibleDescription(stationData, language, getStationCountryName(stationData, "en"));
                   if (fullText && fullText.length > 300) {
                     // Require whitespace after sentence punctuation so URL tokens
                     // stay intact; preserve punctuation and any final fragment.
@@ -3625,9 +3625,8 @@ export class SeoRenderer {
       // intentionally NOT used here because the visible body never renders
       // it — see generateHtmlBody case 'station' (~line 1461).
       const schemaDescriptionSource = isStationInformationPage(stationData)
-        ? getStationInformationCopy(language, stationData.name).description
-        : getStationEditorial(stationData, language, additionalData?.stationEditorialPath)?.summary
-          ?? selectStationVisibleDescription(stationData, language, getStationCountryName(stationData, "en"));
+        ? getStationMetaDescription(stationData, language, translations)
+        : selectStationVisibleDescription(stationData, language, getStationCountryName(stationData, "en"));
 
       // 2026-05-12 SEO audit (138 invalid items): switched primary type
       // from RadioStation → RadioBroadcastService. RadioStation extends
@@ -3722,9 +3721,10 @@ export class SeoRenderer {
     };
   }
 
-  private normalizeDescriptionTags(seoTags: any, language: string): any {
+  private normalizeDescriptionTags(seoTags: any, language: string, stationData?: any): any {
     const fallback = buildHomeSeo(language).description;
-    const normalize = (raw: any): string => truncateAtWordBoundary(String(raw || '').trim() || fallback, 160);
+    const storedMeta = stationData?.descriptions?.[language]?.meta;
+    const normalize = (raw: any): string => formatPageDescription(String(raw || '').trim() || fallback, storedMeta);
     return {
       ...seoTags,
       description: normalize(seoTags.description),
@@ -3749,12 +3749,6 @@ export class SeoRenderer {
     const ogImageAlt = stationAlt || seoTags.ogImageAlt;
     const twitterImageAlt = (!seoTags.customTwitterImage && stationAlt) || seoTags.twitterImageAlt;
 
-    // SAFETY NET: cap descriptions at the same 160-character word boundary
-    // used in page-data (including hydration). The legacy English padding tail
-    // ("Listen free on Mega Radio — 60,000+ stations…") was REMOVED because
-    // it bled English copy into non-English descriptions. Per-language
-    // padding (when needed) is now done inside getStationMetaDescription
-    // using that language's own translation map.
     const FINAL_TITLE_FALLBACK = buildHomeSeo(language, translations).title;
     // Semrush 2026-05-13 audit: 444+ pages had <title> > 70 chars (mostly
     // station-detail pages whose country part renders as the verbose UN
@@ -3765,7 +3759,7 @@ export class SeoRenderer {
     // <h1> derivation (which uses the FULL untruncated title) is
     // unaffected — only the HTML emission is capped.
     const ensureTitleLength = normalizeSeoTitle;
-    const descriptions = this.normalizeDescriptionTags(seoTags, language);
+    const descriptions = this.normalizeDescriptionTags(seoTags, language, stationData);
     // CRITICAL: every dynamic value below MUST go through escapeHtml() before
     // being interpolated into the HTML head — station names, descriptions,
     // OG image URLs, canonical/hreflang URLs and any other DB-sourced string

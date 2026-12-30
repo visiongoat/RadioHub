@@ -119,9 +119,8 @@ export function stripPlaceholders(obj: any): any {
       .replace(/^\s*\[SEO\s+META[^\]]*\]\s*:?\s*/i, '')
       .replace(/^\s*\[TRANSLATED\s+(META|FULL)[^\]]*\]\s*:?\s*/i, '')
       .replace(/^\s*\[META[^\]]*\]\s*:?\s*/i, '')
-      .replace(/^\s*\[([A-Za-z0-9])/i, '$1')
-      .replace(/\]\s*$/, '')
-      .replace(/^\s+|\s+$/gm, '')
+      // A bracketed name is content. Multiline \s trimming also used to
+      // consume paragraph boundaries and join the last and first words.
       .trim();
   }
 

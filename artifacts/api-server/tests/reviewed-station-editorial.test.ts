@@ -31,10 +31,10 @@ test('the full reviewed cohort has matching visible and structured descriptions 
     const dom = new JSDOM(body);
     const visibleText = Array.from(dom.window.document.querySelectorAll('p'),
       (node: any) => node.textContent).join(' ').replace(/\s+/gu, ' ').trim();
-    assert.ok(visibleText.includes(editorial.summary.replace(/\s+/gu, ' ').trim()), editorial.path);
+    assert.ok(!visibleText.includes(editorial.summary.replace(/\s+/gu, ' ').trim()), editorial.path);
     assert.equal(dom.window.document.querySelector('.station-editorial, details, #station-editorial-questions'), null, editorial.path);
     dom.window.close();
-    assert.ok(!body.includes('Old unreviewed copy.'), editorial.path);
+    assert.ok(body.includes('Old unreviewed copy.'), editorial.path);
     for (const section of editorial.sections) {
       assert.ok(!body.includes('<h2>' + esc(section.heading) + '</h2>'), editorial.path);
     }
@@ -43,7 +43,7 @@ test('the full reviewed cohort has matching visible and structured descriptions 
     }
     const schema = renderer.generateStructuredData(tags, editorial.language, {}, '', station, new Map(), additionalData);
     const service = schema.page.find(item => item['@type'] === 'RadioBroadcastService');
-    assert.equal(service?.description, editorial.summary, editorial.path);
+    assert.equal(service?.description, 'Old unreviewed copy.', editorial.path);
     assert.ok(!schema.page.some(item => item['@type'] === 'FAQPage'), 'FAQ rich results are not promised');
     assert.equal((body.match(/<h1[ >]/g) || []).length, 1, editorial.path);
   }

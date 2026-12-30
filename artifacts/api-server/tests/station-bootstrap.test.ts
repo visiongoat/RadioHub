@@ -55,3 +55,13 @@ test('bootstrap preserves the selected full article across locale, legacy, Engli
    }
  }
 });
+
+test('hydration uses the exact public article and summary without losing paragraphs, brackets or privacy', () => {
+  const full = '[Studio 1] Radio.\n\nNext paragraph [live]';
+  const meta = 'The weekly programme features interviews, new music and a selection from the archives. '.repeat(2);
+  const html = renderStationBootstrap({ _id: 'station', slug: 'fixture', name: 'Radio', url: 'https://example.test',
+    descriptions: { en: { full, meta, privateNotes: 'not public' }, es: { full: 'excluded' } } }, 'en');
+  const data = JSON.parse(html.replace(/^<script[^>]*>/, '').replace(/<\/script>$/, ''));
+  assert.deepEqual(data.station.descriptions, { en: { full, meta } });
+  assert.equal(selectStationVisibleDescription(data.station, 'en', ''), full);
+});

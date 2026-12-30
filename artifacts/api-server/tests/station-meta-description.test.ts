@@ -176,14 +176,26 @@ test('a long opening without a complete sentence uses facts instead of a fragmen
   assert.equal(station.descriptions.en.full, full);
 });
 
-test('short unfinished tails in imported summaries stay out of public cards and leave source data intact', () => {
+test('catalogue summaries keep short endings including programme names without modifying source data', () => {
   const opening = 'Örnek FM, İstanbul’dan Türkçe pop ve akustik şarkılar yayınlar.';
   const stored = opening + ' Eğlence için';
   const station = { name:'Örnek FM', descriptions:{ tr:{ meta:stored, full:stored } } };
   const tags = generateSeoTags('station', 'tr', {}, '/station/ornek-fm', 'https://themegaradio.com', station);
-  for (const text of [tags.description, tags.ogDescription, tags.twitterDescription]) assert.equal(text, opening);
+  assert.equal(tags.description, stored);
+  assert.equal(tags.twitterDescription, stored);
+  assert.equal(tags.ogDescription, opening);
   assert.equal(station.descriptions.tr.meta, stored);
   for (const meta of [opening + ' Canlı dinle!', opening + ' FM 99.1', opening + ' Pop · Rock', 'Radyo FM']) {
     assert.equal(getStationMetaDescription({ ...station, descriptions:{tr:{meta}} }, 'tr', {}), meta);
   }
+});
+
+test('an accepted station summary is not clipped at 160 and unrelated output keeps its presentation limit', async () => {
+  const { formatPageDescription } = await import('@workspace/seo-shared/seo-config');
+  const meta = 'Tune in for music from local bands, studio interviews, and news from independent venues. '.repeat(2).trim();
+  assert.ok(meta.length > 160);
+  assert.equal(formatPageDescription(meta, meta), meta);
+  assert.ok(formatPageDescription(meta).length <= 160);
+  assert.ok(formatPageDescription(meta, 'A different summary').length <= 160);
+  assert.ok(formatPageDescription(meta.repeat(10), meta.repeat(10)).length <= 160);
 });

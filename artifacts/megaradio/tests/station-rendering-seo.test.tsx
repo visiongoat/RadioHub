@@ -108,7 +108,7 @@ it.each(['canonical', 'percent-encoded'])(
         requested.push(path);
         const selected = getStationEditorial(record, 'en', path);
         return Response.json({ seoTags: { title: selected ? 'Reviewed station title' : 'Original station title',
-          description: selected?.summary || record.descriptions.en, canonical: 'https://themegaradio.com' + content.path,
+          description: record.descriptions.en, canonical: 'https://themegaradio.com' + content.path,
           robots: 'index, follow' }, structuredData: { global: [], page: [] } });
       }
       return Response.json(String(url).startsWith('/api/station/') ? record : []);
@@ -118,7 +118,7 @@ it.each(['canonical', 'percent-encoded'])(
     await waitFor(() => expect(requested).toEqual([rawPath]));
     await waitFor(() => expect(document.title).toBe(variant === 'canonical' ? 'Reviewed station title' : 'Original station title'));
     if (variant === 'canonical') {
-      expect(screen.getAllByText(content.summary)).toHaveLength(1);
+      expect(screen.getAllByText(record.descriptions.en)).toHaveLength(1);
       expect(screen.queryByTestId('station-editorial')).not.toBeInTheDocument();
     } else {
       expect(screen.queryByTestId('station-editorial')).not.toBeInTheDocument();
@@ -359,7 +359,7 @@ it.each([false, true])('omits imported website fields and extra guides before an
   await waitFor(() => checkArticle(updated));
 });
 
-it('keeps the short Ö3 summary and recommendations without a station guide or FAQs', async () => {
+it('keeps the catalogue Ö3 article and recommendations without a station guide or FAQs', async () => {
   state.language = 'de'; state.slug = 'orf-hitradio-o3';
   window.history.replaceState({}, '', '/de/sender/orf-hitradio-o3');
   state.similar = [{ _id: 'related-id', slug: 'related-jazz', name: 'Related Jazz', country: 'Austria' }];
@@ -370,16 +370,16 @@ it('keeps the short Ö3 summary and recommendations without a station guide or F
   expect(screen.queryByTestId('station-editorial')).not.toBeInTheDocument();
   expect(screen.queryByText(content.faqHeading)).not.toBeInTheDocument();
   expect(screen.queryByText(content.programmeHeading)).not.toBeInTheDocument();
-  const summary = screen.getByText(content.summary);
-  expect(screen.queryByText(article)).not.toBeInTheDocument();
+  const summary = screen.getByText(article);
+  expect(screen.queryByText(content.summary)).not.toBeInTheDocument();
   for (const name of [/Related Jazz/, /Country News/]) {
     const link = screen.getByRole('link', { name });
     expect(summary.compareDocumentPosition(link) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   }
   expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
   await act(async () => { finish(Response.json({ ...oe3, descriptions: { de: 'Stored station description.' } })); });
-  expect(screen.getAllByText(content.summary)).toHaveLength(1);
-  expect(screen.queryByText('Stored station description.')).not.toBeInTheDocument();
+  expect(screen.queryByText(content.summary)).not.toBeInTheDocument();
+  expect(await screen.findByText('Stored station description.')).toBeInTheDocument();
   expect(state.playStation).not.toHaveBeenCalled();
 });
 
