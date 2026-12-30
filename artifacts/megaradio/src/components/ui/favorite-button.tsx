@@ -54,17 +54,7 @@ const FavoriteButton = memo(function FavoriteButton({ stationId, className = "",
       // value only when a notification is needed, without a per-card observer.
       const stationData = queryClient.getQueryData<any>(['/api/stations', stationId]);
       if (!data.alreadyFavorited) {
-        // One quiet, localized confirmation instead of two overlapping toast
-        // systems (the former rich service also hardcoded English and reloaded
-        // the document when opening Favorites).
-        toast({
-          title: feedback.added,
-          description: stationData?.name || feedback.addedDescription,
-          variant: 'favorite',
-          type: 'background',
-          duration: 3200,
-          closeLabel: feedback.close,
-        });
+        toast({ playerMessage: feedback.added, favoriteAction: 'added' });
 
         // Reuse cached metadata for analytics and the existing push integration.
         const stationName = stationData?.name || "Unknown Station";
@@ -111,8 +101,7 @@ const FavoriteButton = memo(function FavoriteButton({ stationId, className = "",
       // Don't show error if it's just already favorited
       if (!error.message?.includes('already')) {
         toast({
-          title: t('general_error') || "Error",
-          description: t('favorites_failed_to_add') || "Failed to add station to favorites",
+          playerMessage: t('favorites_failed_to_add', 'Failed to add station to favorites'),
           variant: "destructive",
         });
       }
@@ -132,15 +121,8 @@ const FavoriteButton = memo(function FavoriteButton({ stationId, className = "",
     onSuccess: (data) => {
       if (data.duplicate) return;
       const stationData = queryClient.getQueryData<any>(['/api/stations', stationId]);
-      toast({
-        title: feedback.removed,
-        description: stationData?.name || feedback.removedDescription,
-        variant: 'favorite-removed',
-        type: 'background',
-        duration: 3200,
-        closeLabel: feedback.close,
-      });
-      
+      toast({ playerMessage: feedback.removed, favoriteAction: 'removed' });
+
       // Reuse cached metadata without making a per-station request.
       const stationName = stationData?.name || "Unknown Station";
       
@@ -158,8 +140,7 @@ const FavoriteButton = memo(function FavoriteButton({ stationId, className = "",
     onSettled: (data) => data?.release?.(),
     onError: () => {
       toast({
-        title: t('general_error') || "Error",
-        description: t('favorites_failed_to_remove') || "Failed to remove station from favorites",
+        playerMessage: t('favorites_failed_to_remove', 'Failed to remove station from favorites'),
         variant: "destructive",
       });
     },

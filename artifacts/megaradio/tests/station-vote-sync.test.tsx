@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useStationVote } from '../src/hooks/useStationVote';
+import { Toaster } from '../src/components/ui/toaster';
 import VoteButton from '../src/components/ui/vote-button';
 
 vi.mock('@/hooks/useTranslation', () => ({ useTranslation: () => ({ language: 'tr', t: (_key: string, text: string) => text }) }));
@@ -18,7 +19,7 @@ function fixture() {
   client.setQueryData(['/api/station/metro-fm'], { _id: 'abc', votes: 0 });
   client.setQueryData(['/api/station/other'], { _id: 'xyz', votes: 1 });
   client.setQueryData(['/api/stations','abc','vote',null], { votes: 0, hasVoted: false });
-  render(<QueryClientProvider client={client}><Total /><VoteButton stationId="abc" /></QueryClientProvider>);
+  render(<QueryClientProvider client={client}><Toaster /><Total /><VoteButton stationId="abc" /></QueryClientProvider>);
   return client;
 }
 const button = () => screen.getByTestId('button-vote-station');

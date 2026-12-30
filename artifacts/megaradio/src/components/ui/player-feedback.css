@@ -18,6 +18,14 @@
   text-align: center;
   color: #fff;
 }
+.player-feedback__favorite {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.player-feedback__favorite svg { flex: none; }
 @media (prefers-reduced-motion: no-preference) {
   .player-feedback { animation: player-feedback-in 180ms ease-out; }
 }
