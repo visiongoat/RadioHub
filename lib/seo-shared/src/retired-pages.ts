@@ -1,3 +1,5 @@
+import { isBlogLocale, wasBlogArticle } from './blog/manifest';
+import { getRetiredLocaleFromPath } from './seo-config';
 import { COUNTRY_TO_LANGUAGE, SEO_LANGUAGES } from './seo-config';
 import { URL_TRANSLATIONS } from './url-translations';
 
@@ -11,7 +13,21 @@ for (const locale of Object.values(URL_TRANSLATIONS)) {
   }
 }
 
+// Handle only URLs that actually had an edition. Other locale/slug
+// combinations must still resolve to a genuine 404.
+export function isWithdrawnBlogPath(path: string) {
+  const match = /^\/(?:([a-z]{2})\/)?blog\/([^/?#]+)\/?$/.exec(path.split(/[?#]/, 1)[0]);
+  if (!match) return false;
+  const locale = !match[1] || getRetiredLocaleFromPath(path) ? 'en' : match[1];
+  try {
+    return isBlogLocale(locale) && wasBlogArticle(decodeURIComponent(match[2]), locale);
+  } catch {
+    return false;
+  }
+}
+
 export function isRetiredDiscoveryPage(path: string) {
+  if (isWithdrawnBlogPath(path)) return true;
   const match = /^\/(?:([a-z]{2})\/)?([^/?#]+)\/?$/i.exec(path.split(/[?#]/, 1)[0]);
   if (!match || (match[1] && !prefixes.has(match[1].toLowerCase()))) return false;
   try {
