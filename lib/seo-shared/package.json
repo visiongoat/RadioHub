@@ -9,6 +9,7 @@
   "exports": {
     "./retired-pages": "./src/retired-pages.ts",
     "./station-address": "./src/station-address.ts",
+    "./game-paths": "./src/game-paths.ts",
     "./page-editor": "./src/page-editor.ts",
     "./blog": "./src/blog/index.ts",
     "./blog-manifest": "./src/blog/manifest.ts",

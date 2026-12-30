@@ -103,8 +103,9 @@ import { buildStaticPageSeo } from '@workspace/seo-shared/static-page-seo-templa
 import { renderStaticInformationBody } from './seo/static-information-body';
 import { buildHomeSeo } from '@workspace/seo-shared/home-seo-templates';
 import { getHomeHeroCopy } from '@workspace/seo-shared/home-hero-copy';
+import { gamePaths, gameKindFromPath, hasGameSessionParams, type GameKind } from '@workspace/seo-shared/game-paths';
 import { gamesLabel } from '@workspace/seo-shared/seo-config';
-import { buildCommunityPageSeo, buildGamesSeo, gameLobbyCopy, gameLobbyKinds } from '@workspace/seo-shared/community-page-seo-templates';
+import { buildCommunityPageSeo, buildGamesSeo, gameDetailCopy, gameLobbyCopy, gameLobbyKinds } from '@workspace/seo-shared/community-page-seo-templates';
 import { getLocalizedCountryName, getLocalizedRegionName } from '@workspace/seo-shared/country-name-translations';
 import {
   getCanonicalGenreSlug,
@@ -385,6 +386,12 @@ export class SeoRenderer {
         })
       ]);
       clearTimeout(timerId);
+      // The public page cache is keyed by pathname. Apply private directives
+      // only to a response copy, including the nested SPA payload.
+      if (result.pageData?.pageType === 'games' && hasGameSessionParams(url)) {
+        const seoTags = { ...result.seoTags, noIndex: true, robots: 'noindex, follow', hreflangs: [] };
+        return { ...result, seoTags, pageData: { ...result.pageData, seoTags } };
+      }
       return result;
     } catch (err: any) {
       clearTimeout(timerId);
@@ -1083,8 +1090,9 @@ export class SeoRenderer {
       // /users/ so the more general utility match wins for the
       // non-public surfaces.
       pageType = 'utility';
-    } else if (cleanPath === '/games') {
+    } else if (cleanPath === '/games' || gameKindFromPath(cleanPath)) {
       pageType = 'games';
+      additionalData.gameKind = gameKindFromPath(cleanPath);
     } else if (cleanPath === '/users') {
       // 2026-05-12 SEO audit: previously /users had no pageType branch
       // and fell through to the home bucket, producing duplicate-title
@@ -2005,7 +2013,9 @@ export class SeoRenderer {
     if (pageType === 'games') {
       // The public lobby has useful content without a session. Respect any stricter
       // site-wide or editorial directives, without exposing transient game data.
-      Object.assign(baseSeoTags, buildGamesSeo(language, translations), { ogType: 'website' });
+      const kind = gameKindFromPath(cleanPath);
+      const { title, description } = kind ? gameDetailCopy(language, kind) : buildGamesSeo(language, translations);
+      Object.assign(baseSeoTags, { title, description, ogType: 'website' });
     }
 
     if (pageType === 'utility') {
@@ -2411,6 +2421,7 @@ export class SeoRenderer {
         return buildDirectoryIndexSeo('regions', language, translations).h1;
       
       case 'games':
+        if (additionalData?.gameKind) return gameDetailCopy(language, additionalData.gameKind).name;
         return translations.nav_games?.trim() || gamesLabel(language);
       case 'users':
       case 'stations':
@@ -3243,12 +3254,17 @@ export class SeoRenderer {
 
       case 'games': {
         const lobby = gameLobbyCopy(language);
-        const rules = gameLobbyKinds.map(kind =>
-          `<li><h2>${this.escapeHtml(lobby.names[kind])}</h2><p>${this.escapeHtml(lobby.rules[kind])}</p></li>`
+        const selected: GameKind | undefined = additionalData?.gameKind;
+        const href = (path: string) => this.escapeHtml(buildLocalizedUrl(path, language, undefined, urlTranslations ?? new Map()));
+        const rules = gameLobbyKinds.filter(kind => kind !== selected).map(kind =>
+          `<li><h2><a href="${href(gamePaths[kind])}">${this.escapeHtml(lobby.names[kind])}</a></h2><p>${this.escapeHtml(lobby.rules[kind])}</p></li>`
         ).join('');
-        content = `<main><h1>${this.escapeHtml(h1Text)}</h1>
-          <p>${this.escapeHtml(buildGamesSeo(language, translations).description)}</p>
-          <ul>${rules}</ul></main>`;
+        const detail = selected && gameDetailCopy(language, selected);
+        const intro = detail
+          ? `<p>${this.escapeHtml(detail.rule)}</p><p>${this.escapeHtml(detail.tip)}</p><p>${this.escapeHtml(lobby.bots)}</p>
+            <a href="${href('/games')}">${this.escapeHtml(translations.nav_games?.trim() || gamesLabel(language))}</a>`
+          : `<p>${this.escapeHtml(buildGamesSeo(language, translations).description)}</p>`;
+        content = `<main><h1>${this.escapeHtml(h1Text)}</h1>${intro}<ul>${rules}</ul></main>`;
         break;
       }
 
