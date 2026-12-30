@@ -621,3 +621,5 @@ export function buildGamesSeo(language: string, translations: Record<string, str
 }
 
 export { gameLobbyCopy, gameLobbyKinds } from './game-lobby-copy';
+
+export { gameDetailCopy } from './game-lobby-copy';

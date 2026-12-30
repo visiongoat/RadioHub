@@ -1,3 +1,5 @@
+import { gamePaths } from './game-paths';
+
 // Paths are existing router contracts. Only text templates are editable.
 // Never derive language from the broadcaster or visitor country.
 export const pageTypes = [
@@ -14,6 +16,10 @@ export const pageTypes = [
   ['trending', 'Trending', '/trending'],
   ['users', 'Community', '/users'],
   ['games', 'Games', '/games'],
+  ['game-classic', 'Classic Okey', gamePaths.classic],
+  ['game-101', '101 Okey', gamePaths['101']],
+  ['game-canak', 'Çanak Okey', gamePaths.canak],
+  ['game-frekans', 'Mega Frekans', gamePaths.frekans],
   ['about', 'About', '/about'],
   ['applications', 'Applications', '/applications'],
   ['contact', 'Contact', '/contact'],

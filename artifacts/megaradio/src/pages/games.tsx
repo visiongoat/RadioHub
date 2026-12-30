@@ -3,9 +3,10 @@ import { LeagueEntry } from '@/games/LeagueEntry'
 import { prepareLandscape, releaseLandscape } from '@/games/landscape'
 import { GameDialog as DialogContent } from '@/games/GameDialog'
 import { memo, useEffect, useMemo, useState } from 'react'
-import { Link } from 'wouter'
+import { Link, useLocation } from 'wouter'
 import { withAuthReturnTo } from '@/lib/safe-auth-return'
 import {
+  ArrowLeft,
   ArrowRight,
   ChevronRight,
   Crown,
@@ -17,7 +18,9 @@ import {
   UsersRound,
 } from 'lucide-react'
 import { useTranslation } from '@/hooks/useTranslation'
-import { gameLobbyCopy, buildGamesSeo } from '@workspace/seo-shared/community-page-seo-templates'
+import { gamePaths, gameKindFromPath } from '@workspace/seo-shared/game-paths'
+import { useGameSessionTitle } from '@/games/session-head'
+import { gameDetailCopy, gameLobbyCopy, buildGamesSeo } from '@workspace/seo-shared/community-page-seo-templates'
 import { gamesLabel } from '@workspace/seo-shared/seo-config';
 import { useSeoRouting } from '@/hooks/useSeoRouting'
 import { Dialog, DialogDescription, DialogTitle } from '@/components/ui/dialog'
@@ -207,17 +210,20 @@ const StandingRows = memo(function StandingRows({
 
 export default function GamesPage() {
   const { t, language } = useTranslation()
-  const { getLocalizedUrl } = useSeoRouting()
+  const { getLocalizedUrl, englishPath } = useSeoRouting()
+  const [, navigate] = useLocation()
   const room = useGames()
   const lobby = gameLobbyCopy(language)
   const intro = t('games_page_seo_description', buildGamesSeo(language).description)
   const { online, table, watch, rows, error, send, queue } = room
   const view = table ?? watch
-  const [mode, choose] = useState<Kind>()
-  useEffect(() => {
-    if (view || queue) choose(undefined)
-  }, [view, queue])
-  const login = withAuthReturnTo(getLocalizedUrl('/login'), getLocalizedUrl('/games'))
+  const mode = gameKindFromPath(englishPath)
+  const detail = mode && gameDetailCopy(language, mode)
+  const choose = (kind: Kind) => navigate(getLocalizedUrl(gamePaths[kind]))
+  const state = watch ?? table?.state
+  const playing = state ? ('mode' in state ? state.mode : 'frekans') : undefined
+  useGameSessionTitle(playing && lobby.names[playing])
+  const login = withAuthReturnTo(getLocalizedUrl('/login'), getLocalizedUrl(mode ? gamePaths[mode] : '/games'))
   const status = online ? lobby.online : error ? lobby.offline : lobby.connecting
   useEffect(() => () => releaseLandscape(), [])
   useEffect(() => {
@@ -245,6 +251,75 @@ export default function GamesPage() {
         >
           <TableStage key={view.id} room={room} view={view} league={<Leagues room={room} />} />
         </PremiumOffer.Provider>
+      ) : mode && detail ? (
+        <>
+          <Link className="mg-games-back" href={getLocalizedUrl('/games')}>
+            <ArrowLeft size={18} /> {t('nav_games', gamesLabel(language))}
+          </Link>
+          <div className="mg-detail">
+            <section className={'mg-hero game-' + mode}>
+              <Waves />
+              <Art kind={mode} />
+              <h1>{detail.name}</h1>
+              <p>{detail.rule}</p>
+              <p>{detail.tip}</p>
+            </section>
+            <div className="mg-game-sheet mg-choices">
+              <button className="mg-pill mg-play-now" disabled={!online} onClick={start(mode, 'match')}>
+                <img width={32} height={32} src="/icons/playing-section/play.svg" alt="" />
+                {lobby.casual}
+                <span className={online ? 'live' : ''}>{status}</span>
+              </button>
+              <small>{lobby.bots}</small>
+              {mode !== 'frekans' &&
+                (room.member ? (
+                  <LeagueEntry
+                    room={room}
+                    settings={getLocalizedUrl('/profile/settings')}
+                    start={start(mode, 'ranked')}
+                  />
+                ) : (
+                  <Link href={login} className="mg-row">
+                    <Trophy color="#ffcf73" />
+                    <strong>
+                      {lobby.league}<small>{lobby.login}</small>
+                    </strong>
+                    <LockKeyhole size={17} />
+                  </Link>
+                ))}
+              {room.member ? (
+                <button className="mg-row" disabled={!online} onClick={start(mode, 'create')}>
+                  <UsersRound />
+                  <strong>{lobby.create}</strong>
+                  <ChevronRight />
+                </button>
+              ) : (
+                <Link href={login} className="mg-row">
+                  <UsersRound />
+                  <strong>
+                    {lobby.create}<small>{lobby.free}</small>
+                  </strong>
+                  <LockKeyhole size={17} />
+                </Link>
+              )}
+              {error && (
+                <p role="alert" className="mg-error">
+                  {error}{' '}
+                  {!online && <button onClick={room.reconnect}><RotateCw size={17} /> {lobby.retry}</button>}
+                </p>
+              )}
+            </div>
+          </div>
+          <nav className="mg-related" aria-label={t('nav_games', gamesLabel(language))}>
+            {kinds.filter(k => k !== mode).map(k => (
+              <Link key={k} className="mg-row" href={getLocalizedUrl(gamePaths[k])}>
+                <span className={'mg-thumb game-' + k}><Art kind={k} /></span>
+                <strong>{lobby.names[k]}</strong>
+                <ChevronRight size={18} />
+              </Link>
+            ))}
+          </nav>
+        </>
       ) : (
         <>
           <div className="mg-heading">
@@ -252,7 +327,7 @@ export default function GamesPage() {
             <span className={'mg-status ' + (online ? 'live' : '')}>{status}</span>
           </div>
           <p style={{ marginBlock: "-8px 18px" }} dir="auto">{intro}</p>
-          {error && !mode && (
+          {error && (
             <p role="alert" className="mg-error">
               {error}{' '}
               {!online && (
@@ -264,7 +339,7 @@ export default function GamesPage() {
           )}
           <div className="mg-gallery">
             {kinds.map((k) => (
-              <button key={k} className={'mg-poster game-' + k} onClick={() => choose(k)}>
+              <Link key={k} className={'mg-poster game-' + k} href={getLocalizedUrl(gamePaths[k])}>
                 <Waves />
                 <Art kind={k} />
                 <span className="mg-poster-foot">
@@ -273,7 +348,7 @@ export default function GamesPage() {
                     <ArrowRight size={19} />
                   </span>
                 </span>
-              </button>
+              </Link>
             ))}
           </div>
           <div className="mg-columns" data-nosnippet="">
@@ -360,14 +435,13 @@ export default function GamesPage() {
         </>
       )}
       <Dialog
-        open={!!mode || !!queue}
+        open={!!queue}
         onOpenChange={(v) => {
           if (!v) {
             if (queue) {
               releaseLandscape()
               send('ranked')
             }
-            choose(undefined)
           }
         }}
       >
@@ -419,60 +493,7 @@ export default function GamesPage() {
                 Aramayı iptal et
               </button>
             </>
-          ) : (
-            mode && (
-              <>
-                <div className={'mg-hero game-' + mode}>
-                  <Waves />
-                  <Art kind={mode} />
-                  <DialogTitle>{lobby.names[mode]}</DialogTitle>
-                  <DialogDescription>{lobby.rules[mode]}</DialogDescription>
-                </div>
-                <button className="mg-pill mg-play-now" disabled={!online} onClick={start(mode, 'match')}>
-                  <img width={32} height={32} src="/icons/playing-section/play.svg" alt="" />
-                  {lobby.casual}
-                  <span className={online ? 'live' : ''}>{status}</span>
-                </button>
-                <small>{lobby.bots}</small>
-                {mode !== 'frekans' &&
-                  (room.member ? (
-                    <LeagueEntry
-                      room={room}
-                      settings={getLocalizedUrl('/profile/settings')}
-                      start={start(mode, 'ranked')}
-                    />
-                  ) : (
-                    <Link href={login} className="mg-row">
-                      <Trophy color="#ffcf73" />
-                      <strong>
-                        {lobby.league}<small>{lobby.login}</small>
-                      </strong>
-                      <LockKeyhole size={17} />
-                    </Link>
-                  ))}
-                {room.member ? (
-                  <button className="mg-row" disabled={!online} onClick={start(mode, 'create')}>
-                    <UsersRound />
-                    <strong>{lobby.create}</strong>
-                    <ChevronRight />
-                  </button>
-                ) : (
-                  <Link href={login} className="mg-row">
-                    <UsersRound />
-                    <strong>
-                      {lobby.create}<small>{lobby.free}</small>
-                    </strong>
-                    <LockKeyhole size={17} />
-                  </Link>
-                )}
-                {error && (
-                  <p role="alert" className="mg-error">
-                    {error}
-                  </p>
-                )}
-              </>
-            )
-          )}
+          ) : null}
         </DialogContent>
       </Dialog>
     </div>

@@ -1,3 +1,4 @@
+import { gameKindFromPath } from '@workspace/seo-shared/game-paths';
 import { getLanguageFromPath } from '@workspace/seo-shared/seo-config';
 import { GLOBAL_REVERSE_URL_TRANSLATIONS, URL_TRANSLATIONS } from '@workspace/seo-shared/url-translations';
 import { decodePublicSeoPath, PUBLIC_SEO_LOCALE_CODES } from './public-route-matchers';
@@ -25,6 +26,7 @@ export function isKnownSpaShellRoute(pathname: string): boolean {
     // This parser already decodes/translates locale paths. Repeating it can
     // promote an encoded separator into a real, but nonexistent, SPA route.
     const { cleanPath } = getLanguageFromPath(rawPath);
+    if (gameKindFromPath(cleanPath)) return true;
     if (cleanPath === '/' || cleanPath === '') return true;
     const [root, child] = cleanPath.split('/').filter(Boolean);
     const englishRoot = root === prefix && !routeRoots.has(root)
