@@ -601,6 +601,33 @@ test('slim retired single-letter station pages do not require a directory DTO', 
   } finally { render.mock.restore(); }
 });
 
+test('unresolved station identities cannot publish synthetic station metadata to clients', async () => {
+  const { SeoRenderer } = await import('../src/seo-renderer');
+  let flags: Record<string, boolean> = {};
+  const render = mock.method(SeoRenderer.prototype, 'renderStaticPage', async () => ({
+    language: 'en', cleanPath: '/station/ambiguous-old', seoTags: { title: 'Synthetic station', robots: 'index, follow' },
+    pageData: { pageType: 'station', station: { name: 'Synthetic station' }, ...flags },
+  }));
+  try {
+    for (const key of ['notFound', 'stationIsJunk', 'stationDbError']) {
+      flags = { [key]: true };
+      for (const suffix of ['', '&slim=1']) {
+        const response = await fetch(baseUrl + '/api/seo/page-data?url=/en/station/ambiguous-old' + suffix);
+        assert.equal(response.status, key === 'stationDbError' ? 503 : 410);
+        assert.equal(response.headers.get('cache-control'), 'no-store');
+        const body = await response.json() as any;
+        assert.doesNotMatch(JSON.stringify(body), /Synthetic station/);
+        if (key === 'stationDbError') { assert.equal(body.seoTags, undefined); continue; }
+        assert.equal(response.headers.get('x-robots-tag'), 'noindex, follow');
+        assert.equal(body.seoTags.noIndex, true);
+        assert.equal(body.seoTags.canonical, undefined);
+        assert.deepEqual(body.seoTags.hreflangs, []);
+        assert.deepEqual(body.structuredData.page, []);
+      }
+    }
+  } finally { render.mock.restore(); }
+});
+
 test('absent catalogue slices expose404 and noindex in both slim navigation and full previews', async () => {
   const { SeoRenderer } = await import('../src/seo-renderer');
   const fixture = { language: 'de', cleanPath: '/stations', translations: {},
