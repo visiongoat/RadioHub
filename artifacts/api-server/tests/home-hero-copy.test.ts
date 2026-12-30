@@ -27,7 +27,7 @@ after(() => mock.restoreAll());
 test('concise English homepage title agrees across server, client and social metadata', async () => {
   for (const translations of [{}, { hero_worlds_best_radio: 'Free Live Radio Online' }]) {
     const tags = await renderer.generateEnhancedSeoTags('home', 'en', translations, '/', 'https://themegaradio.com');
-    assert.equal(tags.title, 'Free Live Radio Online | Mega Radio');
+    assert.equal(tags.title, 'Live Radio, Chat & Games | Mega Radio');
     assert.equal(tags.title, generateSeoTags('home', 'en', translations, '/', 'https://themegaradio.com').title);
     assert.equal(tags.ogTitle, tags.title);
     assert.equal(tags.twitterTitle, tags.title);

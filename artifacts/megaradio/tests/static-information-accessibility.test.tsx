@@ -11,10 +11,11 @@ vi.mock('@tanstack/react-query', async (importOriginal) => ({
 import { About } from '../src/pages/about';
 import { Contact } from '../src/pages/contact';
 
-it('About starts with one Applications heading and has one Watch store link', () => {
+it('About starts with one localized About heading and has one Watch store link', () => {
   const { container } = render(<About />);
   expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
-  expect(screen.getByRole('heading', { level: 1, name: 'Applications' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { level: 1, name: 'About Mega Radio' })).toBeInTheDocument();
+  expect(screen.getByText(/chat with other listeners and play Okey/)).toBeInTheDocument();
   expect(container.querySelector('h1,h2,h3')?.tagName).toBe('H1');
   expect(container.querySelector('img[src="/images/about-frame.png"]')).toBeNull();
   expect(screen.getAllByRole('link', { name: 'Apple Watch' })).toHaveLength(1);

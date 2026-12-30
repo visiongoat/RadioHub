@@ -478,8 +478,16 @@
   line-height: 19px;
 }
 .station-about__details li { max-inline-size: 100%; }
-:is(a, button).station-about__tag { min-inline-size: 63px; overflow-wrap: anywhere; }
-:is(a, button).station-about__tag:hover { background: #666; }
+:is(a, button).station-about__tag {
+  min-inline-size: 63px;
+  overflow-wrap: anywhere;
+  color: #ffacd4;
+  background: rgb(255 65 153 / 15%);
+}
+:is(a, button).station-about__tag:hover {
+  color: #ffe1ef;
+  background: rgb(255 65 153 / 27%);
+}
 :is(a, button).station-about__tag:focus-visible { outline: 2px solid #ff4199; outline-offset: 2px; }
 .station-about__apps {
   width: min(100%, 276px);

@@ -1,3 +1,4 @@
+import { RNB_KEYS } from '../src/seo/genre-whitelist-seed';
 import { genreDisplayName } from '@workspace/seo-shared/genre-localization';
 import assert from 'node:assert/strict';
 import { beforeEach, mock, test } from 'node:test';
@@ -20,14 +21,15 @@ let genreRows: Array<{ id: string; slug: string; name: string; station_count: nu
 let countryRows = [{ name: 'Germany' }, { name: 'Austria' }, { name: 'Turkey' }, { name: 'Türkiye' }, { name: 'Unknown Place' }];
 const pool = { query: async (sql: string, values?: unknown[]) => {
   queries.push(sql); if (failRead) throw new Error('temporary reference read failure');
-  if (sql.includes('FROM station_genres sg JOIN stations s ON s.id=sg.station_id')) {
+  if (sql.includes('FROM station_genres') && sql.includes('sg JOIN stations s ON s.id=sg.station_id')) {
     // Return the small per-genre visible-count aggregate, not full stations or
     // the stale genres.station_count snapshot. Native SQL tests cover counts.
     assert.match(sql, /s\.is_list_visible IS TRUE OR COALESCE\(s\.visibility_expires_at<=now\(\),false\)/);
     assert.doesNotMatch(sql, /s\.last_check_ok IS TRUE/, 'Provider uncertainty must not exclude a visible station');
     assert.match(sql, /count\(DISTINCT sg\.station_id\)::int station_count/);
     assert.match(sql, /GROUP BY sg\.genre_slug/);
-    assert.deepEqual(values, ['']);
+    assert.ok(sql.includes("CASE WHEN genre_slug=ANY($2::text[]) THEN 'rnb' ELSE genre_slug END"));
+    assert.deepEqual(values, ['', RNB_KEYS]);
     return { rows: genreRows };
   }
   if (sql === 'SELECT name FROM countries ORDER BY name') return { rows: countryRows };

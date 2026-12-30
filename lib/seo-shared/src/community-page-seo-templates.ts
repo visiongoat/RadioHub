@@ -59,9 +59,8 @@ export type CommunityPageKind = 'users' | 'recommendations' | 'stations';
 export const COMMUNITY_PAGE_SEO_TEMPLATES: Record<string, CommunityPageSeoTemplate> = {
   en: {
     users: {
-      title: 'Mega Radio Community — Discover Listeners and Curators',
-      description: 'Join the Mega Radio community: discover listeners, follow curators and explore the live radio stations they love most across 120+ countries.',
-      keywords: 'radio community, radio listeners, mega radio users, social radio, follow curators',
+      title: 'Listener Community | Mega Radio',
+      description: 'Find other listeners, follow their profiles and discover new stations through the favorites they share.',
     },
     recommendations: {
       title: 'For You — Personalised Live Radio Recommendations | Mega Radio',
@@ -76,9 +75,8 @@ export const COMMUNITY_PAGE_SEO_TEMPLATES: Record<string, CommunityPageSeoTempla
   },
   tr: {
     users: {
-      title: 'Mega Radio Topluluğu — Dinleyicileri ve Küratörleri Keşfedin',
-      description: 'Mega Radio topluluğuna katılın: dinleyicileri keşfedin, küratörleri takip edin ve 120+ ülkeden en sevdikleri canlı radyo istasyonlarını dinleyin.',
-      keywords: 'radyo topluluğu, radyo dinleyicileri, mega radio kullanıcıları, sosyal radyo, küratör takip',
+      title: 'Dinleyici Topluluğu | Mega Radio',
+      description: 'Mega Radio’da diğer dinleyicileri bul, profillerini takip et ve paylaştıkları favorilerden yeni radyolar keşfet.',
     },
     recommendations: {
       title: 'Sizin İçin — Kişiselleştirilmiş Canlı Radyo Önerileri | Mega Radio',
@@ -93,9 +91,8 @@ export const COMMUNITY_PAGE_SEO_TEMPLATES: Record<string, CommunityPageSeoTempla
   },
   es: {
     users: {
-      title: 'Comunidad Mega Radio — Descubre Oyentes y Curadores',
-      description: 'Únete a la comunidad Mega Radio: descubre oyentes, sigue a curadores y explora las emisoras de radio en vivo favoritas en 120+ países.',
-      keywords: 'comunidad de radio, oyentes de radio, usuarios mega radio, radio social, seguir curadores',
+      title: 'Comunidad de oyentes | Mega Radio',
+      description: 'Encuentra a otros oyentes, sigue sus perfiles y descubre emisoras entre los favoritos que comparten.',
     },
     recommendations: {
       title: 'Para Ti — Recomendaciones Personalizadas de Radio en Vivo | Mega Radio',
@@ -110,9 +107,8 @@ export const COMMUNITY_PAGE_SEO_TEMPLATES: Record<string, CommunityPageSeoTempla
   },
   fr: {
     users: {
-      title: 'Communauté Mega Radio — Découvrez Auditeurs et Curateurs',
-      description: "Rejoignez la communauté Mega Radio : découvrez des auditeurs, suivez des curateurs et explorez les stations de radio en direct préférées de 120+ pays.",
-      keywords: 'communauté radio, auditeurs radio, utilisateurs mega radio, radio sociale, suivre curateurs',
+      title: 'Communauté des auditeurs | Mega Radio',
+      description: 'Retrouvez d’autres auditeurs, suivez leurs profils et découvrez de nouvelles radios parmi les favoris qu’ils partagent.',
     },
     recommendations: {
       title: 'Pour Vous — Recommandations de Radio Personnalisées | Mega Radio',
@@ -127,9 +123,8 @@ export const COMMUNITY_PAGE_SEO_TEMPLATES: Record<string, CommunityPageSeoTempla
   },
   de: {
     users: {
-      title: 'Mega Radio Community — Entdecke Hörer und Kuratoren',
-      description: 'Werde Teil der Mega-Radio-Community: entdecke Hörer, folge Kuratoren und erkunde ihre Lieblings-Live-Radiosender aus über 120 Ländern.',
-      keywords: 'radio community, radio hörer, mega radio nutzer, soziales radio, kuratoren folgen',
+      title: 'Radio-Community | Mega Radio',
+      description: 'Finde andere Hörer, folge ihren Profilen und entdecke neue Radiosender in ihren öffentlichen Favoriten.',
     },
     recommendations: {
       title: 'Für Sie — Personalisierte Live-Radio-Empfehlungen | Mega Radio',
@@ -144,9 +139,8 @@ export const COMMUNITY_PAGE_SEO_TEMPLATES: Record<string, CommunityPageSeoTempla
   },
   it: {
     users: {
-      title: 'Community Mega Radio — Scopri Ascoltatori e Curatori',
-      description: 'Unisciti alla community Mega Radio: scopri ascoltatori, segui curatori ed esplora le stazioni radio dal vivo preferite in 120+ paesi.',
-      keywords: 'community radio, ascoltatori radio, utenti mega radio, radio sociale, segui curatori',
+      title: 'Community degli ascoltatori | Mega Radio',
+      description: 'Cerca altri ascoltatori, segui i loro profili e scopri nuove stazioni tra le radio preferite che condividono.',
     },
     recommendations: {
       title: 'Per Te — Consigli Radio Personalizzati in Diretta | Mega Radio',
@@ -161,9 +155,8 @@ export const COMMUNITY_PAGE_SEO_TEMPLATES: Record<string, CommunityPageSeoTempla
   },
   pt: {
     users: {
-      title: 'Comunidade Mega Radio — Descubra Ouvintes e Curadores',
-      description: 'Junte-se à comunidade Mega Radio: descubra ouvintes, siga curadores e explore as estações de rádio ao vivo favoritas em 120+ países.',
-      keywords: 'comunidade rádio, ouvintes rádio, usuários mega radio, rádio social, seguir curadores',
+      title: 'Comunidade de ouvintes | Mega Radio',
+      description: 'Encontre outros ouvintes, siga seus perfis e descubra novas rádios entre as favoritas que eles compartilham.',
     },
     recommendations: {
       title: 'Para Você — Recomendações Personalizadas de Rádio Ao Vivo | Mega Radio',
@@ -178,9 +171,8 @@ export const COMMUNITY_PAGE_SEO_TEMPLATES: Record<string, CommunityPageSeoTempla
   },
   ru: {
     users: {
-      title: 'Сообщество Mega Radio — Откройте Слушателей и Кураторов',
-      description: 'Присоединяйтесь к сообществу Mega Radio: открывайте слушателей, подписывайтесь на кураторов и исследуйте их любимые радиостанции из 120+ стран.',
-      keywords: 'сообщество радио, слушатели радио, пользователи mega radio, социальное радио, подписаться на кураторов',
+      title: 'Сообщество слушателей | Mega Radio',
+      description: 'Находите слушателей, подписывайтесь на их профили и открывайте для себя новые станции в открытых списках избранного.',
     },
     recommendations: {
       title: 'Для Вас — Персональные Рекомендации Радио в Эфире | Mega Radio',
@@ -195,9 +187,8 @@ export const COMMUNITY_PAGE_SEO_TEMPLATES: Record<string, CommunityPageSeoTempla
   },
   ar: {
     users: {
-      title: 'مجتمع Mega Radio — اكتشف المستمعين والمنسقين',
-      description: 'انضم إلى مجتمع Mega Radio: اكتشف المستمعين وتابع المنسقين واستكشف محطات الراديو المباشرة المفضلة لديهم في أكثر من 120 دولة.',
-      keywords: 'مجتمع الراديو, مستمعو الراديو, مستخدمو ميجا راديو, راديو اجتماعي, متابعة المنسقين',
+      title: 'مجتمع المستمعين | Mega Radio',
+      description: 'ابحث عن مستمعين آخرين وتابع حساباتهم واكتشف محطات إذاعية جديدة من قوائم المفضلة التي يشاركونها.',
     },
     recommendations: {
       title: 'لك — توصيات راديو مباشرة مخصصة | Mega Radio',
@@ -212,9 +203,8 @@ export const COMMUNITY_PAGE_SEO_TEMPLATES: Record<string, CommunityPageSeoTempla
   },
   zh: {
     users: {
-      title: 'Mega Radio 社区 — 发现听众与策展人',
-      description: '加入 Mega Radio 社区：发现听众，关注策展人，并探索来自 120+ 国家的他们最爱的现场广播电台。',
-      keywords: '电台社区, 电台听众, mega radio 用户, 社交电台, 关注策展人',
+      title: '听众社区 | Mega Radio',
+      description: '在 Mega Radio 查找并关注其他听众，从他们公开分享的收藏列表中发现新电台。',
     },
     recommendations: {
       title: '为你推荐 — 个性化现场广播推荐 | Mega Radio',
@@ -229,9 +219,8 @@ export const COMMUNITY_PAGE_SEO_TEMPLATES: Record<string, CommunityPageSeoTempla
   },
   ja: {
     users: {
-      title: 'Mega Radio コミュニティ — リスナーとキュレーターを発見',
-      description: 'Mega Radio コミュニティに参加：リスナーを発見し、キュレーターをフォローし、120以上の国の彼らのお気に入りライブラジオを探索しましょう。',
-      keywords: 'ラジオコミュニティ, ラジオリスナー, mega radio ユーザー, ソーシャルラジオ, キュレーターをフォロー',
+      title: 'リスナーコミュニティ | Mega Radio',
+      description: '気になるリスナーを探してフォローし、公開されているお気に入りリストから新しいラジオ局を見つけましょう。',
     },
     recommendations: {
       title: 'あなたへのおすすめ — パーソナライズされたライブラジオ | Mega Radio',
@@ -246,9 +235,8 @@ export const COMMUNITY_PAGE_SEO_TEMPLATES: Record<string, CommunityPageSeoTempla
   },
   ko: {
     users: {
-      title: 'Mega Radio 커뮤니티 — 청취자와 큐레이터 발견',
-      description: 'Mega Radio 커뮤니티에 참여하세요: 청취자를 발견하고 큐레이터를 팔로우하며 120+ 국가의 인기 라이브 라디오 방송국을 탐색하세요.',
-      keywords: '라디오 커뮤니티, 라디오 청취자, mega radio 사용자, 소셜 라디오, 큐레이터 팔로우',
+      title: '청취자 커뮤니티 | Mega Radio',
+      description: '다른 청취자를 찾아 팔로우하고 공개된 즐겨찾기 목록에서 새로운 라디오 방송국을 발견해 보세요.',
     },
     recommendations: {
       title: '당신을 위한 추천 — 맞춤형 라이브 라디오 | Mega Radio',
@@ -297,9 +285,8 @@ export const COMMUNITY_PAGE_SEO_TEMPLATES: Record<string, CommunityPageSeoTempla
   },
   hi: {
     users: {
-      title: 'Mega Radio समुदाय — श्रोता और क्यूरेटर खोजें',
-      description: 'Mega Radio समुदाय में शामिल हों: श्रोताओं को खोजें, क्यूरेटर्स को फॉलो करें और 120+ देशों के उनके पसंदीदा लाइव रेडियो स्टेशन एक्सप्लोर करें।',
-      keywords: 'रेडियो समुदाय, रेडियो श्रोता, mega radio उपयोगकर्ता, सोशल रेडियो, क्यूरेटर फॉलो',
+      title: 'श्रोताओं का समुदाय | Mega Radio',
+      description: 'दूसरे श्रोताओं को खोजें, उनकी प्रोफ़ाइल फ़ॉलो करें और उनकी साझा की गई पसंदीदा सूची से नए रेडियो स्टेशन ढूँढें।',
     },
     recommendations: {
       title: 'आपके लिए — व्यक्तिगत लाइव रेडियो सुझाव | Mega Radio',
@@ -450,9 +437,8 @@ export const COMMUNITY_PAGE_SEO_TEMPLATES: Record<string, CommunityPageSeoTempla
   },
   he: {
     users: {
-      title: 'קהילת Mega Radio — גלו מאזינים ואוצרים',
-      description: 'הצטרפו לקהילת Mega Radio: גלו מאזינים, עקבו אחרי אוצרים וחקרו את תחנות הרדיו החיות האהובות עליהם מ-120+ מדינות.',
-      keywords: 'קהילת רדיו, מאזיני רדיו, משתמשי mega radio, רדיו חברתי, עקוב אוצרים',
+      title: 'קהילת המאזינים | Mega Radio',
+      description: 'מצאו מאזינים אחרים, עקבו אחרי הפרופילים שלהם וגלו תחנות רדיו חדשות ברשימות המועדפים שהם משתפים.',
     },
     recommendations: {
       title: 'בשבילך — המלצות רדיו חי מותאמות אישית | Mega Radio',
@@ -564,3 +550,74 @@ export function buildCommunityPageSeo(
 
   return { title, description, keywords: tpl.keywords || '' };
 }
+
+
+// Only the public lobby has page metadata. Never include a table, invite or player.
+export const GAMES_SEO_TEMPLATES: Record<string, CommunityPageSeoEntry> = {
+  en: {
+    title: 'Online Okey Games | Mega Radio',
+    description: 'Play Classic Okey, 101 Okey or Çanak Okey. Join a table, invite friends and check the league standings while you listen to the radio.',
+  },
+  tr: {
+    title: 'Online Okey Oyunları | Mega Radio',
+    description: 'Radyo dinlerken Klasik Okey, 101 Okey veya Çanak Okey oyna. Bir masaya katıl, arkadaşlarını davet et ve lig sıralamasına bak.',
+  },
+  de: {
+    title: 'Okey online spielen | Mega Radio',
+    description: 'Spiele klassisches Okey, 101 Okey oder Çanak Okey. Setz dich an einen Tisch, lade Freunde ein und sieh dir die Rangliste an.',
+  },
+  es: {
+    title: 'Juegos de Okey en línea | Mega Radio',
+    description: 'Juega al Okey clásico, 101 Okey o Çanak Okey. Únete a una mesa, invita a tus amigos y consulta la clasificación de la liga.',
+  },
+  fr: {
+    title: 'Jeux d’Okey en ligne | Mega Radio',
+    description: 'Jouez à l’Okey classique, au 101 Okey ou au Çanak Okey. Rejoignez une table, invitez vos amis et consultez le classement de la ligue.',
+  },
+  it: {
+    title: 'Giochi di Okey online | Mega Radio',
+    description: 'Gioca a Okey classico, 101 Okey o Çanak Okey. Siediti a un tavolo, invita gli amici e consulta la classifica del campionato.',
+  },
+  pt: {
+    title: 'Jogos de Okey online | Mega Radio',
+    description: 'Jogue Okey clássico, 101 Okey ou Çanak Okey. Entre em uma mesa, convide amigos e veja a classificação da liga.',
+  },
+  ru: {
+    title: 'Играть в Okey онлайн | Mega Radio',
+    description: 'Выберите классический Okey, 101 Okey или Çanak Okey. Садитесь за стол, приглашайте друзей и следите за рейтингом лиги.',
+  },
+  ar: {
+    title: 'ألعاب أوكي عبر الإنترنت | Mega Radio',
+    description: 'اختر أوكي الكلاسيكية أو 101 Okey أو Çanak Okey. انضم إلى طاولة وادعُ أصدقاءك وتابع ترتيب الدوري.',
+  },
+  zh: {
+    title: '在线玩 Okey | Mega Radio',
+    description: '选择经典 Okey、101 Okey 或 Çanak Okey。加入牌桌、邀请好友，随时查看联赛排名。',
+  },
+  ja: {
+    title: 'オンラインで遊べる Okey | Mega Radio',
+    description: 'クラシック Okey、101 Okey、Çanak Okey から選んでテーブルに参加。友達を招待したり、リーグの順位を確認したりできます。',
+  },
+  ko: {
+    title: '온라인 Okey 게임 | Mega Radio',
+    description: '클래식 Okey, 101 Okey, Çanak Okey 중 하나를 골라 테이블에 참여하세요. 친구를 초대하고 리그 순위도 확인할 수 있어요.',
+  },
+  hi: {
+    title: 'ऑनलाइन Okey गेम | Mega Radio',
+    description: 'क्लासिक Okey, 101 Okey या Çanak Okey चुनें। किसी टेबल पर खेलें, दोस्तों को बुलाएँ और लीग की रैंकिंग देखें।',
+  },
+  he: {
+    title: 'משחקי Okey ברשת | Mega Radio',
+    description: 'בחרו בין Okey קלאסי, 101 Okey ו־Çanak Okey. הצטרפו לשולחן, הזמינו חברים ובדקו את הדירוג בליגה.',
+  },
+};
+
+export function buildGamesSeo(language: string, translations: Record<string, string> = {}) {
+  const copy = GAMES_SEO_TEMPLATES[language] || GAMES_SEO_TEMPLATES.en;
+  return {
+    title: translations.games_page_seo_title?.trim() || copy.title,
+    description: translations.games_page_seo_description?.trim() || copy.description,
+  };
+}
+
+export { gameLobbyCopy, gameLobbyKinds } from './game-lobby-copy';

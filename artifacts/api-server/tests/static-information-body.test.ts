@@ -48,7 +48,11 @@ for (const language of locales) {
     assert.match(body, /<a href="\/[a-z]+\/blog">Blog<\/a>/);
   });
   test(`${language} About SSR mirrors the applications showcase without the former hero or landing copy`, () => {
-    const copyKeys = ['applications_page_title', 'applications_showcase_intro', 'applications_phone_watch',
+    const about = buildStaticPageSeo('about', language);
+    const defaultBody = renderStaticInformationBody('about', language, { applications_page_title: 'Downloads' });
+    assert.ok(defaultBody.includes('<h1>' + about.title + '</h1>'));
+    assert.ok(defaultBody.includes(about.description));
+    const copyKeys = ['applications_showcase_title', 'applications_showcase_intro', 'applications_phone_watch',
       'applications_showcase_mobile', 'applications_tv_title', 'applications_showcase_tv',
       'applications_desktop_title', 'applications_showcase_desktop', 'applications_all_platforms'];
     const translations = Object.fromEntries(copyKeys.map(key => [key, `${language}:${key}`]));
@@ -78,7 +82,7 @@ for (const language of locales) {
 }
 test('database values are escaped and missing dictionaries use localized safe copy', () => {
   const malicious = '<script>alert("x")</script>';
-  const body = renderStaticInformationBody('about','de',{ applications_showcase_intro: malicious, applications_page_title: malicious });
+  const body = renderStaticInformationBody('about','de',{ applications_showcase_intro: malicious, applications_showcase_title: malicious });
   assert.ok(body.includes('&lt;script&gt;'));
   assert.doesNotMatch(body, /<script>/);
   const empty = renderStaticInformationBody('contact','tr',{});

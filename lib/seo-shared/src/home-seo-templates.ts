@@ -1,25 +1,7 @@
-/**
- * Multilingual SEO templates for the homepage (`/`, `/xx`).
- *
- * Mirrors STATIC_PAGE_SEO_TEMPLATES / LEGAL_SEO_TEMPLATES: DB keys win when
- * present in the requested language, otherwise the per-language template is
- * used so a non-English homepage NEVER serves the English <title>/<meta>.
- * Before this registry the home page sourced title/description only from DB
- * keys (meta_title / hero_worlds_best_radio / meta_description /
- * home_page_description) and fell back to ENGLISH whenever a language's
- * Translation rows were missing — duplicate English title+meta across all 14
- * locales on the single most important page. See SEO re-audit 2026-06-20,
- * Item 2.
- *
- * `hero` is the bare localized H1 phrase (no brand suffix) so the <h1> stays
- * distinct from the branded <title> AND is localized per language (deriving
- * the H1 from the title would yield the brand name "Mega Radio" identically
- * across every language).
- */
 export interface HomeSeoEntry {
   /** Complete localized title phrase, without the brand suffix. */
   title: string;
-  /** ~150-160 char localized meta description. */
+  /** Complete, localized description of the platform. */
   description: string;
   /** Bare localized hero phrase used as the page <h1>. */
   hero: string;
@@ -27,87 +9,87 @@ export interface HomeSeoEntry {
 
 export const HOME_SEO_TEMPLATES: Record<string, HomeSeoEntry> = {
   en: {
-    title: 'Free Live Radio Online',
+    title: 'Live Radio, Chat & Games',
     description:
-      'Listen to live radio from around the world for free on Mega Radio. Find stations by country or genre and tune in to music, news, sports and talk shows.',
+      'Listen to live radio from around the world, chat with other listeners and play Okey with friends on Mega Radio.',
     hero: 'Free Live Radio from Around the World',
   },
   es: {
-    title: 'Radio en vivo gratis online',
+    title: 'Radio en vivo, chat y juegos',
     description:
-      'Escucha gratis la radio en directo de todo el mundo en Mega Radio. Busca emisoras por país o género y disfruta de música, noticias y deportes.',
+      'Escucha en directo emisoras de todo el mundo, charla con otros oyentes y juega al Okey con tus amigos en Mega Radio.',
     hero: 'Radio en Vivo Gratis de Todo el Mundo',
   },
   fr: {
-    title: 'Radio en direct gratuite',
+    title: 'Radio en direct, chat et jeux',
     description:
-      'Écoutez gratuitement les radios du monde entier en direct sur Mega Radio. Trouvez des stations de musique, d’actualité et de sport par pays ou par genre.',
+      'Écoutez les radios du monde entier en direct, discutez avec les autres auditeurs et jouez à l’Okey entre amis sur Mega Radio.',
     hero: 'Radio en Direct Gratuite du Monde Entier',
   },
   de: {
-    title: 'Kostenlos Radio online hören',
+    title: 'Live-Radio, Chat und Spiele',
     description:
-      'Höre auf Mega Radio kostenlos Live-Radio aus aller Welt. Finde Sender nach Land oder Genre und entdecke Musik, Nachrichten, Sport und Gesprächssendungen.',
+      'Höre Radiosender aus aller Welt live, chatte mit anderen Hörern und spiele mit Freunden Okey auf Mega Radio.',
     hero: 'Kostenloses Live-Radio aus aller Welt',
   },
   pt: {
-    title: 'Rádio ao vivo grátis online',
+    title: 'Rádio ao vivo, bate-papo e jogos',
     description:
-      'Ouça rádios do mundo inteiro ao vivo e de graça na Mega Radio. Encontre estações por país ou gênero e acompanhe músicas, notícias e esportes.',
+      'Ouça rádios do mundo todo ao vivo, converse com outros ouvintes e jogue Okey com seus amigos na Mega Radio.',
     hero: 'Rádio ao Vivo Grátis do Mundo Todo',
   },
   it: {
-    title: 'Radio online gratis in diretta',
+    title: 'Radio in diretta, chat e giochi',
     description:
-      'Ascolta gratis le radio di tutto il mondo in diretta su Mega Radio. Cerca le stazioni per paese o genere e scopri musica, notizie e sport.',
+      'Ascolta in diretta le radio di tutto il mondo, chatta con gli altri ascoltatori e gioca a Okey con gli amici su Mega Radio.',
     hero: 'Radio in Diretta Gratis da Tutto il Mondo',
   },
   ru: {
-    title: 'Бесплатное радио онлайн',
+    title: 'Радио в прямом эфире, чат и игры',
     description:
-      'Слушайте радиостанции со всего мира в прямом эфире бесплатно на Mega Radio. Выбирайте музыку, новости и спортивные передачи по стране или жанру.',
+      'Слушайте радиостанции со всего мира, общайтесь в чате с другими слушателями и играйте в Okey с друзьями на Mega Radio.',
     hero: 'Бесплатное живое радио со всего мира',
   },
   ar: {
-    title: 'راديو مباشر مجانًا عبر الإنترنت',
+    title: 'راديو مباشر ودردشة وألعاب',
     description:
-      'استمع مجانًا إلى محطات الراديو من حول العالم مباشرةً على Mega Radio. ابحث حسب البلد أو النوع واستمتع بالموسيقى والأخبار والرياضة وبرامج الحوار.',
+      'استمع إلى محطات إذاعية من حول العالم وتحدث مع مستمعين آخرين والعب أوكي مع أصدقائك على Mega Radio.',
     hero: 'راديو مباشر مجاني من حول العالم',
   },
   zh: {
-    title: '免费在线收听直播电台',
+    title: '在线电台直播、聊天与游戏',
     description:
-      '在 Mega Radio 免费收听世界各地的电台直播。按国家或类型查找电台，随时收听音乐、新闻、体育和谈话节目。',
+      '在 Mega Radio 收听世界各地的电台直播，与收听同一节目的听众聊天，还能和朋友一起玩 Okey。',
     hero: '来自世界各地的免费在线直播电台',
   },
   tr: {
-    title: 'Ücretsiz Canlı Radyo Dinle',
+    title: 'Canlı Radyo, Sohbet ve Oyunlar',
     description:
-      'Mega Radio ile dünyanın dört bir yanından canlı radyo yayınlarını ücretsiz dinleyin. Ülkeye veya türe göre müzik, haber ve spor kanallarını keşfedin.',
+      'Dünyanın dört bir yanından canlı radyo dinle, aynı yayını dinleyenlerle sohbet et ve arkadaşlarınla Okey oyna.',
     hero: 'Dünyanın Her Yerinden Ücretsiz Canlı Radyo',
   },
   ja: {
-    title: '無料で聴くインターネットラジオ',
+    title: 'ラジオの生放送・チャット・ゲーム',
     description:
-      'Mega Radio で世界各地のラジオを無料でライブ視聴。国やジャンルから放送局を探して、音楽、ニュース、スポーツ、トーク番組を楽しめます。',
+      'Mega Radio で世界中のラジオを聴きながら、同じ番組のリスナーとチャットしたり、友達と Okey を楽しんだりできます。',
     hero: '世界中の無料ライブラジオ',
   },
   ko: {
-    title: '무료 실시간 온라인 라디오',
+    title: '실시간 라디오, 채팅과 게임',
     description:
-      'Mega Radio에서 전 세계 라디오를 실시간으로 무료로 들어 보세요. 국가나 장르별로 방송국을 찾고 음악, 뉴스, 스포츠와 토크 프로그램을 즐겨 보세요.',
+      'Mega Radio에서 전 세계 라디오를 실시간으로 들으며 같은 방송을 듣는 사람들과 채팅하고 친구들과 Okey를 즐겨 보세요.',
     hero: '전 세계 무료 실시간 라디오',
   },
   hi: {
-    title: 'मुफ़्त ऑनलाइन लाइव रेडियो',
+    title: 'लाइव रेडियो, चैट और गेम',
     description:
-      'Mega Radio पर दुनिया भर के रेडियो स्टेशन मुफ़्त में लाइव सुनें। देश या शैली के अनुसार स्टेशन खोजें और संगीत, समाचार, खेल और बातचीत के कार्यक्रम सुनें।',
+      'Mega Radio पर दुनिया भर के रेडियो स्टेशन लाइव सुनें, दूसरे श्रोताओं से चैट करें और दोस्तों के साथ Okey खेलें।',
     hero: 'दुनिया भर से मुफ्त लाइव रेडियो',
   },
   he: {
-    title: 'רדיו חי בחינם באינטרנט',
+    title: 'רדיו בשידור חי, צ׳אט ומשחקים',
     description:
-      'האזינו בחינם לתחנות רדיו מכל העולם בשידור חי ב־Mega Radio. חפשו תחנות לפי מדינה או סגנון ותיהנו ממוזיקה, חדשות, ספורט ותוכניות אירוח.',
+      'האזינו לתחנות רדיו מכל העולם, שוחחו עם מאזינים אחרים ושחקו Okey עם חברים ב־Mega Radio.',
     hero: 'רדיו חי בחינם מכל העולם',
   },
 };
@@ -121,6 +103,25 @@ export function firstCatalogDescription(...values: (string | undefined)[]): stri
 export function getHomeSeoTemplate(language: string): HomeSeoEntry {
   return HOME_SEO_TEMPLATES[language] || HOME_SEO_TEMPLATES.en;
 }
+
+// These exact legacy UI labels are still delivered by the translation API.
+// Preserve custom titles from older installations without reviving the seeds.
+const legacyHomeLabels = new Set([
+  'راديو مباشر مجانًا عبر الإنترنت',
+  'Kostenlos Radio online hören',
+  'Free Live Radio Online',
+  'Radio en vivo gratis online',
+  'Radio en direct gratuite',
+  'רדיו חי בחינם באינטרנט',
+  'मुफ़्त ऑनलाइन लाइव रेडियो',
+  'Radio online gratis in diretta',
+  '無料で聴くインターネットラジオ',
+  '무료 실시간 온라인 라디오',
+  'Rádio ao vivo grátis online',
+  'Бесплатное радио онлайн',
+  'Ücretsiz Canlı Radyo Dinle',
+  '免费在线收听直播电台',
+]);
 
 /** Brand homepage metadata once, without shortening meaningful custom copy. */
 export function buildHomeSeoTitle(language: string, rawTitle?: string): string {
@@ -143,11 +144,10 @@ export function buildHomeSeo(
   dbTranslations?: Record<string, string>,
 ): { title: string; description: string; hero: string } {
   const tpl = getHomeSeoTemplate(language);
-  const dbTitle =
-    dbTranslations?.['meta_title']?.trim() ||
-    dbTranslations?.['hero_worlds_best_radio']?.trim();
+  const dbHero = dbTranslations?.hero_worlds_best_radio?.trim();
+  const customHero = dbHero && !legacyHomeLabels.has(dbHero) && !/\b120\b/u.test(dbHero) ? dbHero : undefined;
+  const dbTitle = dbTranslations?.meta_title?.trim() || customHero;
   const dbDescription = firstCatalogDescription(dbTranslations?.meta_description, dbTranslations?.home_page_description);
-  const dbHero = dbTranslations?.['hero_worlds_best_radio']?.trim();
 
   let description = dbDescription || tpl.description;
   if (description.length > 160) {

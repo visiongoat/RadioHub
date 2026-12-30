@@ -72,7 +72,7 @@ describe('one owner for the initial SSR head and subsequent navigation', () => {
   it('direct trending routes replace private metadata in all14 locales and restore private noindex on navigation back', () => {
     const view = render(<TrendingStations />);
     for (const language of SITEMAP_PRIORITY_LANGUAGES.universal14) {
-      for (const kind of ['favorites', 'trending', 'recommendations', 'favorites']) {
+      for (const kind of ['favorites', 'trending', 'games', 'recommendations', 'favorites']) {
         const path = `/${language}/${URL_TRANSLATIONS[language]?.[kind] || kind}`;
         const canonical = `https://themegaradio.com${path}`;
         const robots = kind === 'favorites' ? 'noindex, follow' : 'index, follow';
