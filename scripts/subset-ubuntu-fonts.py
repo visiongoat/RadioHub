@@ -12,6 +12,7 @@ from pathlib import Path
 
 from fontTools import subset
 from fontTools.ttLib import TTFont
+from fontTools.ttLib.woff2 import WOFF2FlavorData
 
 ROOT = Path(__file__).resolve().parents[1]
 FONT_DIR = ROOT / "artifacts/megaradio/public/fonts"
@@ -68,13 +69,21 @@ def verify(original: TTFont, candidate: TTFont, expected: set[int]) -> None:
         assert {record.FeatureTag for record in candidate[tag].table.FeatureList.FeatureRecord} <= original_features
 
 
+def font_filename(weight: int, name: str) -> str:
+    # Old CSS can keep fetching the original immutable asset.
+    if weight == 400 and name == "latin-ext":
+        return "ubuntu-400-latin-ext-v2.woff2"
+    suffix = "" if name == "remaining" else f"-{name}"
+    return f"ubuntu-{weight}{suffix}.woff2"
+
+
 def font_css(partitions: dict[str, set[int]], local: bool) -> str:
     faces = []
     for weight, local_name in ((400, "Ubuntu"), (500, "Ubuntu Medium"), (600, "Ubuntu SemiBold"), (700, "Ubuntu Bold")):
         asset_weight = 700 if weight == 600 else weight
         for name in (*SUBSETS, "remaining"):
-            suffix = "" if name == "remaining" else f"-{name}"
-            source = (f"local('{local_name}'), " if local else "") + f"url('/fonts/ubuntu-{asset_weight}{suffix}.woff2') format('woff2')"
+            filename = font_filename(asset_weight, name)
+            source = (f"local('{local_name}'), " if local else "") + f"url('/fonts/{filename}') format('woff2')"
             faces.append("@font-face {\n  font-family: 'Ubuntu';\n  src: " + source
                 + f";\n  font-weight: {weight};\n  font-display: swap;\n  unicode-range: {ranges(partitions[name])};\n}}")
     return "\n\n".join(faces)
@@ -99,7 +108,7 @@ def main() -> None:
         assert common_partitions == partitions, "Weights must keep identical Unicode ranges"
         outputs = []
         for name in SUBSETS:
-            target = FONT_DIR / f"ubuntu-{weight}-{name}.woff2"
+            target = FONT_DIR / font_filename(weight, name)
             if not args.check:
                 font = TTFont(source, recalcTimestamp=False)
                 options = subset.Options()
@@ -115,6 +124,10 @@ def main() -> None:
                 worker.populate(unicodes=partitions[name])
                 worker.subset(font)
                 font.flavor = "woff2"
+                # Avoid glyf/loca reconstruction on the regular extended Latin
+                # face that failed WOFF2 decoding in Google’s mobile renderer.
+                if weight == 400 and name == "latin-ext":
+                    font.flavorData = WOFF2FlavorData(transformedTables=set())
                 font.save(target)
             verify(original, TTFont(target, recalcTimestamp=False), partitions[name])
             outputs.append({"file": target.name, "bytes": target.stat().st_size, "unicodeCount": len(partitions[name])})

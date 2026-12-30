@@ -1,9 +1,22 @@
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import React from 'react';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { HeaderBrand } from '../src/components/layout/header-brand';
 
 describe('public header brand', () => {
+  it('preloads the rendered header asset in both public HTML shells', async () => {
+    const { container } = render(<HeaderBrand href="/tr" />);
+    const src = container.querySelector('img')!.getAttribute('src');
+    for (const file of ['../index.html', '../../api-server/src/index-web.ts']) {
+      const html = await readFile(resolve(import.meta.dirname, file), 'utf8');
+      const images = html.match(/<link[^>]+rel="preload"[^>]+as="image"[^>]*>/g) ?? [];
+      expect(images.filter(link => link.includes('href="' + src + '"'))).toHaveLength(1);
+      expect(images.join('')).not.toContain('href="/logo-icon.webp"');
+    }
+  });
+
   it.each(['/de', '/tr', '/en'])('keeps its localized home link for %s', (href) => {
     render(<HeaderBrand href={href} />);
     expect(screen.getByRole('link', { name: 'MegaRadio' })).toHaveAttribute('href', href);
