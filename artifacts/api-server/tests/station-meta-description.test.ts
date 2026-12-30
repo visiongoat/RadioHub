@@ -143,3 +143,26 @@ test('directory keys never replace an exact station identity', async () => {
   for (const slug of ['a','o','m','k','r','0-9','',null,'..']) assert.equal(stationAddress(slug, 'stored-id'),'stored-id');
   for (const slug of ['kral-fm','1','radio-a']) assert.equal(stationAddress(slug, 'stored-id'),slug);
 });
+
+test('long articles use a complete local summary on social cards and never leak a missing location', () => {
+  const en = { meta: 'Fixture Radio plays soul in an undefined location.', full: 'From an unknown location, listen now.' };
+  const tr = { meta: 'Fixture Radio müzik ve haber yayını yapar.', full: fullByLanguage.tr.repeat(9) };
+  const station = { name:'Fixture Radio', countryCode:'DE', state:'Berlin', descriptions: { en, tr } };
+  for (const lang of ['en', 'tr']) {
+    const tags = generateSeoTags('station', lang, {}, '/station/fixture-radio', 'https://themegaradio.com', station);
+    assert.equal(tags.ogDescription, tags.description);
+    assert.equal(tags.twitterDescription, tags.description);
+    if (lang === 'tr') assert.equal(tags.description, tr.meta);
+    else assert.match(tags.description, /Berlin, Germany/);
+  }
+  assert.equal(tr.full, fullByLanguage.tr.repeat(9));
+});
+
+test('article excerpts stop at complete sentences including Japanese text', () => {
+  for (const language of ['tr', 'de', 'ja']) {
+    const first = fullByLanguage[language];
+    const full = first + (language === 'ja' ? '' : ' ') + 'FM 99.1 ' + 'music '.repeat(40);
+    const station = { name:'Fixture Radio', descriptions: { [language]: { full } } };
+    assert.equal(getStationMetaDescription(station, language, {}), first);
+  }
+});
