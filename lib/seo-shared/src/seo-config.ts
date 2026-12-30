@@ -1670,7 +1670,18 @@ export function getLocalizedStationDescription(station: any, language: string, t
 // longer, use the same local summary as search instead of cutting the body.
 function stationCardDescription(station: any, language: string, translations: Record<string, string>) {
   const copy = getLocalizedStationDescription(station, language, translations);
-  return copy.length <= 160 ? copy : getStationMetaDescription(station, language, translations);
+  return copy.length <= 160 ? cleanStationSummaryTail(copy) : getStationMetaDescription(station, language, translations);
+}
+
+// Some imported summaries already end mid-sentence. Drop a short
+// unfinished tail after substantial copy, never a stand-alone label, a
+// frequency, or the end of a complete sentence. Editorial overrides are
+// applied separately by the renderer and never flow through this helper.
+function cleanStationSummaryTail(text: string): string {
+  if (text.length < 48 || text.length > 160) return text;
+  const tail = /([.!?؟।])\s+[\p{Lu}\p{Lo}][\p{L}\p{M}’'-]*(?:\s+[\p{L}\p{M}’'-]+){0,2}$/u.exec(text);
+  if (!tail || tail.index < 40 || tail[0].length > 32) return text;
+  return text.slice(0, tail.index + 1);
 }
 
 // A complete opening sentence is preferable to a fragment from the next
@@ -1744,12 +1755,12 @@ export function resolveStationMetaDescription(station: any, language: string, tr
   const full = cleanStoredStationFullDescription(typeof entry === 'string'
     ? cleanStoredStationMetaDescription(entry) : entry?.full);
   if (meta && !hasImportDebris(meta) && !englishCopy(station, language, meta)) {
-    return { text: meta, source: 'meta' };
+    return { text: cleanStationSummaryTail(meta), source: 'meta' };
   }
   if (full && !hasImportDebris(full) && !englishCopy(station, language, full) &&
       !isStationIdentityOnly(full, station.name)) {
     const excerpt = stationExcerpt(full);
-    if (excerpt) return { text: excerpt, source: 'full' };
+    if (excerpt) return { text: cleanStationSummaryTail(excerpt), source: 'full' };
   }
   if (meta || full) {
     const place = stationPlace(station, language);
