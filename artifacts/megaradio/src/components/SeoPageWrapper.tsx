@@ -1,3 +1,5 @@
+import { GameSessionTitle, useSessionHead } from '@/games/session-head';
+import { hasGameSessionParams } from '@workspace/seo-shared/game-paths';
 import { useLayoutEffect, useMemo, type ComponentProps } from 'react';
 import { useQuery } from "@tanstack/react-query";
 import { useSeoRouting } from "@/hooks/useSeoRouting";
@@ -53,6 +55,7 @@ export function SeoPageWrapper({ children, pageType = 'home' }: SeoPageWrapperPr
   const historyState = useHistoryState<unknown>();
   const search = useSearch();
   
+  const { inSession, setTitle } = useSessionHead();
   const routePath = (englishPath || '').split(/[?#]/)[0];
   const isStationDetail = /^\/station\/[^/]+\/?$/.test(routePath);
   const isGenrePage = /^\/genres(?:\/|$)/.test(routePath);
@@ -65,6 +68,9 @@ export function SeoPageWrapper({ children, pageType = 'home' }: SeoPageWrapperPr
   const fullUrl = (isDirectory || isLegacyGuideCandidate || isStationDetail) && typeof window !== 'undefined'
     ? window.location.pathname + window.location.search
     : `${location}${search ? `?${search}` : ''}`;
+  // The head service only needs the private/public distinction, never an invitation token.
+  const seoUrl = /^\/games(?:\/|$)/.test(routePath) && hasGameSessionParams(fullUrl)
+    ? location + '?session=private' : fullUrl;
   const ssrHeadAlreadyCorrect = preserveInitialSsrHead(fullUrl);
   const hasStationOrigin = isStationNavigationPath(location) && !getRetiredLocaleFromPath(location)
     && !!readStationOrigin(historyState, location);
@@ -85,11 +91,11 @@ export function SeoPageWrapper({ children, pageType = 'home' }: SeoPageWrapperPr
   // Fetch SEO data from server using FULL URL with country code.
   // slim=1 omits dictionaries; only exact catalog routes include the bounded DTO.
   const query = useQuery<SeoPagePayload, Error>({
-    queryKey: ['/api/seo/page-data', fullUrl, currentLanguage],
+    queryKey: ['/api/seo/page-data', seoUrl, currentLanguage],
     enabled: (isDirectory || isLegacyGuideCandidate || !ssrHeadAlreadyCorrect || hasStationOrigin) && directoryLanguageReady,
     placeholderData: undefined,
     queryFn: async ({ signal }) => {
-      const response = await fetch(`/api/seo/page-data?url=${encodeURIComponent(fullUrl)}&slim=1`, { signal });
+      const response = await fetch(`/api/seo/page-data?url=${encodeURIComponent(seoUrl)}&slim=1`, { signal });
       if (!response.ok && !(((isDirectory || isBlog || acceptsUnavailable) && response.status === 404) || (acceptsUnavailable && response.status === 410))) {
         throw new Error(`SEO page data unavailable (${response.status})`);
       }
@@ -133,11 +139,11 @@ export function SeoPageWrapper({ children, pageType = 'home' }: SeoPageWrapperPr
       <StationDirectoryContext.Provider value={{ active: isDirectory, language: currentLanguage, query }}>
         {/* Never replace a complete SSR head with homepage translation keys or
             the previous route's tags while the current request is pending. */}
-        {applyCurrentHead && seoData?.seoTags && (hasStationOrigin
+        {!inSession && applyCurrentHead && seoData?.seoTags && (hasStationOrigin
           ? <StationOriginSeoHead key={fullUrl} seoData={seoData.seoTags} structuredData={structuredData}
               clearCanonical={clearCanonical} historyState={historyState} location={location} />
           : <SeoHead key={fullUrl} seoData={seoData.seoTags} structuredData={structuredData} clearCanonical={clearCanonical} />)}
-        {children}
+        <GameSessionTitle.Provider value={setTitle}>{children}</GameSessionTitle.Provider>
       </StationDirectoryContext.Provider>
     </ServerSeoHeadContext.Provider>
   );

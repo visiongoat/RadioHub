@@ -1,3 +1,4 @@
+import { hasGameSessionParams } from '@workspace/seo-shared/game-paths';
 import { listenForPagePublications } from './services/page-publication';
 import { retiredDiscoveryPage, removedPageHtml } from './seo/retired-discovery';
 import { retiredStationRedirect } from './seo/retired-station-redirect';
@@ -671,6 +672,7 @@ app.use('/api/stream', forwardApiRequest(streamServiceProxy));
     const isTermsPage = SEO_PRECOMPILED_REGEX.termsPage.test(cleanUrlForMatching);
     const isApplicationsPage = SEO_PRECOMPILED_REGEX.applicationsPage.test(cleanUrlForMatching);
     const isGamesPage = SEO_PRECOMPILED_REGEX.gamesPage.test(cleanUrlForMatching);
+    const privateGame = isGamesPage && hasGameSessionParams(url);
     const isUsersPage = SEO_PRECOMPILED_REGEX.usersPage.test(cleanUrlForMatching);
     const isBlogPage = SEO_PRECOMPILED_REGEX.blogPage.test(cleanUrlForMatching);
     const isDiscoveryPage = SEO_PRECOMPILED_REGEX.discoveryPage.test(cleanUrlForMatching);
@@ -692,6 +694,10 @@ app.use('/api/stream', forwardApiRequest(streamServiceProxy));
     // are filtered out by `isSeoEligiblePage === false` and still hit the
     // SPA fallback as before.
     if (!isSeoEligiblePage) {
+      // A room is never a page. Keep the existing static game assets accessible.
+      if (!/\.[^/]+$/.test(decodedPath) && getLanguageFromPath(req.path).cleanPath.startsWith('/games/')) {
+        return sendSeoNotFound(res, removedPageHtml(req.path, 404));
+      }
       // Non-SEO SPA shells (profile, settings, admin, etc.) have no real
       // content — mark noindex so Googlebot doesn't file them as soft-404s.
       res.setHeader('X-Robots-Tag', 'noindex, follow');
@@ -735,7 +741,7 @@ app.use('/api/stream', forwardApiRequest(streamServiceProxy));
     // Legacy editions require a current station identity. The independent
     // HTML cache can outlive page metadata and cannot prove that identity.
     const retiredStation = isStationPage && getRetiredLocaleFromPath(req.path);
-    const cachedHtml = parsedPage.valid && !legacyGuideCandidate && !retiredStation ? performanceCache.getSeoHtml(seoHtmlKey) : undefined;
+    const cachedHtml = !privateGame && parsedPage.valid && !legacyGuideCandidate && !retiredStation ? performanceCache.getSeoHtml(seoHtmlKey) : undefined;
     if (cachedHtml) {
       // Cache-HIT junk guard: a station URL whose pageData cache reports
       // stationIsJunk must serve 410 even if a stale SSR HTML is still in
@@ -1009,7 +1015,7 @@ app.use('/api/stream', forwardApiRequest(streamServiceProxy));
 
         // Only complete, current documents may enter the HTML cache.
         const stationDbError = !!seoData.pageData?.stationDbError;
-        if (generation === performanceCache.seoCacheGeneration && !legacyGuideCandidate && !retiredStation && !stationNotFound && !stationDbError) {
+        if (!privateGame && generation === performanceCache.seoCacheGeneration && !legacyGuideCandidate && !retiredStation && !stationNotFound && !stationDbError) {
           performanceCache.setSeoHtml(seoHtmlKey, htmlContent, 'bot', sourceExpiresAt);
         }
         // Soft-404 guard (2026-05-15): when the SSR resolves to "not
@@ -1029,7 +1035,7 @@ app.use('/api/stream', forwardApiRequest(streamServiceProxy));
         res.status(stationNotFound ? 404 : 200).set({
           'Content-Type': 'text/html',
           // Same revalidation policy as the HTML cache-HIT branch.
-          'Cache-Control': (stationNotFound || stationDbError)
+          'Cache-Control': (privateGame || stationNotFound || stationDbError)
             ? 'no-store'
             : HTML_CACHE_CONTROL,
           'X-SEO-Cache': 'MISS'
