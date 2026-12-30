@@ -167,7 +167,19 @@ test(
       assert.equal(updated.get('p2')?.stats.canak?.jokerWins, 1)
       assert.equal(updated.get('p2')?.stats.classic?.points, 0)
       assert.equal(updated.get('p1')?.stats['101']?.country, 'TR')
-      await assert.rejects(() => settleHand(randomUUID(), '101', [players[0], null, null, null], 0))
+      await db.query("INSERT INTO users VALUES('solo','solo',true,'active',NULL)")
+      const solo = [null, null, { id: 'solo', country: 'AT' }, null]
+      for (const mode of ['classic', '101', 'canak'] as const) {
+        const id = randomUUID()
+        const attempts = await Promise.all([settleHand(id, mode, solo, 2), settleHand(id, mode, solo, 2)])
+        assert.deepEqual(attempts.filter(Boolean), [[0, 0, 2, 0]])
+        assert.deepEqual(await settleHand(randomUUID(), mode, solo, 0), [0, 0, 0, 0])
+        assert.deepEqual(await settleHand(randomUUID(), mode, solo, -1), [0, 0, 0, 0])
+        assert.deepEqual((await rankings(seasonKey())).get('solo')?.stats[mode], {
+          country: 'AT', points: 2, games: 3, wins: 1, jokerWins: 0, bowls: 0,
+        })
+      }
+      await assert.rejects(() => settleHand(randomUUID(), '101', [null, null, null, null], 0))
       await assert.rejects(() => settleHand(randomUUID(), '101', [players[0], null, players[0], null], 0))
       await assert.rejects(() => settleHand(randomUUID(), '101', players.slice(1), 0))
       await db.query(`UPDATE users SET source='{"isActive":false}' WHERE id='p2'`)

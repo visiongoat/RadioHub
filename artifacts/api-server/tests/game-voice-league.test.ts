@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { seatIce } from '../src/games/voice'
-import { leagueChanges, leagueParticipants } from '../src/games/leagueQueue'
+import { leagueChanges, leagueParticipants, leagueWinPoints } from '../src/games/leagueQueue'
 
 test('Frekans counts a member playing three bots, never a guest, idle or practice player', () => {
   const members = leagueParticipants(
@@ -11,10 +11,28 @@ test('Frekans counts a member playing three bots, never a guest, idle or practic
   const seats = members.map((m) => m?.id ?? null)
   assert.deepEqual(leagueChanges(seats, 0, 'frekans'), [4, 0, 0, 0])
   assert.deepEqual(leagueChanges(seats, 3, 'frekans'), [0, 0, 0, 0])
-  assert.equal(leagueChanges(seats, 0, 'classic'), null)
+  assert.equal(leagueWinPoints('classic', 1, 3), 0)
   assert.equal(leagueChanges([null, null, null, null], 0, 'frekans'), null)
   assert.equal(leagueChanges(['a', 'a', null, null], 1, 'frekans'), null)
 })
+
+for (const mode of ['classic', '101', 'canak']) {
+  test(mode + ' scores one member against three bots and preserves multiplayer awards', () => {
+    const solo = [null, 'a', null, null]
+    assert.equal(leagueWinPoints(mode, 0, 1), 0)
+    assert.equal(leagueWinPoints(mode, 1, 2), 0)
+    assert.equal(leagueWinPoints(mode, 1, 1), 2)
+    assert.deepEqual(leagueChanges(solo, 1, mode), [0, 2, 0, 0])
+    assert.deepEqual(leagueChanges(solo, 2, mode), [0, 0, 0, 0])
+    assert.deepEqual(leagueChanges(solo, -1, mode), [0, 0, 0, 0])
+    assert.deepEqual(leagueChanges(['a', null, 'b', null], 2, mode), [-4, 0, 4, 0])
+    assert.deepEqual(leagueChanges(['a', 'b', 'c', null], 1, mode), [-4, 8, -4, 0])
+    assert.deepEqual(leagueChanges(['a', 'b', 'c', 'd'], 3, mode), [-4, -4, -4, 12])
+    assert.equal(leagueChanges([null, null, null, null], 0, mode), null)
+    assert.equal(leagueChanges(['a', 'a', null, null], 0, mode), null)
+    assert.equal(leagueChanges(solo, 4, mode), null)
+  })
+}
 
 test('temporary cloud voice credentials are cached per seat, renewed, and exclude STUN and blocked ports', async (t) => {
   const backup = { ...process.env }

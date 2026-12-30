@@ -14,7 +14,7 @@ import {
   storeOffer,
   type Offer,
 } from './friendInvites'
-import { leagueParticipants, leagueQueue } from './leagueQueue'
+import { leagueParticipants, leagueQueue, leagueWinPoints, soloOkeyWin } from './leagueQueue'
 import { dealCards, cardView, playCards, type CardHand } from './frekans'
 import { seatIce, relaySignal, voiceLoad } from './voice'
 import { checkpoints, seatKey } from './checkpoints'
@@ -317,7 +317,9 @@ function scoringSeats(r: Room) {
     r.seats.map((q) => q?.user ?? null),
     r.acted,
   )
-  return members.filter(Boolean).length >= (r.game.mode === 'frekans' ? 1 : 2) ? members : null
+  return leagueWinPoints(r.game.mode, members.filter(Boolean).length, r.seats.filter(Boolean).length)
+    ? members
+    : null
 }
 function publish(r: Room) {
   publishWatch(r)
@@ -674,6 +676,7 @@ export function gameSockets(
       league: {
         month: season,
         mixedLeague: true,
+        soloOkeyWin,
         openLeague: true,
         cardLeague: true,
         waiting,

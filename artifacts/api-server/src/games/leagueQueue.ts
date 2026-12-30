@@ -1,11 +1,23 @@
 // Shared by the preview and API (tools/frekans/export-server.cjs).
+// Set MEGA_OKEY_SOLO_LEAGUE=0 to restore the two-member minimum for future hands.
+export const soloOkeyWin = process.env.MEGA_OKEY_SOLO_LEAGUE === '0' ? 0 : 2
+
+export function leagueWinPoints(mode: string, members: number, occupied = members) {
+  if (members < 1 || members > 4) return 0
+  if (members > 1) return 4 * (members - 1)
+  if (mode === 'frekans') return 4
+  // A guest, private member or idle player must never be treated as a bot.
+  return occupied === 1 && (mode === 'classic' || mode === '101' || mode === 'canak') ? soloOkeyWin : 0
+}
+
 // Keep the four physical seat indices, including null for each bot. The
 // server computes the result. A bot win counts as a hand but costs no points.
 export function leagueChanges(ids: (string | null)[], winner: number, mode: string = 'classic') {
   const members = ids.filter((id): id is string => id !== null)
+  const winPoints = leagueWinPoints(mode, members.length)
   if (
     ids.length !== 4 ||
-    members.length < (mode === 'frekans' ? 1 : 2) ||
+    !winPoints ||
     members.some((id) => !id) ||
     new Set(members).size !== members.length ||
     !Number.isInteger(winner) ||
@@ -15,7 +27,7 @@ export function leagueChanges(ids: (string | null)[], winner: number, mode: stri
     return null
   return ids.map((id, seat) => {
     if (!id || !ids[winner]) return 0
-    return seat === winner ? 4 * Math.max(1, members.length - 1) : -4
+    return seat === winner ? winPoints : -4
   })
 }
 
