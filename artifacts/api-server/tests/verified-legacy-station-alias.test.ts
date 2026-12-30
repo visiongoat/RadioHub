@@ -272,3 +272,26 @@ test('excluded and numeric exact owners cannot fall through to another station s
     assert.equal(getRedirectableStationSlug('legitimate-alias'), 'valid-fm');
   }
 });
+
+test('shared historic aliases never redirect by row order, including after a warm refresh', async () => {
+  const sources = ['north', 'south', 'west'].map(slug => ({
+    _id: slug, name: slug + ' FM', slug, slugAliases: ['shared-fm', slug + '-old', slug + '-old'],
+    url: 'https://stream.example.invalid/live', lastCheckOk: true, noIndex: false,
+  }));
+  for (const owners of [sources.slice(0, 2), sources, [...sources].reverse()]) {
+    slugRows = owners;
+    await loadSlugExistence();
+    assert.equal(hasStationSlug('shared-fm'), true);
+    assert.equal(getCanonicalStationSlug('SHARED-FM'), null);
+    assert.equal(getRedirectableStationSlug('shared-fm'), null);
+    assert.equal(getCanonicalStationSlug('north-old'), 'north');
+    const path = '/en/station/shared-fm';
+    let delegated = false;
+    await urlRedirectMiddleware({ path, originalUrl: path, query: {}, headers: {}, method: 'GET' } as any,
+      { setHeader() {}, redirect() { assert.fail('ambiguous 301'); } } as any, () => { delegated = true; });
+    assert.equal(delegated, true);
+  }
+  slugRows = [sources[0]];
+  await loadSlugExistence();
+  assert.equal(getCanonicalStationSlug('shared-fm'), 'north');
+});

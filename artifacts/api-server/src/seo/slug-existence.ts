@@ -133,6 +133,9 @@ export async function loadSlugExistence(): Promise<void> {
 
     const nextStations = new Set<string>();
     const nextAliasMap = new Map<string, AliasInfo>();
+    // Keep multi-owner keys out of both redirect shortcuts until the next
+    // complete refresh. They remain known URLs so SSR can check the database.
+    const sharedAliases = new Set<string>();
     const nextRedirectableStations = new Set<string>();
     const repairTargets = new Set(verifiedLegacyStationAliases.map(([, target]) => target));
     const nextRepairTargets = new Map<string, AliasInfo>();
@@ -168,10 +171,18 @@ export async function loadSlugExistence(): Promise<void> {
           nextStations.add(aliasLower);
           // Only store entries where the alias actually differs from the
           // canonical — saves memory and short-circuits the no-op case.
-          if (aliasLower !== canonical) {
-            nextAliasMap.set(aliasLower, info);
-            if (isJunk) junkAliasCount++;
+          if (aliasLower === canonical || sharedAliases.has(aliasLower)) continue;
+          const previous = nextAliasMap.get(aliasLower);
+          if (previous) {
+            if (previous.canonical !== canonical) {
+              sharedAliases.add(aliasLower);
+              nextAliasMap.delete(aliasLower);
+              if (previous.junk) junkAliasCount--;
+            }
+            continue;
           }
+          nextAliasMap.set(aliasLower, info);
+          if (isJunk) junkAliasCount++;
         }
       } else if (Array.isArray(doc.slugAliases)) {
         for (const a of doc.slugAliases) {

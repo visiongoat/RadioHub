@@ -1666,6 +1666,26 @@ export function getLocalizedStationDescription(station: any, language: string, t
   return getStationMetaDescription(station, language, translations);
 }
 
+// The renderer limits social copy to 160 characters. If the article is
+// longer, use the same local summary as search instead of cutting the body.
+function stationCardDescription(station: any, language: string, translations: Record<string, string>) {
+  const copy = getLocalizedStationDescription(station, language, translations);
+  return copy.length <= 160 ? copy : getStationMetaDescription(station, language, translations);
+}
+
+// A complete opening sentence is preferable to a fragment from the next
+// sentence. Avoid splitting decimals, initials or CJK punctuation.
+function stationExcerpt(full: string) {
+  if (full.length <= 145) return full;
+  const ends = /[。！？।]|[.!?؟](?=\s|$)/gu;
+  let end = 0;
+  for (const match of full.slice(0, 146).matchAll(ends)) {
+    if (match.index < 145) end = match.index + 1;
+  }
+  if (end >= 35 || (end >= 12 && /[。！？]/u.test(full[end - 1]))) return full.slice(0, end);
+  return truncateAtWordBoundary(full, 145);
+}
+
 function cleanStoredStationMetaDescription(value: unknown): string {
   return typeof value === 'string' ? value
     .replace(/^\s*\[TRANSLATED\s+META[^\]]*\]\s*/i, '')
@@ -1684,6 +1704,9 @@ function cleanStoredStationFullDescription(value: unknown): string {
 // Suppress import instructions, technical stream labels and known sales
 // boilerplate in head tags only. Never edit the catalogue or a reviewed page.
 function hasImportDebris(text: string) {
+  // Legacy imports sometimes inserted a literal missing-value token or
+  // stopped at a dangling separator. Fall back to the station's own facts.
+  if (/\b(?:undefined|null|nan)\b|(?:unknown|unspecified|undisclosed) (?:location|country)|bilinmeyen (?:bir )?(?:konum|ülke)|unbekannten? (?:ort|land)|[—–|]\s*$|nihai adresinizdir|geniş bir ses yelpazesini takdir|çeşitli genel içerik|diverse mix of general content/iu.test(text)) return true;
   return /(?:^\[[^\]]{0,85}(?:DESCRIPTION|TRANSLATED|SEO META|chars|characters)[^\]]*\]|<[^>]+>|\{\{|https?:\/\/|\|\s*(?:mp3|aac|ogg|flac)\b|yüksek ses kalitesi için doğru adres|çeşitliliği ve ses kalitesini yaşayın|en iyi radyo istasyonu[.!]|high-quality sound and exciting content)/iu.test(text);
 }
 
@@ -1723,7 +1746,7 @@ export function resolveStationMetaDescription(station: any, language: string, tr
   }
   if (full && !hasImportDebris(full) && !englishCopy(station, language, full) &&
       !isStationIdentityOnly(full, station.name)) {
-    return { text: truncateAtWordBoundary(full, 145), source: 'full' };
+    return { text: stationExcerpt(full), source: 'full' };
   }
   if (meta || full) {
     const place = stationPlace(station, language);
@@ -2195,7 +2218,7 @@ export function generateSeoTags(
         generateLocalizedStationTitle(stationData, language, translations) :
         'Listen Live Radio Station - Mega Radio',
       ogDescription: isStationInformationPage(stationData) ? getStationInformationCopy(language, stationData.name).description : stationData ?
-        getLocalizedStationDescription(stationData, language, translations) :
+        stationCardDescription(stationData, language, translations) :
         'Listen to live radio stations online with Mega Radio.',
       ogImage: stationData?.logoAssets?.webp512 || stationData?.logoAssets?.webp256 || stationData?.favicon || undefined,
       ogType: 'music.radio_station',
