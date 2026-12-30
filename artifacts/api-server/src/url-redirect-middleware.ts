@@ -224,6 +224,9 @@ function detectLanguageFromRequest(req: Request): string {
 export async function urlRedirectMiddleware(req: Request, res: Response, next: NextFunction): Promise<void> {
   const urlPath = req.path;
   if (/^\/pay\/?$/.test(urlPath)) return next();
+  // Editor language belongs to the selected template, not the public
+  // document language. Do not translate admin deep links on reload.
+  if (urlPath === '/admin' || urlPath.startsWith('/admin/')) return next();
 
   // Skip static assets, API routes, and special paths
   if (

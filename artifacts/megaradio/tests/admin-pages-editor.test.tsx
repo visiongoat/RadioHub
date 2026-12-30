@@ -19,7 +19,7 @@ it('uses the stored identity before considering the name for a station link', ()
 });
 
 it('validates the draft and keeps publication a separate, scoped action', async () => {
-  window.history.replaceState({}, '', '/admin/pages/station?lang=tr&country=AT');
+  window.history.replaceState({}, '', '/admin/pages/station?locale=tr&country=AT');
   const calls: any[] = [];
   vi.stubGlobal(
     'fetch',
@@ -136,6 +136,7 @@ it('inspects the selected station across languages without mistaking a draft or 
   expect(screen.getByText('From full description')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: /Türkçe/ }));
   expect(await screen.findByText('Preview draft')).toBeInTheDocument();
+  expect(window.location.search).toBe('?locale=tr&preview=1&sample=radio-alpen-de');
   fireEvent.click(screen.getByText('Preview draft'));
   expect(await screen.findByText('Draft title')).toBeInTheDocument();
   expect(screen.queryByText('Canonical')).not.toBeInTheDocument();

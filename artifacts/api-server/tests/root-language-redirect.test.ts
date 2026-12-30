@@ -104,3 +104,17 @@ test('explicit legacy lang query remains URL canonicalization, not automatic pre
   assert.equal(response.status, 301);
   assert.equal(response.headers.get('location'), '/am?utm_source=test');
 });
+
+test('admin deep links preserve the template locale, station and preview on reload', async () => {
+  for (const language of ACTIVE_SITEMAP_LANGUAGES) {
+    for (const key of ['lang', 'locale']) {
+      const url = baseUrl + '/admin/pages/station?' + key + '=' + language + '&preview=1&sample=kral-fm';
+      const response = await fetch(url, { redirect: 'manual' });
+      assert.equal(response.status, 204, url);
+      assert.equal(response.headers.get('location'), null);
+    }
+  }
+  const station = await fetch(baseUrl + '/station/kral-fm?lang=tr', { redirect: 'manual' });
+  assert.equal(station.status, 301);
+  assert.match(station.headers.get('location')!, /^\/tr\/(?:station|istasyon)\/kral-fm$/);
+});
