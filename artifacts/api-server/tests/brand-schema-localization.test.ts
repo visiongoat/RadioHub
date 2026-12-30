@@ -30,8 +30,19 @@ for (const code of ACTIVE_SITEMAP_LANGUAGES) {
   test(`${code}: station SSR auxiliary prose has a same-language fallback`, () => {
     const copy = getStationPageCopy(code);
     assert.match(copy.intro, /\{station_name\}/);
-    assert.doesNotMatch(copy.outro, /24\/7/);
-    for (const value of Object.values(copy)) assert.ok(value.trim());
+    const { outro, ...labels } = copy;
+    assert.equal(outro, '', 'do not append the general homepage description to every station');
+    for (const value of Object.values(labels)) assert.ok(value.trim());
+    const legacy = getStationPageCopy(code, {
+      seo_station_intro_sentence: 'Listen to {STATION_NAME} in 120+ countries.',
+      default_station_about: '{station_name} online in HD',
+      seo_station_outro_sentence: '{STATION} and 60,000+ stations',
+      station_additional_info: 'Play games on Mega Radio.',
+    });
+    assert.equal(legacy.intro, copy.intro);
+    assert.equal(legacy.outro, '');
+    assert.equal(getStationPageCopy(code, {seo_station_outro_sentence: '{STATION} · {COUNTRY}'}).outro,
+      '{STATION} · {COUNTRY}');
     if (code !== 'en') {
       assert.notEqual(copy.about, getStationPageCopy('en').about);
       assert.notEqual(copy.information, getStationPageCopy('en').information);

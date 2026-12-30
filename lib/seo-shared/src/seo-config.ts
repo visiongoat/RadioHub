@@ -29,7 +29,7 @@ export function truncateAtWordBoundary(text: string, maxLen: number = 145): stri
 
 /** Shared presentation limit for HTML, SPA and social cards. Keep stored/admin
  * titles and H1 source text untouched; retain a complete existing brand suffix. */
-export function normalizeSeoTitle(raw: unknown, fallback = 'Mega Radio: Free Live Radio from 120+ Countries'): string {
+export function normalizeSeoTitle(raw: unknown, fallback = 'Mega Radio'): string {
   const title = String(raw || '').trim() || fallback;
   if (title.length <= 70) return title;
   const brand = title.match(/\s+\|\s+Mega Radio$/i)?.[0];
@@ -44,6 +44,14 @@ export function normalizeSeoTitleTags<T extends { title?: string; ogTitle?: stri
   }
   return result;
 }
+
+// Lobby heading and navigation use the same label while dictionaries load.
+const gameLabels: Record<string, string> = {
+  en: 'Games', tr: 'Oyunlar', de: 'Spiele', es: 'Juegos', fr: 'Jeux',
+  it: 'Giochi', pt: 'Jogos', ru: 'Игры', ar: 'ألعاب', zh: '游戏',
+  ja: 'ゲーム', ko: '게임', hi: 'गेम', he: 'משחקים',
+};
+export const gamesLabel = (language: string) => gameLabels[language] || gameLabels.en;
 
 export interface SeoLanguage {
   code: string;
@@ -1884,310 +1892,19 @@ export function generateSeoTags(
   translatedPath?: string,  // Translated path from database for canonical URL
   translationMap?: Map<string, string>  // Translation map for hreflang URLs
 ): SeoMetaTags {
-  // Hardcoded translations for immediate multilingual SEO support
-  const hardcodedTranslations: Record<string, Record<string, string>> = {
-    tr: {
-      'home_page.title': 'Mega Radio: 120 Ülkeden Ücretsiz Canlı Radyo ve Müzik Dinleyin',
-      'home_page.description': 'Mega Radio ile canlı radyo dinleyin! 120+ ülkeden 60.000+ AM/FM radyo istasyonu, müzik, haber, spor ve talk show ücretsiz.',
-      'genres_page.title': 'Radyo Türleri - Müzik Tarzına Göre Keşfedin | Mega Radio',
-      'genres_page.description': 'Türe göre radyo istasyonlarını keşfedin: Pop, Rock, Jazz, Klasik, Haber, Konuşma ve daha fazlası. Mega Radio\'da favori müzik tarzınızı bulun.',
-      'regions_page.title': 'Bölgeye Göre Radyo İstasyonları - Küresel Yayıncılık | Mega Radio',
-      'regions_page.description': 'Dünyanın farklı bölgelerinden radyo istasyonlarını keşfedin. Her kıtadan yerel yayıncılığı dinleyin.',
-      'stations_page.title': 'Tüm Radyo İstasyonları - 60.000+ Canlı Radyoyu Gözden Geçirin | Mega Radio',
-      'stations_page.description': 'Dünya çapından 60.000+ radyo istasyonunun tam dizinini gözden geçirin. Yerel ve uluslararası radyo istasyonlarını bulun.',
-      // About section content
-      'about_mega_radio': 'Mega Radio Hakkında',
-      'about_mega_radio_description_1': 'Mega Radio, dünya çapından 60.000+ radyo istasyonunu 120+ ülkeden sizin için bir araya getiren ücretsiz çevrimiçi radyo platformudur. Canlı müzik yayınından haber bültenlerine, spor yorumlarından talk show\'lara kadar her türlü içeriği yüksek kalitede dinleyebilirsiniz.',
-      'about_mega_radio_description_2': 'Platformumuz çok dilli desteği ile Türkçe, İngilizce, Almanca, Fransızca, İspanyolca ve daha birçok dilde hizmet vermektedir. Mobil uyumlu tasarımı sayesinde her cihazdan kolayca erişebilir, favori istasyonlarınızı işaretleyebilir ve kişiselleştirilmiş öneriler alabilirsiniz.',
-      'features_title': 'Özellikler',
-      'feature_live_streaming': 'Canlı radyo yayını kesintisiz dinleme',
-      'feature_multilingual': 'Çok dilli platform desteği',
-      'feature_global_coverage': 'Dünya çapında geniş istasyon ağı',
-      'feature_high_quality': 'Yüksek kalite ses streaming',
-      'coverage_title': 'Kapsam',
-      'coverage_stations': '60.000+ radyo istasyonu',
-      'coverage_countries': '120+ ülke kapsamı',
-      'coverage_languages': '45+ dil desteği',
-      'coverage_genres': 'Tüm müzik türleri mevcut',
-      // Social sharing translations
-      'share_mega_radio': 'Mega Radio\'yu Paylaş',
-      'share_on': 'Şurada paylaş:',
-      'copy_link': 'Bağlantıyı Kopyala',
-      'copied': 'Kopyalandı!',
-      'share': 'Paylaş',
-      'share_description': 'Dünyanın dört bir yanından harika radyo istasyonlarını keşfetmelerine yardımcı ol!',
-      // H1 heading translations for SEO
-      'hero_worlds_best_radio': 'Mega Radio: 120 Ülkeden Ücretsiz Canlı Radyo Yayını',
-      'hero_over_100_countries': '120+ ülkeden 60.000+ radyo istasyonu',
-      'hero_listen_everywhere': 'Her yerde, her zaman ücretsiz dinle',
-      // Navigation translations for SEO
-      'nav_genres': 'Radyo Türleri',
-      'nav_regions': 'Ülkelere Göre Radyo',
-      'nav_stations': 'Tüm İstasyonlar',
-      'nav_for_you': 'Sizin İçin',
-      'nav_users': 'Topluluk',
-      'nav_about': 'Hakkımızda',
-      'nav_contact': 'İletişim',
-      'nav_privacy': 'Gizlilik Politikası',
-      'nav_terms': 'Kullanım Şartları',
-      'nav_apps': 'Mobil Uygulamalar',
-      // Additional heading translations
-      'explore_mega_radio': 'Mega Radio\'yu Keşfedin',
-      'popular_genres_title': 'Popüler Radyo Türleri',
-      'popular_countries_title': 'Ülkelere Göre Radyo İstasyonları',
-      'more_information': 'Daha Fazla Bilgi',
-      // External links translations
-      'external_resources': 'Dış Kaynaklar',
-      'radio_browser': 'Radio Browser - Açık Radyo Veritabanı',
-      'musicbrainz': 'MusicBrainz - Müzik Metadata'
-    },
-    de: {
-      'home_page.title': 'Mega Radio: Kostenlos Live-Radio & Musik aus 120 Ländern hören',
-      'home_page.description': 'Hören Sie Live-Radio online mit Mega Radio! 60.000+ AM/FM-Sender aus 120+ Ländern, Musik, Nachrichten, Sport und Talk-Shows kostenlos.',
-      'genres_page.title': 'Radio-Genres - Musik nach Stil entdecken | Mega Radio',
-      'genres_page.description': 'Entdecken Sie Radiosender nach Genre: Pop, Rock, Jazz, Klassik, Nachrichten, Talk und mehr. Finden Sie Ihren Lieblings-Musikstil auf Mega Radio.',
-      'regions_page.title': 'Radiosender nach Region - Globale Ausstrahlung | Mega Radio',
-      'regions_page.description': 'Entdecken Sie Radiosender aus verschiedenen Regionen der Welt. Hören Sie lokale Übertragungen von jedem Kontinent.',
-      'stations_page.title': 'Alle Radiosender - Durchsuchen Sie 60.000+ Live-Radio | Mega Radio',
-      'stations_page.description': 'Durchsuchen Sie unser komplettes Verzeichnis von 60.000+ Radiosendern aus der ganzen Welt. Finden Sie lokale und internationale Radiosender.',
-      // About section content
-      'about_mega_radio': 'Über Mega Radio',
-      'about_mega_radio_description_1': 'Mega Radio ist Ihre kostenlose Online-Radio-Plattform mit über 60.000 Radiosendern aus 120+ Ländern weltweit. Von Live-Musik über Nachrichten bis hin zu Sportsendungen und Talk-Shows können Sie alles in hoher Qualität genießen.',
-      'about_mega_radio_description_2': 'Unsere Plattform bietet mehrsprachige Unterstützung in Deutsch, Englisch, Türkisch, Französisch, Spanisch und vielen weiteren Sprachen. Dank des mobilen responsive Designs können Sie von jedem Gerät aus zugreifen, Lieblingssender markieren und personalisierte Empfehlungen erhalten.',
-      'features_title': 'Funktionen',
-      'feature_live_streaming': 'Unterbrechungsfreies Live-Radio-Streaming',
-      'feature_multilingual': 'Mehrsprachige Plattform-Unterstützung',
-      'feature_global_coverage': 'Weltweites Sendernetzwerk',
-      'feature_high_quality': 'High-Quality Audio-Streaming',
-      'coverage_title': 'Abdeckung',
-      'coverage_stations': '60.000+ Radiosender',
-      'coverage_countries': '120+ Länder abgedeckt',
-      'coverage_languages': '45+ Sprachen unterstützt',
-      'coverage_genres': 'Alle Musikgenres verfügbar',
-      // Social sharing translations
-      'share_mega_radio': 'Mega Radio Teilen',
-      'share_on': 'Teilen auf:',
-      'copy_link': 'Link Kopieren',
-      'copied': 'Kopiert!',
-      'share': 'Teilen',
-      'share_description': 'Hilf anderen dabei, großartige Radiosender aus der ganzen Welt zu entdecken!',
-      // H1 heading translations for SEO
-      'hero_worlds_best_radio': 'Mega Radio: Kostenlos Live-Radio aus 120 Ländern',
-      'hero_over_100_countries': '60.000+ Radiosender aus 120+ Ländern',
-      'hero_listen_everywhere': 'Überall und jederzeit kostenlos hören',
-      // Navigation translations for SEO
-      'nav_genres': 'Radio-Genres',
-      'nav_regions': 'Radio nach Ländern',
-      'nav_stations': 'Alle Sender',
-      'nav_for_you': 'Für Sie',
-      'nav_users': 'Community',
-      'nav_about': 'Über uns',
-      'nav_contact': 'Kontakt',
-      'nav_privacy': 'Datenschutz',
-      'nav_terms': 'Nutzungsbedingungen',
-      'nav_apps': 'Mobile Apps',
-      // Additional heading translations
-      'explore_mega_radio': 'Mega Radio Entdecken',
-      'popular_genres_title': 'Beliebte Radio-Genres',
-      'popular_countries_title': 'Radiosender nach Ländern',
-      'more_information': 'Weitere Informationen',
-      // External links translations
-      'external_resources': 'Externe Ressourcen',
-      'radio_browser': 'Radio Browser - Offene Radio-Datenbank',
-      'musicbrainz': 'MusicBrainz - Musik-Metadaten'
-    },
-    fr: {
-      'home_page.title': 'Mega Radio: Écoutez la Radio en Direct et la Musique Gratuite de 120 Pays',
-      'home_page.description': 'Écoutez la radio en direct en ligne avec Mega Radio! 60 000+ stations AM/FM de 120+ pays, musique, actualités, sport et talk-shows gratuits.',
-      'genres_page.title': 'Genres Radio - Découvrez la Musique par Style | Mega Radio',
-      'genres_page.description': 'Explorez les stations de radio par genre: Pop, Rock, Jazz, Classique, Actualités, Talk et plus. Trouvez votre style musical préféré sur Mega Radio.',
-      'regions_page.title': 'Stations Radio par Région - Diffusion Mondiale | Mega Radio',
-      'regions_page.description': 'Explorez les stations de radio de différentes régions du monde. Écoutez la diffusion locale de chaque continent.',
-      'stations_page.title': 'Toutes les Stations Radio - Parcourez 60 000+ Radio en Direct | Mega Radio',
-      'stations_page.description': 'Parcourez notre répertoire complet de 60 000+ stations de radio du monde entier. Trouvez des stations de radio locales et internationales.',
-      // About section content
-      'about_mega_radio': 'À Propos de Mega Radio',
-      'about_mega_radio_description_1': 'Mega Radio est votre plateforme radio en ligne gratuite avec plus de 60 000 stations de radio de 120+ pays dans le monde. De la musique live aux actualités, en passant par les émissions sportives et les talk-shows, vous pouvez tout écouter en haute qualité.',
-      'about_mega_radio_description_2': 'Notre plateforme offre un support multilingue en français, anglais, turc, allemand, espagnol et de nombreuses autres langues. Grâce à la conception responsive mobile, vous pouvez accéder depuis n\'importe quel appareil, marquer vos stations favorites et recevoir des recommandations personnalisées.',
-      'features_title': 'Fonctionnalités',
-      'feature_live_streaming': 'Streaming radio en direct sans interruption',
-      'feature_multilingual': 'Support de plateforme multilingue',
-      'feature_global_coverage': 'Réseau mondial de stations',
-      'feature_high_quality': 'Streaming audio haute qualité',
-      'coverage_title': 'Couverture',
-      'coverage_stations': '60 000+ stations de radio',
-      'coverage_countries': '120+ pays couverts',
-      'coverage_languages': '45+ langues supportées',
-      'coverage_genres': 'Tous les genres musicaux disponibles',
-      // Social sharing translations
-      'share_mega_radio': 'Partager Mega Radio',
-      'share_on': 'Partager sur :',
-      'copy_link': 'Copier le Lien',
-      'copied': 'Copié !',
-      'share': 'Partager',
-      'share_description': 'Aidez les autres à découvrir d\'incroyables stations de radio du monde entier !',
-      // H1 heading translations for SEO
-      'hero_worlds_best_radio': 'Mega Radio : Radio en Direct Gratuite de 120 Pays',
-      'hero_over_100_countries': '60 000+ stations de radio de 120+ pays',
-      'hero_listen_everywhere': 'Écoutez partout, à tout moment, gratuitement',
-      // Navigation translations for SEO
-      'nav_genres': 'Genres Radio',
-      'nav_regions': 'Radio par Pays',
-      'nav_stations': 'Toutes les Stations',
-      'nav_for_you': 'Pour Vous',
-      'nav_users': 'Communauté',
-      'nav_about': 'À Propos',
-      'nav_contact': 'Contact',
-      'nav_privacy': 'Politique de Confidentialité',
-      'nav_terms': 'Conditions d\'Utilisation',
-      'nav_apps': 'Applications Mobiles',
-      // Additional heading translations
-      'explore_mega_radio': 'Explorez Mega Radio',
-      'popular_genres_title': 'Genres Radio Populaires',
-      'popular_countries_title': 'Stations Radio par Pays',
-      'more_information': 'Plus d\'Informations',
-      // External links translations
-      'external_resources': 'Ressources Externes',
-      'radio_browser': 'Radio Browser - Base de Données Radio Ouverte',
-      'musicbrainz': 'MusicBrainz - Métadonnées Musicales'
-    },
-    es: {
-      'home_page.title': 'Mega Radio: Escucha Radio en Vivo y Música Gratis de 120 Países',
-      'home_page.description': 'Escucha radio en vivo en línea con Mega Radio! 60,000+ estaciones AM/FM de 120+ países, música, noticias, deportes y programas de charla gratis.',
-      'genres_page.title': 'Géneros de Radio - Descubre Música por Estilo | Mega Radio',
-      'genres_page.description': 'Explora estaciones de radio por género: Pop, Rock, Jazz, Clásica, Noticias, Talk y más. Encuentra tu estilo musical favorito en Mega Radio.',
-      'regions_page.title': 'Estaciones de Radio por Región - Transmisión Global | Mega Radio',
-      'regions_page.description': 'Explora estaciones de radio de diferentes regiones del mundo. Escucha transmisiones locales de cada continente.',
-      'stations_page.title': 'Todas las Estaciones de Radio - Navega 60,000+ Radio en Vivo | Mega Radio',
-      'stations_page.description': 'Navega nuestro directorio completo de 60,000+ estaciones de radio de todo el mundo. Encuentra estaciones de radio locales e internacionales.',
-      // About section content
-      'about_mega_radio': 'Acerca de Mega Radio',
-      'about_mega_radio_description_1': 'Mega Radio es tu plataforma de radio en línea gratuita con más de 60,000 estaciones de radio de 120+ países en todo el mundo. Desde música en vivo hasta noticias, programas deportivos y talk shows, puedes escuchar todo en alta calidad.',
-      'about_mega_radio_description_2': 'Nuestra plataforma ofrece soporte multiidioma en español, inglés, turco, alemán, francés y muchos otros idiomas. Gracias al diseño responsive móvil, puedes acceder desde cualquier dispositivo, marcar tus estaciones favoritas y recibir recomendaciones personalizadas.',
-      'features_title': 'Características',
-      'feature_live_streaming': 'Streaming de radio en vivo sin interrupciones',
-      'feature_multilingual': 'Soporte de plataforma multiidioma',
-      'feature_global_coverage': 'Red mundial de estaciones',
-      'feature_high_quality': 'Streaming de audio de alta calidad',
-      'coverage_title': 'Cobertura',
-      'coverage_stations': '60,000+ estaciones de radio',
-      'coverage_countries': '120+ países cubiertos',
-      'coverage_languages': '45+ idiomas soportados',
-      'coverage_genres': 'Todos los géneros musicales disponibles',
-      // Social sharing translations
-      'share_mega_radio': 'Compartir Mega Radio',
-      'share_on': 'Compartir en:',
-      'copy_link': 'Copiar Enlace',
-      'copied': '¡Copiado!',
-      'share': 'Compartir',
-      'share_description': '¡Ayuda a otros a descubrir increíbles estaciones de radio de todo el mundo!',
-      // H1 heading translations for SEO
-      'hero_worlds_best_radio': 'Mega Radio: Radio en Vivo Gratis de 120 Países',
-      'hero_over_100_countries': '60,000+ estaciones de radio de 120+ países',
-      'hero_listen_everywhere': 'Escucha en todas partes, en cualquier momento, gratis',
-      // Navigation translations for SEO
-      'nav_genres': 'Géneros de Radio',
-      'nav_regions': 'Radio por País',
-      'nav_stations': 'Todas las Estaciones',
-      'nav_for_you': 'Para Ti',
-      'nav_users': 'Comunidad',
-      'nav_about': 'Acerca de',
-      'nav_contact': 'Contacto',
-      'nav_privacy': 'Política de Privacidad',
-      'nav_terms': 'Términos de Servicio',
-      'nav_apps': 'Aplicaciones Móviles',
-      // Additional heading translations
-      'explore_mega_radio': 'Explora Mega Radio',
-      'popular_genres_title': 'Géneros de Radio Populares',
-      'popular_countries_title': 'Estaciones de Radio por País',
-      'more_information': 'Más Información',
-      // External links translations
-      'external_resources': 'Recursos Externos',
-      'radio_browser': 'Radio Browser - Base de Datos Radio Abierta',
-      'musicbrainz': 'MusicBrainz - Metadatos Musicales'
-    },
-    en: {
-      // About section content for English
-      'about_mega_radio': 'About Mega Radio',
-      'about_mega_radio_description_1': 'Mega Radio is your free online radio platform featuring over 60,000 radio stations from 120+ countries worldwide. From live music to news, sports broadcasts to talk shows, you can enjoy everything in high quality.',
-      'about_mega_radio_description_2': 'Our platform offers multilingual support in English, Turkish, German, French, Spanish, and many other languages. Thanks to mobile responsive design, you can access from any device, bookmark favorite stations, and receive personalized recommendations.',
-      'features_title': 'Features',
-      'feature_live_streaming': 'Uninterrupted live radio streaming',
-      'feature_multilingual': 'Multilingual platform support',
-      'feature_global_coverage': 'Global network of stations',
-      'feature_high_quality': 'High-quality audio streaming',
-      'coverage_title': 'Coverage',
-      'coverage_stations': '60,000+ radio stations',
-      'coverage_countries': '120+ countries covered',
-      'coverage_languages': '45+ languages supported',
-      'coverage_genres': 'All music genres available',
-      // Social sharing translations
-      'share_mega_radio': 'Share Mega Radio',
-      'share_on': 'Share on:',
-      'copy_link': 'Copy Link',
-      'copied': 'Copied!',
-      'share': 'Share',
-      'share_description': 'Help others discover amazing radio stations from around the world!',
-      // H1 heading translations for SEO
-      'hero_worlds_best_radio': 'Mega Radio: Free Live Radio from 120 Countries',
-      'hero_over_100_countries': '60,000+ radio stations from 120+ countries',
-      'hero_listen_everywhere': 'Listen everywhere, anytime, for free',
-      // Navigation translations for SEO
-      'nav_genres': 'Radio Genres',
-      'nav_regions': 'Radio by Country',
-      'nav_stations': 'All Stations',
-      'nav_for_you': 'For You',
-      'nav_users': 'Community',
-      'nav_about': 'About Us',
-      'nav_contact': 'Contact',
-      'nav_privacy': 'Privacy Policy',
-      'nav_terms': 'Terms of Service',
-      'nav_apps': 'Mobile Apps',
-      // Additional heading translations
-      'explore_mega_radio': 'Explore Mega Radio',
-      'popular_genres_title': 'Popular Radio Genres',
-      'popular_countries_title': 'Radio Stations by Country',
-      'more_information': 'More Information',
-      // External links translations
-      'external_resources': 'External Resources',
-      'radio_browser': 'Radio Browser - Open Radio Database',
-      'musicbrainz': 'MusicBrainz - Music Metadata'
-    }
-  };
-
-  const SEO_FALLBACKS: Record<string, string> = {
-    // Bing SEO: every fallback description is 150–160 chars to satisfy
-    // "description too short" / "description missing" audits across all 57 langs.
-    stations_page_title: 'Radio Stations — Browse All Stations | Mega Radio',
-    stations_page_description: 'Browse 60,000+ free online radio stations from 120+ countries on Mega Radio. Listen live to music, news, sports and talk radio anywhere on desktop and mobile.',
-    home_page_description: 'Listen to 60,000+ free live radio stations from 120+ countries on Mega Radio. Stream music, news, sports and talk radio online from any device, anywhere, anytime.',
-    about_page_description: 'Learn about Mega Radio, the free online radio platform with 60,000+ stations from 120+ countries. Discover our mission, multilingual support, and global station network.',
-    contact_page_description: 'Contact the Mega Radio team for support, feedback, partnership inquiries, or station submissions. We are here to help with your free radio streaming experience.',
-    privacy_page_description: 'Read the Mega Radio privacy policy to learn how we collect, use, and protect your personal data while you stream 60,000+ free radio stations from 120+ countries.',
-    terms_page_description: 'Read the Mega Radio Terms and Conditions covering service usage, account rules, intellectual property, and listener responsibilities for free online radio streaming.',
-  };
-  const getTranslation = (key: string): string => {
-    const val = translations[key]?.trim();
-    return val ? val : (SEO_FALLBACKS[key] || '');
-  };
-
-  // Share homepage branding, DB precedence and localized title fallbacks with SSR.
-  const homeBrandedTitle = buildHomeSeo(language, translations).title;
-
+  const home = buildHomeSeo(language, translations);
   const genreIndexSeo = buildDirectoryIndexSeo('genres', language, translations);
   const regionIndexSeo = buildDirectoryIndexSeo('regions', language, translations);
   const seoData: Record<string, SeoMetaTags> = {
     home: {
-      // Bing SEO: hero_over_100_countries is only ~45 chars (too short for Bing's 150-char floor).
-      // Fall through to home_page_description (155 chars) when meta_description is empty.
-      title: homeBrandedTitle,
-      description: getTranslation('meta_description') || getTranslation('home_page_description'),
-      keywords: getTranslation('meta_keywords') || 'online radio, live radio, free music, radio stations, streaming, AM FM radio, international radio',
-      ogTitle: homeBrandedTitle,
-      ogDescription: getTranslation('meta_description') || getTranslation('home_page_description'),
+      title: home.title,
+      description: home.description,
+      keywords: translations.meta_keywords?.trim() || '',
+      ogTitle: home.title,
+      ogDescription: home.description,
       ogType: 'website',
-      twitterTitle: homeBrandedTitle,
-      twitterDescription: getTranslation('meta_description') || getTranslation('home_page_description')
+      twitterTitle: home.title,
+      twitterDescription: home.description,
     },
     genres: {
       title: genreIndexSeo.title,
@@ -2200,12 +1917,12 @@ export function generateSeoTags(
       twitterDescription: genreIndexSeo.description
     },
     stations: {
-      title: getTranslation('stations_page_title'),
-      description: getTranslation('stations_page_description'),
+      title: translations.stations_page_title?.trim() || 'All Radio Stations | Mega Radio',
+      description: translations.stations_page_description?.trim() || 'Browse radio stations by country and genre and listen live on Mega Radio.',
       keywords: 'radio stations, online radio directory, live radio, international radio, local radio stations',
       ogType: 'website',
-      twitterTitle: getTranslation('stations_page_title'),
-      twitterDescription: getTranslation('stations_page_description')
+      twitterTitle: translations.stations_page_title?.trim() || 'All Radio Stations | Mega Radio',
+      twitterDescription: translations.stations_page_description?.trim() || 'Browse radio stations by country and genre and listen live on Mega Radio.'
     },
     regions: {
       title: regionIndexSeo.title,
@@ -2246,11 +1963,9 @@ export function generateSeoTags(
   };
 
   const pageSeo = seoData[page] || {
-    title: translations['general_page_title'] || 'Mega Radio - Free Online Radio',
-    // Bing SEO: ~155-char fallback so the default page bucket never triggers
-    // "description too short" / "description missing" audits.
-    description: translations['general_page_description'] || 'Listen to 60,000+ free online radio stations from 120+ countries on Mega Radio. Stream live music, news, sports and talk radio anywhere on desktop or mobile.',
-    keywords: 'online radio, free music, radio streaming',
+    title: translations.general_page_title?.trim() || home.title,
+    description: translations.general_page_description?.trim() || home.description,
+    keywords: '',
     ogType: 'website'
   };
 

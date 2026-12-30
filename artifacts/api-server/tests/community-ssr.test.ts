@@ -124,3 +124,82 @@ test('a published community noindex override remains authoritative without affec
   assert.equal(decode(/<h1[^>]*>(.*?)<\/h1>/s.exec(renderBody(page))![1]), communityH1('en'));
   assert.equal(unexpectedReads, 0);
 });
+
+test('localized lobby metadata is limited to the public root, including the Pages preview', async () => {
+  const { buildPublicSeoRouteMatchers } = await import('../src/seo/public-route-matchers');
+  const { initialCopy, matchManagedPage, pageById } = await import('@workspace/seo-shared/page-editor');
+  const { gamesPage } = buildPublicSeoRouteMatchers();
+  assert.equal(pageById('games')?.[2], '/games');
+  assert.equal(matchManagedPage('/games', 'games'), 'games');
+  assert.equal(matchManagedPage('/games/table', 'games'), undefined);
+  const titles = new Set<string>();
+  for (const language of ACTIVE_SITEMAP_LANGUAGES) {
+    const path = buildLocalizedUrl('/games', language, undefined, urlMap);
+    assert.ok(gamesPage.test(path), path);
+    assert.ok(!gamesPage.test(path + '/private'));
+    const page = await renderer.renderStaticPage(path, origin);
+    assert.equal(page.pageData.pageType, 'games', path);
+    assert.equal(page.seoTags.canonical, origin + path);
+    assert.equal(page.seoTags.robots, 'index, follow');
+    assert.equal(page.seoTags.hreflangs.length, ACTIVE_SITEMAP_LANGUAGES.length + 1);
+    assert.ok(page.seoTags.hreflangs.some((link: any) => link.url === origin + path));
+    const { gameLobbyCopy, gameLobbyKinds } = await import('@workspace/seo-shared/community-page-seo-templates');
+    const lobby = gameLobbyCopy(language);
+    const body = decode(renderBody(page));
+    for (const kind of gameLobbyKinds) {
+      assert.ok(body.includes(lobby.names[kind]), path + kind);
+      assert.ok(body.includes(lobby.rules[kind]), path + kind);
+    }
+    assert.ok(body.includes('Mega Frekans'));
+    const child = await renderer.renderStaticPage(path + '/private', origin);
+    assert.equal(child.seoTags.noIndex, true);
+    assert.deepEqual(child.seoTags.hreflangs, []);
+    assert.match(page.seoTags.description, /101 Okey/);
+    assert.match(page.seoTags.description, /Çanak Okey/);
+    assert.ok(decode(renderBody(page)).includes(page.seoTags.description));
+    titles.add(page.seoTags.title);
+  }
+  assert.equal(titles.size, ACTIVE_SITEMAP_LANGUAGES.length);
+  const preview = await renderer.renderStaticPage('/tr/oyunlar', origin, undefined, {
+    id: 'games', copy: { ...initialCopy, title: 'Okey masaları', twitter: { ...initialCopy.twitter, title: 'Okey ligi' } },
+  });
+  assert.equal(preview.seoTags.title, 'Okey masaları');
+  assert.equal(preview.seoTags.twitterTitle, 'Okey ligi');
+  assert.equal(preview.seoTags.robots, 'index, follow');
+  assert.equal((await renderer.renderStaticPage('/tr/oyunlar', origin)).seoTags.title, 'Online Okey Oyunları | Mega Radio');
+});
+
+test('public platform metadata is distinct across pages and languages, including social previews', async () => {
+  const { pageTypes } = await import('@workspace/seo-shared/page-editor');
+  const titles = new Set<string>();
+  const summaries = new Set<string>();
+  const old = 'Free radio from 60,000+ stations in 120+ countries.';
+  translations = {
+    hero_worlds_best_radio: 'Free Live Radio Online', faq_seo_intro: old, home_page_description: old,
+    users_page_intro: old, users_page_features: old, about_mega_radio: 'Free Online Radio Platform',
+    contact_page_description: old, terms_page_description: old, privacy_page_description: old,
+  };
+  for (const language of ACTIVE_SITEMAP_LANGUAGES) {
+    for (const [kind, , path] of pageTypes) {
+      if (!['home', 'users', 'games', 'about', 'applications', 'contact', 'privacy', 'terms'].includes(kind)) continue;
+      const tags = await renderer.generateEnhancedSeoTags(kind, language, translations, path, origin);
+      const { title, description } = tags;
+      assert.ok(title && description && title.includes('Mega Radio'), language + path);
+      assert.ok(!titles.has(title), title);
+      assert.ok(!summaries.has(description), description);
+      titles.add(title);
+      summaries.add(description);
+      assert.doesNotMatch(title + description, /60,000|120\+|Free Live Radio Online|\.\.\.|…|\{\{/);
+      assert.match(description, /[.。।]$/u);
+      assert.equal(tags.ogTitle, title);
+      assert.equal(tags.twitterTitle, title);
+      assert.equal(tags.ogDescription, description);
+      assert.equal(tags.twitterDescription, description);
+      const head = decode(renderer.generateHtmlHead(tags, language, translations, path));
+      assert.ok(head.includes('<title>' + title + '</title>'), title);
+      assert.ok(head.includes('name="description" content="' + description + '"'), description);
+    }
+  }
+  assert.equal(titles.size, ACTIVE_SITEMAP_LANGUAGES.length * 8);
+  assert.doesNotMatch(renderBody(await renderer.renderStaticPage('/tr/kullanicilar', origin)), /60,000/);
+});
