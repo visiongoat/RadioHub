@@ -1,5 +1,6 @@
 import { listenForPagePublications } from './services/page-publication';
-import { retiredDiscoveryPage } from './seo/retired-discovery';
+import { retiredDiscoveryPage, removedPageHtml } from './seo/retired-discovery';
+import { retiredStationRedirect } from './seo/retired-station-redirect';
 import { getRetiredRegionDirectoryRedirect } from '@workspace/seo-shared/region-breadcrumbs';
 import { installTvDiagnosticsBoundary } from './lib/tv-diagnostics-boundary';
 import { applyPublicStreamCors } from "./lib/public-stream-cors";
@@ -649,7 +650,7 @@ app.use('/api/stream', forwardApiRequest(streamServiceProxy));
 
     const decodedPath = decodePublicSeoPath(url);
     if (decodedPath === null) {
-      return sendSeoNotFound(res, '<!doctype html><title>Not found</title><h1>Not found</h1>');
+      return sendSeoNotFound(res, removedPageHtml(req.path, 404));
     }
     // Match the English route without rewriting the request/cache identity.
     const cleanUrlForMatching = getRetiredLocaleFromPath(req.path)
@@ -665,7 +666,7 @@ app.use('/api/stream', forwardApiRequest(streamServiceProxy));
     const isCountryPage = SEO_PRECOMPILED_REGEX.countryPage.test(cleanUrlForMatching);
     const isStationsPage = SEO_PRECOMPILED_REGEX.stationsPage.test(cleanUrlForMatching);
     if (SEO_PRECOMPILED_REGEX.retiredFaqPage.test(cleanUrlForMatching)) {
-      return sendSeoNotFound(res, '<!doctype html><title>Not found</title><h1>Not found</h1>');
+      return sendSeoNotFound(res, removedPageHtml(req.path, 404));
     }
     const isTermsPage = SEO_PRECOMPILED_REGEX.termsPage.test(cleanUrlForMatching);
     const isApplicationsPage = SEO_PRECOMPILED_REGEX.applicationsPage.test(cleanUrlForMatching);
@@ -730,7 +731,10 @@ app.use('/api/stream', forwardApiRequest(streamServiceProxy));
     const pageNum = parsedPage.valid ? parsedPage.page : 1;
     const seoHtmlKey = pageNum > 1 ? `${cleanUrl}|page=${pageNum}` : cleanUrl;
     const legacyGuideCandidate = getLegacyStationGuide(cleanUrl);
-    const cachedHtml = parsedPage.valid && !legacyGuideCandidate ? performanceCache.getSeoHtml(seoHtmlKey) : undefined;
+    // Legacy editions require a current station identity. The independent
+    // HTML cache can outlive page metadata and cannot prove that identity.
+    const retiredStation = isStationPage && getRetiredLocaleFromPath(req.path);
+    const cachedHtml = parsedPage.valid && !legacyGuideCandidate && !retiredStation ? performanceCache.getSeoHtml(seoHtmlKey) : undefined;
     if (cachedHtml) {
       // Cache-HIT junk guard: a station URL whose pageData cache reports
       // stationIsJunk must serve 410 even if a stale SSR HTML is still in
@@ -950,7 +954,8 @@ app.use('/api/stream', forwardApiRequest(streamServiceProxy));
         // Slug-alias 301: when SSR resolved the station via a slugAlias rather
         // than the canonical slug, redirect to the canonical URL so Google /
         // Bing consolidate ranking and don't keep indexing the old broken slug.
-        const redirectTo = seoData.pageData?.redirectTo;
+        const redirectTo = seoData.pageData?.redirectTo ||
+          (retiredStation && sourceExpiresAt > Date.now() ? retiredStationRedirect(req.path, seoData) : undefined);
         if (redirectTo && typeof redirectTo === 'string') {
           const qIdx = req.originalUrl.indexOf('?');
           const queryString = qIdx >= 0 ? req.originalUrl.substring(qIdx) : '';
@@ -1007,7 +1012,7 @@ app.use('/api/stream', forwardApiRequest(streamServiceProxy));
 
         // Only complete, current documents may enter the HTML cache.
         const stationDbError = !!seoData.pageData?.stationDbError;
-        if (generation === performanceCache.seoCacheGeneration && !legacyGuideCandidate && !stationNotFound && !stationDbError) {
+        if (generation === performanceCache.seoCacheGeneration && !legacyGuideCandidate && !retiredStation && !stationNotFound && !stationDbError) {
           performanceCache.setSeoHtml(seoHtmlKey, htmlContent, 'bot', sourceExpiresAt);
         }
         // Soft-404 guard (2026-05-15): when the SSR resolves to "not

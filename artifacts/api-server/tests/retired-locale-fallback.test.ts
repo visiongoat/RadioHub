@@ -39,10 +39,17 @@ before(async () => {
   mock.module('../src/data/postgres-seo-read-store', { namedExports: { pgSeoCatalog: () => ({
     findOne: async (query: any) => {
       if (readFailed) throw new Error('fixture read failure');
+      if (query.slugAliases) {
+        const owners = stationRows.filter(row => row.slugAliases?.includes(query.slugAliases));
+        return owners.length === 1 ? owners[0] : null;
+      }
       return stationRows.find(station => query.slug ? station.slug === query.slug
-        : query._id ? station._id === query._id : station.slugAliases?.includes(query.slugAliases)) ?? null;
+        : station._id === query._id) ?? null;
     }, findById: async (id: string) => stationRows.find(station => station._id === id) ?? null,
-    findMergedAlias: async () => null, find: async () => stationRows, count: async () => stationRows.length, groupCount: async () => [],
+    findMergedAlias: async () => null, find: async (query: any) => {
+      if (readFailed) throw new Error('fixture read failure');
+      return query.slug ? stationRows.filter(row => row.slug === query.slug) : stationRows;
+    }, count: async () => stationRows.length, groupCount: async () => [],
   }) } });
   mock.module('../src/data/postgres-content-store', { namedExports: { pgSeoMetadata: async () => null } });
   mock.module('../src/data/postgres-taxonomy-store', { namedExports: {
@@ -515,4 +522,52 @@ test('R6-05: real canonical middleware retains retired legal paths, but active a
   const host = await request('/nl/pages/privacy-policy/?x=%23', 'GET', { host: 'www.themegaradio.com', 'x-forwarded-proto': 'http' });
   assert.equal(host.status, 301);
   assert.equal(host.headers.get('location'), 'https://themegaradio.com/nl/pages/privacy-policy/?x=%23');
+});
+
+test('only exact indexable English copies in retired editions can permanently redirect at the HTTP boundary', async () => {
+  const { retiredStationRedirect } = await import('../src/seo/retired-station-redirect');
+  const { SeoRenderer } = await import('../src/seo-renderer');
+  const renderer = new SeoRenderer();
+  const path = '/lv/stacija/674fm';
+  stationRows = [fixture({ slug: '674fm', name: '674FM' })];
+  pageCache.clear();
+  const data = await renderer.renderStaticPage(path, 'https://themegaradio.com');
+  assert.equal(retiredStationRedirect(path, data), '/en/station/674fm');
+  for (const source of ['/en/station/674fm', '/tr/istasyon/674fm', '/lv/stacija/missing', '/lv', '/lv/stacija/r']) {
+    assert.equal(retiredStationRedirect(source, data), undefined);
+  }
+  for (const key of ['stationDbError', 'stationIsJunk', 'httpNotFound', 'notFound', 'redirectTo']) {
+    assert.equal(retiredStationRedirect(path, { ...data, pageData: { ...data.pageData, [key]: true } }), undefined);
+  }
+  for (const tags of [{ noIndex: true }, { robots: 'noindex' }, { canonical: 'https://example.org/en/station/674fm' }]) {
+    assert.equal(retiredStationRedirect(path, { ...data, seoTags: { ...data.seoTags, ...tags } }), undefined);
+  }
+});
+
+test('retired aliases require a unique source and a unique, matching primary slug even on cache hits', async () => {
+  const { retiredStationRedirect } = await import('../src/seo/retired-station-redirect');
+  const { SeoRenderer } = await import('../src/seo-renderer');
+  const renderer = new SeoRenderer();
+  const path = '/tl/station/wtob';
+  const station = fixture({ slug: 'wtob-980-am', slugAliases: ['wtob', '-2147'] });
+  const render = async (url: string) => renderer.renderStaticPage(url, 'https://themegaradio.com');
+  pageCache.clear();
+  stationRows = [station];
+  for (const url of [path, '/bn/station/-2147']) {
+    const data = await render(url);
+    assert.equal(retiredStationRedirect(url, data), '/en/station/wtob-980-am');
+    assert.equal(retiredStationRedirect(url, await render(url)), '/en/station/wtob-980-am');
+    assert.equal(retiredStationRedirect('/tl/station/other', data), undefined);
+    assert.equal(retiredStationRedirect(url, { ...data, verifiedRetiredSource: undefined }), undefined);
+  }
+  for (const duplicate of [
+    fixture({ _id: 'second', slug: 'other', slugAliases: ['wtob'] }),
+    fixture({ _id: 'second', slug: station.slug, slugAliases: [] }),
+  ]) {
+    pageCache.clear();
+    stationRows = [station, duplicate];
+    assert.equal(retiredStationRedirect(path, await render(path)), undefined);
+  }
+  const exact = '/tl/station/wtob-980-am';
+  assert.equal(retiredStationRedirect(exact, await render(exact)), undefined);
 });

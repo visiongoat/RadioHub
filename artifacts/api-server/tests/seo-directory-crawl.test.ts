@@ -209,6 +209,29 @@ for (const [path, country, city] of [
 for (const language of ACTIVE_SITEMAP_LANGUAGES) {
   test(`${language}: station explore navigation links directly to canonical localized hubs`, () => {
     const html = renderer.generateHtmlBody({ pageType: 'station', language, translations: {}, stationData: station(1), additionalData: {}, urlTranslations: new Map() });
-    for (const hub of ['/genres', '/regions', '/stations']) assert.ok(html.includes(`href="${buildLocalizedUrl(hub, language, undefined, new Map())}"`));
+    for (const hub of ['/genres', '/stations']) assert.ok(html.includes(`href="${buildLocalizedUrl(hub, language, undefined, new Map())}"`));
+    const base = buildLocalizedUrl('/regions', language, undefined, new Map());
+    assert.ok(html.includes(`href="${base}/europe/germany"`));
+    assert.ok(!html.includes(`href="${base}"`));
   });
 }
+
+test('country anchors use broadcaster identity, omit unknowns and keep catalogue slugs opaque', () => {
+  const render = (country: string, countryCode: string) => renderer.generateHtmlBody({
+    pageType: 'station', language: 'tr', translations: {}, stationData: { ...station(1), country, countryCode },
+    additionalData: {}, urlTranslations: new Map([['tr:regions', 'bolgeler'], ['tr:turkey', 'wrong']]),
+  });
+  assert.match(render('Türkiye', 'TR'), /href="\/tr\/bolgeler\/asia\/turkey">Türkiye<\/a>/);
+  assert.doesNotMatch(render('Unknown', ''), /href="\/tr\/bolgeler/);
+});
+
+test('all R&B aliases go straight to the published localized genre, never the empty record', async () => {
+  const { isWhitelistedGenreSlug, getCanonicalGenreSlug } = await import('../src/seo/genre-whitelist');
+  assert.equal(isWhitelistedGenreSlug('rnb'), true);
+  for (const slug of ['r-b', 'r-and-b', 'rb', 'r-n-b', 'randb']) {
+    assert.equal(isWhitelistedGenreSlug(slug), false);
+    assert.equal(getCanonicalGenreSlug(slug), 'rnb');
+    const page = await renderer.renderStaticPage('/en/genres/' + slug, 'https://themegaradio.com');
+    assert.equal(page.pageData?.redirectTo, '/en/genres/rnb');
+  }
+});

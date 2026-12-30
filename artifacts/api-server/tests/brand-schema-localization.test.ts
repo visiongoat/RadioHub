@@ -1,3 +1,5 @@
+import { buildCommunityPageSeo } from '@workspace/seo-shared/community-page-seo-templates';
+import { buildHomeSeo } from '@workspace/seo-shared/home-seo-templates';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
@@ -6,6 +8,18 @@ import { getSchemaCountry, generateOrganizationSchema, generateWebSiteSchema, ge
 import { getStationPageCopy } from '@workspace/seo-shared/station-page-copy';
 
 for (const code of ACTIVE_SITEMAP_LANGUAGES) {
+  test(code + ': stale catalog sizes never override localized website or brand descriptions', () => {
+    const stale = { faq_seo_intro: '60.000+', meta_description: '60,000+', home_page_description: '60 000+' };
+    const home = buildHomeSeo(code, stale);
+    const directory = buildCommunityPageSeo('stations', code, {
+      stations_page_title: stale.meta_description, stations_page_description: stale.faq_seo_intro,
+    });
+    assert.doesNotMatch(directory.title + directory.description, /60[., ]?000/);
+    assert.equal(home.description, buildHomeSeo(code).description);
+    assert.doesNotMatch(home.description, /60[., ]?000/);
+    assert.equal(generateWebSiteSchema('themegaradio.com', code, stale).description, home.description);
+    assert.equal(generateOrganizationSchema('themegaradio.com', code, stale).description, home.description);
+  });
   test(`${code}: schema country follows ISO source and never invents an Unknown country`, () => {
     const actual = getSchemaCountry({country:'The United States Of America',countryCode:'US'},code);
     assert.equal(actual?.name,new Intl.DisplayNames([code],{type:'region'}).of('US'));

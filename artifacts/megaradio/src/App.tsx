@@ -651,12 +651,14 @@ function ApplicationsWrapper() {
   );
 }
 
+const RemovedPage = React.lazy(() => import("./pages/removed-page"));
+
 export const SeoMainRouter = React.memo(() => {
   const [location] = useLocation();
   // JSX is constructed before Switch picks a match. Building every country's
   // translated routes here allocated thousands of elements on each navigation.
   if (isRetiredDiscoveryPage(location)) {
-    return <Suspense fallback={null}><LazyRoutes.NotFound /></Suspense>;
+    return <Suspense fallback={null}><RemovedPage path={location} /></Suspense>;
   }
   const { languages, countries } = getSeoRouteCandidates(location);
   

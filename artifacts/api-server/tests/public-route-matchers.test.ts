@@ -214,3 +214,40 @@ test('retired page roots cannot become editable, indexable, or resolve as a SPA 
     assert.equal((await fetch(base + '/en/station/search')).status, 200);
   } finally { server.close(); }
 });
+
+test('retired links keep 410, a usable local home and matching robots on all 14 editions', async () => {
+  const { sendJunkGone } = await import('../src/seo/send-junk-gone');
+  const app = express();
+  app.get(/.*/, retiredDiscoveryPage, (_req, res) => sendJunkGone(res));
+  const server = app.listen(0, '127.0.0.1');
+  try {
+    await new Promise<void>(resolve => server.once('listening', resolve));
+    const base = 'http://127.0.0.1:' + (server.address() as any).port;
+    const titles = new Set<string>();
+    for (const lang of ACTIVE_SITEMAP_LANGUAGES) {
+      for (const route of ['search', 'recommendations', 'station/gone-example']) {
+        const url = `${base}/${lang}/${route}?q=untrusted-value`;
+        const headers = { accept: 'text/html,application/xhtml+xml,*/*;q=0.8' };
+        const res = await fetch(url, { headers, redirect: 'manual' });
+        assert.equal(res.status, 410);
+        assert.equal(res.headers.get('cache-control'), 'no-store');
+        assert.equal(res.headers.get('x-robots-tag'), 'noindex, follow');
+        assert.match(res.headers.get('content-type')!, /^text\/html/);
+        const html = await res.text();
+        assert.ok(html.includes(`<html lang="${lang}" dir="${lang === 'he' || lang === 'ar' ? 'rtl' : 'ltr'}">`));
+        assert.ok(html.includes(`href="/${lang}"`));
+        assert.match(html, /<meta name="robots" content="noindex, follow">/);
+        assert.match(html, /<meta name="viewport"/);
+        assert.match(html, /<h1>[^<]+<\/h1>/);
+        titles.add(html.match(/<h1>([^<]+)/)![1]);
+        assert.doesNotMatch(html, /canonical|hreflang|<script|untrusted-value/);
+        const head = await fetch(url, { method: 'HEAD', headers });
+        assert.equal(head.status, 410);
+        assert.equal(await head.text(), '');
+        assert.equal(head.headers.get('content-length'), res.headers.get('content-length'));
+      }
+    }
+    assert.equal(titles.size, ACTIVE_SITEMAP_LANGUAGES.length);
+    assert.equal(await (await fetch(base + '/en/station/gone-example')).text(), '410 Gone');
+  } finally { server.close(); }
+});

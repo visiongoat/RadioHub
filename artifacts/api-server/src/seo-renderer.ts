@@ -4,7 +4,7 @@ import { generateSeoTags, getLanguageFromPath, getRetiredLocaleFromPath, isSafeS
 import { buildDirectoryIndexSeo } from '@workspace/seo-shared/directory-index-seo';
 import { isStationDirectoryPath, isStationDirectoryData, type StationDirectoryData } from '@workspace/seo-shared/station-directory';
 import { buildRegionBreadcrumbItems, stationCatalogBreadcrumbPath } from '@workspace/seo-shared/region-breadcrumbs';
-import { canonicalizeCountry } from '@workspace/seo-shared/country-regions';
+import { canonicalizeCountry, countrySlug, getRegionSlugForCountry } from '@workspace/seo-shared/country-regions';
 import { getStationImageAlt } from '@workspace/seo-shared/station-image-alt';
 import { getKnownOgImageDimensions } from '@workspace/seo-shared/og-image-metadata';
 import { normalizePublicStationLogoUrl } from '@workspace/seo-shared/station-logo-url';
@@ -216,6 +216,8 @@ function withSignal<T>(query: PromiseLike<T>, signal?: AbortSignal): Promise<T> 
 }
 
 export interface StaticPageData {
+  /** Exact retired source with one verified destination owner. Never set on ID/repair paths. */
+  verifiedRetiredSource?: string;
   language: string;
   cleanPath: string;
   seoTags: any;
@@ -236,6 +238,7 @@ export {
   isExactCountryPagePath,
 } from './seo/url-helpers';
 import {
+  resolveSeoSegment,
   buildLocalizedUrl,
   VALID_CONTINENT_SLUGS,
   validateRegionRouteShape,
@@ -521,6 +524,7 @@ export class SeoRenderer {
     let pageType = 'home';
     let stationData: any = null;
     let stationIdFallback: string | undefined;
+    let verifiedRetiredSource: string | undefined;
     let additionalData: any = {};
     
     // Helper function to detect if path is a station path in ANY language
@@ -562,7 +566,17 @@ export class SeoRenderer {
       const stationSlug = stationCheck.stationSlug;
       if (stationSlug) {
         try {
-          stationData = await withSignal(pgSeoCatalog().findOne({ slug: stationSlug }), signal);
+          if (retiredLocale) {
+            // The slug index isn't unique. Keep the existing first-row fallback
+            // but only consolidate a URL if there is exactly one owner.
+            const owners = await withSignal(pgSeoCatalog().find({ slug: stationSlug }, { limit: 2 }), signal);
+            stationData = owners[0] ?? null;
+            if (owners.length === 1 && stationData.slug === stationSlug && !stationData.redirectToSlug) {
+              verifiedRetiredSource = stationSlug;
+            }
+          } else {
+            stationData = await withSignal(pgSeoCatalog().findOne({ slug: stationSlug }), signal);
+          }
 
           // Fall back to slug aliases (old slugs from before transliteration fix).
           // When matched, signal a 301 redirect to the canonical URL so search
@@ -657,6 +671,19 @@ export class SeoRenderer {
                 aliasRedirectLanguage === actualLanguage ? countryCode : undefined,
                 urlTranslations,
               );
+              // findOne({slugAliases}) rejects multi-owner aliases. Confirm
+              // the new slug also belongs solely to the same station. No
+              // additional lookup on active locales or a cached page.
+              if (retiredLocale && !mergedAlias && !repairedAlias && !aliasRedirectRejected
+                  && Array.isArray(aliasMatch.slugAliases) && aliasMatch.slugAliases.includes(stationSlug)
+                  && isSafeStationDetailSlug(aliasMatch.slug)) {
+                const owners = await withSignal(pgSeoCatalog().find({ slug: aliasMatch.slug },
+                  { limit: 2, fields: ['slug', 'redirectToSlug'] }), signal);
+                if (owners.length === 1 && owners[0].slug === aliasMatch.slug
+                    && owners[0]._id === aliasMatch._id && !owners[0].redirectToSlug) {
+                  verifiedRetiredSource = stationSlug;
+                }
+              }
               if (!retiredLocale) {
                 logger.log(`🔀 SEO ALIAS 301: ${cleanPath} (${stationSlug}) → ${canonicalPath} (${aliasMatch.slug})`);
                 return {
@@ -1497,7 +1524,7 @@ export class SeoRenderer {
             // language; fall back to English `station` which is a guaranteed
             // valid route prefix served by the middleware.
             const translatedSegment =
-              urlTranslations?.get(`${canonicalLang}:station`) || 'station';
+              resolveSeoSegment('station', canonicalLang, urlTranslations);
             seoTags.canonical = `${domain}/${canonicalLang}/${translatedSegment}/${stationData.slug}`;
           }
         } else if (langIneligible && stationData.slug) {
@@ -1506,7 +1533,7 @@ export class SeoRenderer {
           // repeatedly visiting millions of language variants that can never
           // be indexed (57 langs × 43K stations = potential millions of
           // "Crawled - currently not indexed" entries in GSC).
-          const enSegment = urlTranslations?.get('en:station') || 'station';
+          const enSegment = resolveSeoSegment('station', 'en', urlTranslations);
           langRedirectUrl = `${domain}/en/${enSegment}/${stationData.slug}`;
         }
 
@@ -1894,6 +1921,7 @@ export class SeoRenderer {
 
     // Compile the static page data
     const pageData = {
+      ...(verifiedRetiredSource && { verifiedRetiredSource }),
       language,
       cleanPath,
       seoTags,
@@ -2337,8 +2365,7 @@ export class SeoRenderer {
     const pathSegments = cleanPath.split('/').filter(Boolean);
     const translateSeg = (seg: string): string => {
       if (!language || language === 'en') return seg;
-      if (!urlTranslations || urlTranslations.size === 0) return seg;
-      return urlTranslations.get(`${language}:${seg}`) || seg;
+      return resolveSeoSegment(seg, language, urlTranslations);
     };
     let currentPath = '';
 
@@ -2646,9 +2673,9 @@ export class SeoRenderer {
             <nav class="main-navigation">
               <h2>${this.escapeHtml(getLocalizedText('explore_mega_radio', LOCALIZED_RADIO_STATIONS[language] || 'Radio Stations'))}</h2>
               <ul>
-                <li><a href="/${language}/${urlTranslations?.get(`${language}:genres`) || 'genres'}">${this.escapeHtml(getLocalizedText('nav_genres', 'Radio Genres'))}</a></li>
+                <li><a href="/${language}/${resolveSeoSegment('genres', language, urlTranslations)}">${this.escapeHtml(getLocalizedText('nav_genres', 'Radio Genres'))}</a></li>
                 <li><a href="${buildLocalizedUrl('/stations', language, undefined, urlTranslations)}">${this.escapeHtml(getLocalizedText('nav_stations', 'All Stations'))}</a></li>
-                <li><a href="/${language}/${urlTranslations?.get(`${language}:users`) || 'users'}">${this.escapeHtml(getLocalizedText('nav_users', 'Community'))}</a></li>
+                <li><a href="/${language}/${resolveSeoSegment('users', language, urlTranslations)}">${this.escapeHtml(getLocalizedText('nav_users', 'Community'))}</a></li>
               </ul>
             </nav>
             
@@ -2660,7 +2687,7 @@ export class SeoRenderer {
                 ${additionalData.popularStations.map((station: any) => {
                   const slug = stationAddress(station.slug, station._id);
                   // Prefix-all canonical: /<lang>/<localized-station>/<slug> for ALL languages including English
-                  const stationSegment = urlTranslations?.get(`${language}:station`) || 'station';
+                  const stationSegment = resolveSeoSegment('station', language, urlTranslations);
                   const stationUrl = `/${language}/${stationSegment}/${slug}`;
                   const logo = this.pickLogoUrl(station);
                   const stationName = this.escapeHtml(station.name || 'Radio Station');
@@ -2683,7 +2710,7 @@ export class SeoRenderer {
               <h2>${this.escapeHtml(getLocalizedText('popular_genres_title', 'Popular Radio Genres'))}</h2>
               <ul>
                 ${(() => {
-                  const genSeg = urlTranslations?.get(`${language}:genres`) || 'genres';
+                  const genSeg = resolveSeoSegment('genres', language, urlTranslations);
                   if (additionalData?.topGenres && additionalData.topGenres.length > 0) {
                     return (additionalData.topGenres as Array<{ slug: string; name: string; count: number }>).map(g =>
                       `<li><a href="/${language}/${genSeg}/${this.escapeHtml(g.slug)}">${this.escapeHtml(g.name)}</a></li>`
@@ -2707,7 +2734,7 @@ export class SeoRenderer {
             <section class="popular-countries">
               <h2>${this.escapeHtml(getLocalizedText('popular_countries_title', 'Radio Stations by Country'))}</h2>
               ${(() => {
-                const regSeg = urlTranslations?.get(`${language}:regions`) || 'regions';
+                const regSeg = resolveSeoSegment('regions', language, urlTranslations);
                 const countries: Array<[string, string, string]> = [
                   ['north-america', 'united-states',  getLocalizedText('country_usa_radio',       'United States Radio')],
                   ['europe',        'united-kingdom',  getLocalizedText('country_uk_radio',        'United Kingdom Radio')],
@@ -2732,10 +2759,10 @@ export class SeoRenderer {
             <nav class="footer-links">
               <ul>
                 <li><a href="${this.escapeHtml(buildLocalizedUrl('/applications', language, undefined, urlTranslations ?? new Map()))}">${this.escapeHtml(getLocalizedText('footer_about_us', getLocalizedText('nav_about', language === 'tr' ? 'Hakkımızda' : 'About Us')))}</a></li>
-                <li><a href="/${language}/${urlTranslations?.get(`${language}:contact`) || 'contact'}">${this.escapeHtml(getLocalizedText('nav_contact', 'Contact'))}</a></li>
+                <li><a href="/${language}/${resolveSeoSegment('contact', language, urlTranslations)}">${this.escapeHtml(getLocalizedText('nav_contact', 'Contact'))}</a></li>
                 <li><a href="${blogPath(isBlogLocale(language) ? language : 'en')}">Blog</a></li>
-                <li><a href="/${language}/${urlTranslations?.get(`${language}:privacy-policy`) || 'privacy-policy'}">${this.escapeHtml(getLocalizedText('nav_privacy', 'Privacy Policy'))}</a></li>
-                <li><a href="/${language}/${urlTranslations?.get(`${language}:terms-and-conditions`) || 'terms-and-conditions'}">${this.escapeHtml(getLocalizedText('nav_terms', 'Terms of Service'))}</a></li>
+                <li><a href="/${language}/${resolveSeoSegment('privacy-policy', language, urlTranslations)}">${this.escapeHtml(getLocalizedText('nav_privacy', 'Privacy Policy'))}</a></li>
+                <li><a href="/${language}/${resolveSeoSegment('terms-and-conditions', language, urlTranslations)}">${this.escapeHtml(getLocalizedText('nav_terms', 'Terms of Service'))}</a></li>
               </ul>
             </nav>
           </main>
@@ -2745,6 +2772,18 @@ export class SeoRenderer {
       
       case 'station': {
         const editorial = getStationEditorial(stationData, language, additionalData?.stationEditorialPath);
+        // A station belongs to one catalogue country, independent of UI locale.
+        // Translate only the route segment. Country slugs are opaque identifiers.
+        const stationCountryLink = (() => {
+          if (!stationData) return '';
+          const name = getStationCountryQuery(stationData);
+          const region = getRegionSlugForCountry(name);
+          const label = getStationCountryName(stationData, language);
+          if (!label || typeof region !== 'string') return '';
+          const base = buildLocalizedUrl('/regions', language, undefined, urlTranslations ?? new Map());
+          const href = `${base}/${region}/${countrySlug(name)}`;
+          return `<li><a href="${this.escapeHtml(href)}">${this.escapeHtml(label)}</a></li>`;
+        })();
         content = `
           <main>
             <h1>${this.escapeHtml(h1Text)}</h1>
@@ -2850,7 +2889,7 @@ export class SeoRenderer {
                   const xl = (additionalData as any)?.crossLinks;
                   if (!xl) return '';
                   const stationSegment =
-                    urlTranslations?.get(`${language}:station`) || 'station';
+                    resolveSeoSegment('station', language, urlTranslations);
                   const renderItem = (s: any) => {
                     const slug = stationAddress(s?.slug, s?._id);
                     if (!slug) return '';
@@ -2908,7 +2947,7 @@ export class SeoRenderer {
                 <nav class="explore-nav">
                   <ul>
                     <li><a href="${this.escapeHtml(buildLocalizedUrl('/genres', language, undefined, urlTranslations))}">${this.escapeHtml(getLocalizedText('nav_genres', 'Browse All Radio Genres'))}</a></li>
-                    <li><a href="${this.escapeHtml(buildLocalizedUrl('/regions', language, undefined, urlTranslations))}">${this.escapeHtml(getLocalizedText('nav_regions', 'Radio Stations by Country'))}</a></li>
+                    ${stationCountryLink}
                     <li><a href="${this.escapeHtml(buildLocalizedUrl('/stations', language, undefined, urlTranslations))}">${this.escapeHtml(getLocalizedText('nav_stations', 'Explore All Stations'))}</a></li>
                     <li><a href="/${language}">${this.escapeHtml(getLocalizedText('nav_home', 'Home'))}</a></li>
                   </ul>
@@ -2996,9 +3035,9 @@ export class SeoRenderer {
               if (!xl) return '';
               const sections: string[] = [];
               const regionsSegment =
-                urlTranslations?.get(`${language}:regions`) || 'regions';
+                resolveSeoSegment('regions', language, urlTranslations);
               const genresSegment =
-                urlTranslations?.get(`${language}:genres`) || 'genres';
+                resolveSeoSegment('genres', language, urlTranslations);
               if (Array.isArray(xl.topCountries) && xl.topCountries.length > 0) {
                 const heading = this.escapeHtml(
                   getLocalizedText(
@@ -3041,8 +3080,8 @@ export class SeoRenderer {
             })()}
             <nav>
               <ul>
-                <li><a href="${langPrefix}/${urlTranslations?.get(`${language}:genres`) || 'genres'}">${this.escapeHtml(getLocalizedText('nav_genres', 'All Radio Genres'))}</a></li>
-                <li><a href="${langPrefix}/${urlTranslations?.get(`${language}:stations`) || 'stations'}">${this.escapeHtml(getLocalizedText('nav_stations', 'All Stations'))}</a></li>
+                <li><a href="${langPrefix}/${resolveSeoSegment('genres', language, urlTranslations)}">${this.escapeHtml(getLocalizedText('nav_genres', 'All Radio Genres'))}</a></li>
+                <li><a href="${langPrefix}/${resolveSeoSegment('stations', language, urlTranslations)}">${this.escapeHtml(getLocalizedText('nav_stations', 'All Stations'))}</a></li>
                 <li><a href="${langPrefix}">${this.escapeHtml(getLocalizedText('nav_home', 'Home'))}</a></li>
               </ul>
             </nav>
@@ -3120,7 +3159,7 @@ export class SeoRenderer {
               <ul class="popular-stations-list">
                 ${additionalData.popularStations.map((station: any) => {
                   const slug = stationAddress(station.slug, station._id);
-                  const stationSegment = urlTranslations?.get(`${language}:station`) || 'station';
+                  const stationSegment = resolveSeoSegment('station', language, urlTranslations);
                   const stationUrl = `/${language}/${stationSegment}/${slug}`;
                   const logo = this.pickLogoUrl(station);
                   const stationName = this.escapeHtml(station.name || 'Radio Station');
@@ -3205,9 +3244,9 @@ export class SeoRenderer {
               if (!xl) return '';
               const sections: string[] = [];
               const regionsSegment =
-                urlTranslations?.get(`${language}:regions`) || 'regions';
+                resolveSeoSegment('regions', language, urlTranslations);
               const genresSegment =
-                urlTranslations?.get(`${language}:genres`) || 'genres';
+                resolveSeoSegment('genres', language, urlTranslations);
               if (Array.isArray(xl.topGenres) && xl.topGenres.length > 0) {
                 const heading = regionName
                   ? `${this.escapeHtml(getLocalizedText('popular_genres_in', 'Popular radio genres in'))} ${this.escapeHtml(regionName)}`
@@ -3247,9 +3286,8 @@ export class SeoRenderer {
             })()}
             <nav>
               <ul>
-                <li><a href="${langPrefix}/${urlTranslations?.get(`${language}:regions`) || 'regions'}">${this.escapeHtml(getLocalizedText('nav_regions', 'All Regions'))}</a></li>
-                <li><a href="${langPrefix}/${urlTranslations?.get(`${language}:stations`) || 'stations'}">${this.escapeHtml(getLocalizedText('nav_stations', 'All Stations'))}</a></li>
-                <li><a href="${langPrefix}/${urlTranslations?.get(`${language}:genres`) || 'genres'}">${this.escapeHtml(getLocalizedText('nav_genres', 'Radio Genres'))}</a></li>
+                <li><a href="${langPrefix}/${resolveSeoSegment('stations', language, urlTranslations)}">${this.escapeHtml(getLocalizedText('nav_stations', 'All Stations'))}</a></li>
+                <li><a href="${langPrefix}/${resolveSeoSegment('genres', language, urlTranslations)}">${this.escapeHtml(getLocalizedText('nav_genres', 'Radio Genres'))}</a></li>
                 <li><a href="${langPrefix}">${this.escapeHtml(getLocalizedText('nav_home', 'Home'))}</a></li>
               </ul>
             </nav>
@@ -3266,7 +3304,7 @@ export class SeoRenderer {
       case 'about':
       case 'contact':
       case 'applications':
-        content = renderStaticInformationBody(pageType, language, translations);
+        content = renderStaticInformationBody(pageType, language, translations, urlTranslations);
         break;
 
       case 'users':
@@ -3281,8 +3319,8 @@ export class SeoRenderer {
             </section>
             <nav>
               <ul>
-                <li><a href="${langPrefix}/${urlTranslations?.get(`${language}:stations`) || 'stations'}">${this.escapeHtml(getLocalizedText('nav_stations', 'Browse Stations'))}</a></li>
-                <li><a href="${langPrefix}/${urlTranslations?.get(`${language}:genres`) || 'genres'}">${this.escapeHtml(getLocalizedText('nav_genres', 'Radio Genres'))}</a></li>
+                <li><a href="${langPrefix}/${resolveSeoSegment('stations', language, urlTranslations)}">${this.escapeHtml(getLocalizedText('nav_stations', 'Browse Stations'))}</a></li>
+                <li><a href="${langPrefix}/${resolveSeoSegment('genres', language, urlTranslations)}">${this.escapeHtml(getLocalizedText('nav_genres', 'Radio Genres'))}</a></li>
                 <li><a href="${langPrefix}">${this.escapeHtml(getLocalizedText('nav_home', 'Home'))}</a></li>
               </ul>
             </nav>
@@ -3461,7 +3499,7 @@ export class SeoRenderer {
     // Prefix-all canonical + localized station segment for ALL languages (DALGA 2 W2.3 fix)
     let popularStationsSchema: any = null;
     if (additionalData?.popularStations && additionalData.popularStations.length > 0) {
-      const stationSegmentForJsonLd = urlTranslations?.get(`${language}:station`) || 'station';
+      const stationSegmentForJsonLd = resolveSeoSegment('station', language, urlTranslations);
       const stationItems = additionalData.popularStations.map((station: any, index: number) => {
         const stationUrl = additionalData.pageType === 'stations' && isStationDirectoryPath(cleanPath)
           ? `${baseDomain}${buildStationLinkUrl(station, language, additionalData?.stationLinkLanguages, urlTranslations)}`
@@ -3579,13 +3617,9 @@ export class SeoRenderer {
     // RadioStation Schema for individual station pages
     // Prefix-all canonical + localized station segment for ALL languages (DALGA 2 W2.3 fix)
     let radioStationSchema: any = null;
-    // stationWebPageSchema — WebPage with SpeakableSpecification pointing at
-    //    the SSR body's <h1> and .station-intro (voice-assistant / AI-answer
-    //    surface). speakable is only valid on Article/WebPage, hence the
-    //    separate entity.
     let stationWebPageSchema: any = null;
     if (stationData) {
-      const stationSegmentForRadioJsonLd = urlTranslations?.get(`${language}:station`) || 'station';
+      const stationSegmentForRadioJsonLd = resolveSeoSegment('station', language, urlTranslations);
       const stationUrl = cleanPath === `/station/${stationData._id}` && seoTags.canonical
         ? seoTags.canonical
         : `${baseDomain}/${language}/${stationSegmentForRadioJsonLd}/${stationAddress(stationData.slug, stationData._id)}`;
@@ -3687,9 +3721,8 @@ export class SeoRenderer {
 
       if (isStationInformationPage(stationData)) delete radioStationSchema.potentialAction;
 
-      // Speakable WebPage (voice assistants / AI answers — radio.at parity).
-      // cssSelector targets exist in the SSR body: the <h1> and the
-      // .station-intro sentence rendered in generateHtmlBody case 'station'.
+      // Station pages describe broadcasts. Editorial and player pages have
+      // different introductions and are not speakable news articles.
       if (!stationData.notFound) {
         stationWebPageSchema = {
           "@context": "https://schema.org",
@@ -3699,10 +3732,6 @@ export class SeoRenderer {
           "url": stationUrl,
           "inLanguage": language,
           "isAccessibleForFree": true,
-          "speakable": {
-            "@type": "SpeakableSpecification",
-            "cssSelector": ["h1", ".station-intro"],
-          },
           "mainEntity": { "@id": `${stationUrl}#radiostation` },
         };
       }

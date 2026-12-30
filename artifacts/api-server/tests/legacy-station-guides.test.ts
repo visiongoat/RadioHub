@@ -54,6 +54,7 @@ before(async () => {
     findMergedAlias: async (k: string) => { read('merge', k); return mergeOwners.get(k) ?? null; },
     findById: async (k: string) => rows.find(r => r._id === k) ?? null,
     find: async (q: Record<string, string> = {}) => {
+      if (Object.hasOwn(q, 'slug')) { read('slug', q.slug); return rows.filter(r => r.slug === q.slug).slice(0, 2); }
       if (Object.hasOwn(q, 'slugAliases')) { read('aliasOwners', q.slugAliases); return rows.filter(r => r.slugAliases.includes(q.slugAliases)).slice(0, 2); }
       return [];
     }, count: async () => 0, groupCount: async () => [],

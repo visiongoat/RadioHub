@@ -3,12 +3,14 @@ import {
   getApplicationsDesktopDescription, getApplicationsFireTvDescription, getApplicationsTvDescription,
 } from '@workspace/seo-shared/static-page-seo-templates';
 
+import { buildLocalizedUrl } from './url-helpers';
+
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
 
 /** Mirror the existing public About/Contact/Applications copy before client boot. No new
  * claims, operator details or network reads; values come from the same locale
  * dictionary used by React. Missing body copy is omitted, never a raw key. */
-export function renderStaticInformationBody(pageType: 'about' | 'contact' | 'applications', language: string, translations: Record<string, string>): string {
+export function renderStaticInformationBody(pageType: 'about' | 'contact' | 'applications', language: string, translations: Record<string, string>, urlTranslations = new Map<string, string>()): string {
   const seo = buildStaticPageSeo(pageType, language, translations);
   const text = (key: string, fallback = '') => escapeHtml(translations[key]?.trim() || fallback);
   const p = (key: string, cls = 'text-lg leading-relaxed') => translations[key]?.trim() ? `<p class="${cls}">${text(key)}</p>` : '';
@@ -60,12 +62,21 @@ export function renderStaticInformationBody(pageType: 'about' | 'contact' | 'app
   }
   if (pageType === 'about') {
     const copy = getApplicationShowcaseCopy(language, text);
+    const link = (path: string, key: string, fallback: string) => {
+      const href = buildLocalizedUrl(path, language, undefined, urlTranslations);
+      return `<li><a href="${escapeHtml(href)}">${text(key, fallback)}</a></li>`;
+    };
     return `<main id="applications" class="application-showcase"><div class="container">
       <div class="application-showcase__intro"><h1>${copy.title}</h1><p>${copy.intro}</p></div>
       <section><h2>${copy.mobileTitle}</h2><p>${copy.mobile}</p></section>
       <section><h2>${copy.tvTitle}</h2><p>${copy.tv}</p></section>
       <section><h2>${copy.desktopTitle}</h2><p>${copy.desktop}</p></section>
       <section><h2>${copy.storeTitle}</h2></section>
+      <nav><ul>
+        <li><a href="/${escapeHtml(language)}">${text('nav_home', 'Home')}</a></li>
+        ${link('/stations', 'nav_stations', 'All Stations')}
+        ${link('/genres', 'nav_genres', 'Radio Genres')}
+      </ul></nav>
     </div></main>`;
   }
   if (!translations.contact_happy_to_hear?.trim()) {
