@@ -7,6 +7,9 @@
     "transliteration": "^2.6.1"
   },
   "exports": {
+    "./retired-pages": "./src/retired-pages.ts",
+    "./station-address": "./src/station-address.ts",
+    "./page-editor": "./src/page-editor.ts",
     "./app-store-listings": "./src/app-store-listings.ts",
     "./blog": "./src/blog/index.ts",
     "./blog-manifest": "./src/blog/manifest.ts",

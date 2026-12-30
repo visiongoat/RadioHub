@@ -124,7 +124,9 @@ export function compileCatalogFilter(filter: CatalogFilter, values: any[] = []):
     const candidate = expression.type === "jsonb" ? JSON.stringify(value) : value;
     if (expression.type.endsWith('[]') && !Array.isArray(value)) {
       if (!['=','<>'].includes(op)) throw new Error('Ordered scalar comparison against an array is not supported');
-      const match = `${bind(candidate)}::${expression.type.slice(0,-2)}=ANY(${expression.sql})`;
+      const match = expression.sql === 's.slug_aliases'
+        ? `${expression.sql} @> ARRAY[${bind(candidate)}]::text[]`
+        : `${bind(candidate)}::${expression.type.slice(0,-2)}=ANY(${expression.sql})`;
       return op==='=' ? `(${match})` : `NOT COALESCE((${match}),FALSE)`;
     }
     const sql = `${expression.sql} ${op} ${bind(candidate)}::${expression.type}`;
@@ -251,6 +253,12 @@ export class PostgresCatalogStore {
     return result.rows[0] ? catalogShape(result.rows[0]) : null;
   }
   async findOne(filter: CatalogFilter, options: { sort?: Record<string,number>; fields?: string[] } = {}): Promise<CatalogDocument | null> {
+    // Alias arrays are not globally unique. A historical address with two
+    // owners must never redirect according to physical row order.
+    if (typeof filter.slugAliases === 'string') {
+      const owners = await this.find(filter, { ...options, limit: 2 });
+      return owners.length === 1 ? owners[0] : null;
+    }
     return (await this.find(filter, { ...options, limit: 1 }))[0] || null;
   }
   async groupCount(field: string, filter: CatalogFilter = {}): Promise<Array<{ _id: string | null; count: number }>> {

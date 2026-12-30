@@ -132,7 +132,7 @@ function assertDirectives(page: any, robots: string, noIndex: boolean) {
   }
 }
 
-for (const path of ['/en', '/en/station/fixture-fm', '/en/genres/pop', '/en/about', '/en/users', '/en/trending', '/en/recommendations']) {
+for (const path of ['/en', '/en/station/fixture-fm', '/en/genres/pop', '/en/about', '/en/users', '/en/trending']) {
   for (const noIndex of [undefined, false, true]) {
     test(`${path}: custom noIndex=${noIndex} agrees across final SSR, SPA and renderer cache MISS/HIT`, async () => {
       metadata = noIndex === undefined ? null : { noIndex };
@@ -144,9 +144,9 @@ for (const path of ['/en', '/en/station/fixture-fm', '/en/genres/pop', '/en/abou
   }
 }
 
-for (const path of ['/en/profile/settings', '/en/users/private-listener', '/en/search',
+for (const path of ['/en/profile/settings', '/en/users/private-listener',
   '/en/favorites', '/az/sevimliler', '/de/favoriten', '/en/login', '/en/auth/login', '/en/settings']) {
-  test(`${path}: custom false cannot remove a private/search exclusion`, async () => {
+  test(`${path}: custom false cannot remove a private page exclusion`, async () => {
     metadata = { noIndex: false, noFollow: false };
     for (const page of await missAndHit(path)) assertDirectives(page, 'noindex, follow', true);
   });
@@ -184,7 +184,7 @@ for (const noIndex of [false, true]) {
   });
 }
 
-for (const path of ['/en/about', '/en/recommendations', '/en/station/fixture-fm']) {
+for (const path of ['/en/about', '/en/trending', '/en/station/fixture-fm']) {
   test(`${path}: explicit nofollow and other robots limits survive the final guards`, async () => {
     baseRobots = 'INDEX, NOFOLLOW, noarchive, max-snippet:42';
     metadata = { noIndex: true, noFollow: false };

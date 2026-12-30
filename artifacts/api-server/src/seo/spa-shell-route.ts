@@ -5,9 +5,9 @@ import { decodePublicSeoPath, PUBLIC_SEO_LOCALE_CODES } from './public-route-mat
 // Public SEO routes are handled upstream. Preserve the client's known route
 // families (including private flows), not every arbitrary path as a200 shell.
 const routeRoots = new Set([
-  ...Object.values(URL_TRANSLATIONS).flatMap(translations => Object.keys(translations)),
+  ...Object.values(URL_TRANSLATIONS).flatMap(translations => Object.keys(translations).filter(key => key !== 'search' && key !== 'recommendations')),
   'admin', 'admin-login', 'api-docs', 'api-user', 'auth', 'activate', 'premium',
-  'tv', 'cast-receiver', 'country', 'blog', 'search', 'llms', 'reset-password',
+  'tv', 'cast-receiver', 'country', 'blog', 'llms', 'reset-password',
 ]);
 
 const singlePageRoutes = new Set([

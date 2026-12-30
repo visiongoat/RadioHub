@@ -39,7 +39,6 @@ vi.stubEnv('VITE_API_BASE_URL', apiOrigin);
 const { getImageUrl, normalizeFaviconUrl, safeBase64Encode } = await import('../src/lib/utils');
 const { getStationLogoUrl } = await import('../src/components/ui/station-logo');
 const { default: MetaActionsButtonGroup } = await import('../src/components/ui/meta-actions-button-group');
-const { default: SearchPage } = await import('../src/pages/search');
 
 const s3 = 'https://megaradio-station-logos.s3.eu-north-1.amazonaws.com';
 const folder = 'fixture-radio_11ab1234';
@@ -133,19 +132,6 @@ it.each(['optimized', 'favicon', 'external', 'fallback'])('Cast resolves %s artw
   });
   expect(state.playStation).not.toHaveBeenCalled();
   expect(state.stopStation).not.toHaveBeenCalled();
-  expect(fetch).not.toHaveBeenCalled();
-});
-
-it.each([s3 + rootPath, s3 + nestedPath, 'https://logos.example/fixture.png'])('public search normalizes %s and preserves its explicit decorative alt', source => {
-  window.history.replaceState({}, '', '/en/search?q=fixture');
-  state.searchStations = [{ _id: 'fixture', name: 'Fixture Radio', slug: 'fixture-radio', favicon: source }];
-  const location = memoryLocation({ path: '/en/search' });
-  const { container } = render(<Router hook={location.hook}><SearchPage /></Router>);
-  const image = container.querySelector('img')!;
-  expect(image).toHaveAttribute('src', source.startsWith(s3) ? source.slice(s3.length) : source);
-  expect(image).toHaveAttribute('alt', '');
-  expect(screen.queryByRole('img')).not.toBeInTheDocument();
-  expect(screen.getByTestId('link-station-fixture-radio')).toHaveAttribute('href', '/en/station/fixture-radio');
   expect(fetch).not.toHaveBeenCalled();
 });
 

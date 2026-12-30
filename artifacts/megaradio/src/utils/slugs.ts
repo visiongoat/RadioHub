@@ -1,3 +1,4 @@
+import { stationAddress } from '@workspace/seo-shared/station-address';
 // Utility functions for generating and handling station slugs
 // RESTORED: Simple version without localStorage country detection (working version from 10+ days ago)
 
@@ -78,7 +79,9 @@ export function getStationUrl(station: { _id?: string; slug?: string; name: stri
       ? (URL_TRANSLATIONS[currentLang]?.station || 'station')
       : 'station';
 
-  const slug = station.slug || generateSlug(station.name);
+  // A name collision can make a guessed slug point to a different station.
+  // Existing ID routes resolve the exact station until a canonical URL is assigned.
+  const slug = stationAddress(station.slug, station._id) || generateSlug(station.name);
   return `${langPrefix}/${stationSegment}/${slug}`;
 }
 

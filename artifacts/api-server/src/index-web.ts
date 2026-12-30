@@ -1,3 +1,5 @@
+import { listenForPagePublications } from './services/page-publication';
+import { retiredDiscoveryPage } from './seo/retired-discovery';
 import { getRetiredRegionDirectoryRedirect } from '@workspace/seo-shared/region-breadcrumbs';
 import { installTvDiagnosticsBoundary } from './lib/tv-diagnostics-boundary';
 import { applyPublicStreamCors } from "./lib/public-stream-cors";
@@ -291,6 +293,7 @@ app.use((req, res, next) => {
 // is built once and compared to the original; if anything changed we
 // emit a single 301.
 // =================================================================
+app.get(/.*/, retiredDiscoveryPage);
 app.use(paymentLinkPrivacy, canonicalUrlMiddleware);
 
 app.use(webRequestTimeout);
@@ -520,6 +523,7 @@ app.use('/api/stream', forwardApiRequest(streamServiceProxy));
 
   app.use('/api', forwardApiRequest(apiProxy));
 
+  const publications = listenForPagePublications(() => performanceCache.clearSeoCaches());
   const server = createServer(app);
 
   const wsProxy = createProxyMiddleware({
@@ -660,7 +664,6 @@ app.use('/api/stream', forwardApiRequest(streamServiceProxy));
     const isPrivacyPage = SEO_PRECOMPILED_REGEX.privacyPage.test(cleanUrlForMatching);
     const isCountryPage = SEO_PRECOMPILED_REGEX.countryPage.test(cleanUrlForMatching);
     const isStationsPage = SEO_PRECOMPILED_REGEX.stationsPage.test(cleanUrlForMatching);
-    const isSearchPage = SEO_PRECOMPILED_REGEX.searchPage.test(cleanUrlForMatching);
     if (SEO_PRECOMPILED_REGEX.retiredFaqPage.test(cleanUrlForMatching)) {
       return sendSeoNotFound(res, '<!doctype html><title>Not found</title><h1>Not found</h1>');
     }
@@ -670,7 +673,7 @@ app.use('/api/stream', forwardApiRequest(streamServiceProxy));
     const isBlogPage = SEO_PRECOMPILED_REGEX.blogPage.test(cleanUrlForMatching);
     const isDiscoveryPage = SEO_PRECOMPILED_REGEX.discoveryPage.test(cleanUrlForMatching);
 
-    const isSeoEligiblePage = isBlogPage || isStationPage || isHomepage || isRegionsPage || isGenresPage || isAboutPage || isContactPage || isPrivacyPage || isCountryPage || isStationsPage || isSearchPage || isTermsPage || isApplicationsPage || isUsersPage || isDiscoveryPage;
+    const isSeoEligiblePage = isBlogPage || isStationPage || isHomepage || isRegionsPage || isGenresPage || isAboutPage || isContactPage || isPrivacyPage || isCountryPage || isStationsPage || isTermsPage || isApplicationsPage || isUsersPage || isDiscoveryPage;
     const isBot = SEO_PRECOMPILED_REGEX.botDetect.test(userAgent);
 
     // CLOAKING FIX (2026-05-12): SSR is now served to ALL visitors on SEO
@@ -810,6 +813,7 @@ app.use('/api/stream', forwardApiRequest(streamServiceProxy));
       // truth for SSR language; a user's preferred UI language is applied
       // client-side after React mounts (the SPA replaces the SSR body anyway),
       // so users lose nothing.
+      const generation = performanceCache.seoCacheGeneration;
       const { value: seoData, expiresAt: sourceExpiresAt } = await capturePublicStationDeadline(
         () => seoRenderer.renderStaticPage(url, productionDomain),
       );
@@ -1003,7 +1007,7 @@ app.use('/api/stream', forwardApiRequest(streamServiceProxy));
 
         // Only complete, current documents may enter the HTML cache.
         const stationDbError = !!seoData.pageData?.stationDbError;
-        if (!legacyGuideCandidate && !stationNotFound && !stationDbError) {
+        if (generation === performanceCache.seoCacheGeneration && !legacyGuideCandidate && !stationNotFound && !stationDbError) {
           performanceCache.setSeoHtml(seoHtmlKey, htmlContent, 'bot', sourceExpiresAt);
         }
         // Soft-404 guard (2026-05-15): when the SSR resolves to "not
@@ -1178,6 +1182,7 @@ app.use('/api/stream', forwardApiRequest(streamServiceProxy));
       isShuttingDown = true;
       startupReady = false;
       clearInterval(watchdogTimerRef);
+      publications.stop();
       console.log(`\n🛑 ${signal} received — starting graceful shutdown...`);
     },
     closeResources: closePostgres,

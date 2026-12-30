@@ -1,3 +1,4 @@
+import { stationAddress } from '@workspace/seo-shared/station-address';
 import { OfferLink } from '@/components/OfferLink';
 import { offerUrl } from '@/lib/subscription-offers';
 import {PlaybackSubtitle} from './playback-subtitle';
@@ -63,7 +64,7 @@ export default function GlobalPlayer({ docked = false }: { docked?: boolean } = 
     : modal && invitation ? <AskToSignupModal isOpen onClose={dismiss} /> : null;
   if (!currentStation || isStationDetailPage) return invitationDialog;
 
-  const currentStationPlayerUrl = getLocalizedUrl(`/station/${encodeURIComponent(currentStation.slug || currentStation._id)}`);
+  const currentStationPlayerUrl = getLocalizedUrl(`/station/${encodeURIComponent(stationAddress(currentStation.slug, currentStation._id))}`);
   const compact = collapsed && !hasError;
   const playing = isPlaying && !playbackLoading && !hasError;
   const countryCode = currentStation?.countryCode || (currentStation as { countrycode?: string } | null)?.countrycode;

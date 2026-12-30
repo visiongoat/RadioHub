@@ -204,9 +204,9 @@ function statusVariant(status: BackfillRun["status"]) {
   return "secondary" as const;
 }
 
-export default function AdminSeoMaintenanceRunPage() {
+export default function CatalogRunPage() {
   const [, params] = useRoute<{ id: string }>(
-    "/admin/seo-maintenance/runs/:id",
+    "/admin/catalog-history/runs/:id",
   );
   const id = params?.id || "";
 
@@ -276,15 +276,15 @@ export default function AdminSeoMaintenanceRunPage() {
     <div className="mx-auto w-full max-w-[1600px] px-4 py-5 sm:px-6 sm:py-6 lg:px-8 space-y-5 sm:space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <Link href="/admin/seo-maintenance">
+          <Link href="/admin/catalog-history">
             <Button
               variant="ghost"
               size="sm"
               className="mb-2 -ml-2 text-slate-600"
-              data-testid="link-back-to-seo-maintenance"
+              data-testid="link-back-to-catalog-history"
             >
               <ArrowLeft className="w-4 h-4 mr-1" />
-              SEO Maintenance
+              Catalog history
             </Button>
           </Link>
           <h1 className="text-2xl font-bold text-slate-900">

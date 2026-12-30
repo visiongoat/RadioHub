@@ -1,3 +1,4 @@
+import { stationAddress } from '@workspace/seo-shared/station-address';
 import { useState, type ReactNode } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Link } from 'wouter';
@@ -101,7 +102,7 @@ export function StationPanels({ station, playing, track, similar, onPlay, showPa
     const current = row._id === station._id;
     return (
       <Link key={row._id} className={strip ? 'station-strip__card' : 'station-panel__row'}
-        href={getLocalizedUrl('/station/' + (row.slug || row._id))}
+        href={getLocalizedUrl('/station/' + (stationAddress(row.slug, row._id)))}
         title={[row.name, label].filter(Boolean).join(' - ')} aria-current={current ? 'page' : undefined}
         onClick={event => {
           if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;

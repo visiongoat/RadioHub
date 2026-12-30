@@ -651,13 +651,6 @@ const BREADCRUMB_CASES: BreadcrumbCase[] = [
     cleanPath: '/privacy-policy',
     language: 'en',
   },
-  // search
-  {
-    label: 'search page (en)',
-    pageType: 'search',
-    cleanPath: '/search',
-    language: 'en',
-  },
 ];
 
 for (const c of BREADCRUMB_CASES) {

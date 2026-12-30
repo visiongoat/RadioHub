@@ -645,7 +645,13 @@ it.each([true, false])('keeps a single vote, chat and owner action in the intend
   // Premium membership hides advertising without relocating station information.
   const about = container.querySelector('.station-about')!;
   expect(about).toContainElement(screen.getByText('128 kbps'));
-  expect(about.querySelector('.station-about__details a')).toBeTruthy();
+  const tag = about.querySelector<HTMLButtonElement>('.station-about__details button.station-about__tag')!;
+  expect(tag).toBeTruthy();
+  const event = vi.fn();
+  document.addEventListener('megaradio:search-tag', event, {once:true});
+  fireEvent.click(tag);
+  expect(event.mock.calls[0][0].detail).toBe('sports');
+  expect(about.querySelector('a[href*="/search"]')).toBeNull();
   expect(about.querySelectorAll('.station-about__badges a')).toHaveLength(2);
   expect(container.querySelector('.station-playing-container .station-about__apps')).toBeNull();
   expect(container.querySelector('[data-testid="station-desktop-ad-frame"] [data-ad]')).toBeNull();

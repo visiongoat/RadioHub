@@ -1,3 +1,4 @@
+import { isRetiredDiscoveryPage } from '@workspace/seo-shared/retired-pages';
 import { LegacyOfferRedirect, SubscriptionOffers } from '@/components/SubscriptionOffers';
 import { AccountAcquisitionBridge } from "@/components/layout/AccountAcquisitionBridge";
 import { CountryPickerAnchorContext } from '@/components/layout/country-picker-anchor';
@@ -43,7 +44,6 @@ import NotificationContainer from "@/components/ui/NotificationContainer";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ThemeProvider, useTheme } from "@/lib/theme-provider";
 import { TranslationPreloader } from "@/components/translation/TranslationPreloader";
-import { RecommendationsPrefetcher } from "@/components/recommendations/RecommendationsPrefetcher";
 import { PushNotificationBridge } from "@/components/PushNotificationBridge";
 import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { useLocation } from "wouter";
@@ -153,7 +153,6 @@ function AdminRouterContent() {
         {/* Station Management - Working Pages Only */}
         <Route path="/admin/stations" component={LazyAdminRoutes.Stations} />
         <Route path="/admin/station-requests" component={LazyAdminRoutes.AdminStationRequests} />
-        <Route path="/admin/station-slugs" component={LazyAdminRoutes.AdminStationSlugs} />
 
         <Route path="/admin/duplicates" component={LazyAdminRoutes.AdminDuplicates} />
         <Route path="/admin/cities" component={LazyAdminRoutes.AdminCities} />
@@ -162,7 +161,6 @@ function AdminRouterContent() {
         {/* Content Management - Working Pages Only */}
         <Route path="/admin/genres" component={LazyAdminRoutes.AdminGenresPage} />
         <Route path="/admin/genre-whitelist" component={LazyAdminRoutes.AdminGenreWhitelist} />
-        <Route path="/admin/genre-slug-cleanup" component={LazyAdminRoutes.AdminGenreSlugCleanup} />
         <Route path="/admin/codecs" component={LazyAdminRoutes.Codecs} />
         
         {/* Radio Browser API - Working Pages Only */}
@@ -180,8 +178,6 @@ function AdminRouterContent() {
         {/* Translation Management */}
         <Route path="/admin/translations" component={LazyAdminRoutes.AdminTranslations} />
         <Route path="/admin/translation-languages" component={LazyAdminRoutes.AdminTranslationLanguages} />
-        <Route path="/admin/country-language-mappings" component={LazyAdminRoutes.AdminCountryLanguageMappings} />
-        <Route path="/admin/url-translations" component={LazyAdminRoutes.AdminUrlTranslations} />
         
         {/* Home & Homepage Management */}
         <Route path="/admin/home-settings" component={LazyAdminRoutes.HomeSettings} />
@@ -203,23 +199,32 @@ function AdminRouterContent() {
         {/* Users Management */}
         <Route path="/admin/users" component={LazyAdminRoutes.AdminUsers} />
         <Route path="/admin/orders" component={LazyAdminRoutes.AdminOrders} />
-        <Route path="/admin/ink-gallery" component={LazyAdminRoutes.AdminInkGallery} />
         <Route path="/admin/games" component={LazyAdminRoutes.AdminGames} />
         <Route path="/admin/push-campaigns" component={LazyAdminRoutes.AdminPushCampaigns} />
+        <Route path="/admin/ink-gallery" component={LazyAdminRoutes.AdminInkGallery} />
         <Route path="/admin/iap-events" component={LazyAdminRoutes.AdminIapEvents} />
-        <Route path="/admin/seo-maintenance" component={LazyAdminRoutes.AdminSeoMaintenance} />
-        <Route path="/admin/seo-maintenance/runs/:id" component={LazyAdminRoutes.AdminSeoMaintenanceRun} />
-        <Route path="/admin/seo-translations" component={LazyAdminRoutes.SeoTranslationsHub} />
-        <Route path="/admin/semrush" component={LazyAdminRoutes.SemrushIssues} />
+        <Route path="/admin/catalog-history" component={LazyAdminRoutes.CatalogHistory} />
+        <Route path="/admin/catalog-history/runs/:id" component={LazyAdminRoutes.CatalogRun} />
+        <Route path="/admin/seo-maintenance">
+          <Redirect replace to={'/admin/catalog-history' + window.location.search} />
+        </Route>
+        <Route path="/admin/seo-maintenance/runs/:id">
+          {({ id }) => <Redirect replace to={'/admin/catalog-history/runs/' + encodeURIComponent(id)} />}
+        </Route>
         <Route path="/admin/tv-version" component={LazyAdminRoutes.TvVersion} />
         <Route path="/admin/coverage" component={LazyAdminRoutes.AdminCoverage} />
         <Route path="/admin/coverage/compare" component={LazyAdminRoutes.AdminCoverageCompare} />
         <Route path="/admin/coverage/:countryCode" component={LazyAdminRoutes.AdminCoverageCountry} />
         
-        {/* SEO Tools */}
-        <Route path="/admin/seo-preview" component={LazyAdminRoutes.AdminSeoPreview} />
-        <Route path="/admin/indexnow" component={LazyAdminRoutes.IndexNowMonitoring} />
-        <Route path="/admin/gsc-inspection" component={LazyAdminRoutes.GscInspection} />
+        <Route path="/admin/pages/:page" component={LazyAdminRoutes.AdminPages} />
+        <Route path="/admin/pages" component={LazyAdminRoutes.AdminPages} />
+        <Route path="/admin/station-urls" component={LazyAdminRoutes.AdminPages} />
+        {["station-slugs","genre-slug-cleanup","country-language-mappings","url-translations",
+          "seo-translations","semrush","seo-preview","indexnow","gsc-inspection"].map(path => (
+          <Route key={path} path={"/admin/" + path}>
+            <Redirect replace to={path === "station-slugs" ? "/admin/station-urls" : "/admin/pages"} />
+          </Route>
+        ))}
         
         {/* Error Monitoring */}
         <Route path="/admin/error-logs" component={LazyAdminRoutes.AdminErrorLogs} />
@@ -271,7 +276,6 @@ export function PublicRouter({ selectedCountry, onCountryChange }: { selectedCou
     if (pathToUse === '/blog' || pathToUse.startsWith('/blog/')) return <LazyRoutes.BlogPage />;
 
     if (pathToUse === '/applications') return <LazyRoutes.Applications />;
-    if (pathToUse === '/search') return <LazyRoutes.SearchPage />;
     if (pathToUse === '/terms-and-conditions' || pathToUse === '/pages/terms-and-conditions') return <LazyRoutes.TermsAndConditions />;
     if (pathToUse === '/login' || pathToUse === '/auth/login') return <LazyRoutes.Login selectedCountry={selectedCountry} />;
     if (pathToUse === '/signup' || pathToUse === '/auth/signup') return <LazyRoutes.Signup />;
@@ -349,7 +353,6 @@ export function PublicRouter({ selectedCountry, onCountryChange }: { selectedCou
     if (pathToUse === '/trending') return <LazyRoutes.TrendingStations />;
     if (pathToUse === '/test-user') return <div className="min-h-screen bg-[#0E0E0E] text-white flex items-center justify-center"><h1 className="text-2xl">Test Route Works!</h1></div>;
     if (pathToUse === '/request-station') return <Redirect to={`${getLocalizedUrl('/')}?request-station=1`} replace />;
-    if (pathToUse === '/recommendations') return <LazyRoutes.RecommendationsPage selectedCountry={selectedCountry} onCountryChange={onCountryChange} />;
     if (pathToUse === '/privacy-policy' || pathToUse === '/pages/privacy-policy') return <LazyRoutes.PrivacyPolicy />;
     if (pathToUse === '/notifications') return <LazyRoutes.NotificationSettings />;
     // Regions routing system - TuneIn style navigation
@@ -652,6 +655,9 @@ export const SeoMainRouter = React.memo(() => {
   const [location] = useLocation();
   // JSX is constructed before Switch picks a match. Building every country's
   // translated routes here allocated thousands of elements on each navigation.
+  if (isRetiredDiscoveryPage(location)) {
+    return <Suspense fallback={null}><LazyRoutes.NotFound /></Suspense>;
+  }
   const { languages, countries } = getSeoRouteCandidates(location);
   
   return (
@@ -708,7 +714,6 @@ export const SeoMainRouter = React.memo(() => {
           <Route path={`/${langConfig.code}/users/:id`} component={PlayerWrapper} />
           <Route path={`/${langConfig.code}/users`} component={PlayerWrapper} />
           <Route path={`/${langConfig.code}/request-station`} component={PlayerWrapper} />
-          <Route path={`/${langConfig.code}/recommendations`} component={PlayerWrapper} />
           <Route path={`/${langConfig.code}/tv`} component={PlayerWrapper} />
           <Route path={`/${langConfig.code}/auth/phone`} component={PlayerWrapper} />
           
@@ -720,9 +725,6 @@ export const SeoMainRouter = React.memo(() => {
             return (
               <>
                 {/* Simple page routes with translated paths */}
-                {translations['recommendations'] && (
-                  <Route path={`/${langConfig.code}/${translations['recommendations']}`} component={PlayerWrapper} />
-                )}
                 {translations['games'] && <Route path={`/${langConfig.code}/${translations['games']}`} component={PlayerWrapper} />}
                 {translations['genres'] && (
                   <>
@@ -974,11 +976,6 @@ export const SeoMainRouter = React.memo(() => {
               <Route path={`/${countryCode}/${translations['request-station']}`} component={PlayerWrapper} />
             )}
             
-            {/* Recommendations - English + Translated */}
-            <Route path={`/${countryCode}/recommendations`} component={PlayerWrapper} />
-            {translations['recommendations'] && (
-              <Route path={`/${countryCode}/${translations['recommendations']}`} component={PlayerWrapper} />
-            )}
             
             {/* Privacy Policy - English + Translated */}
             <Route path={`/${countryCode}/privacy-policy`} component={PlayerWrapper} />
@@ -1139,7 +1136,6 @@ export const SeoMainRouter = React.memo(() => {
       <Route path="/:countryCode/users/:id" component={PlayerWrapper} />
       <Route path="/:countryCode/users" component={PlayerWrapper} />
       <Route path="/:countryCode/request-station" component={PlayerWrapper} />
-      <Route path="/:countryCode/recommendations" component={PlayerWrapper} />
       <Route path="/:countryCode/privacy-policy" component={PlayerWrapper} />
       <Route path="/:countryCode/applications" component={ApplicationsWrapper} />
       <Route path="/:countryCode/pages/privacy-policy" component={PlayerWrapper} />
@@ -1191,7 +1187,6 @@ export const SeoMainRouter = React.memo(() => {
       <Route path="/trending" component={PlayerWrapper} />
       <Route path="/users/:rest*" component={PlayerWrapper} />
       <Route path="/request-station" component={PlayerWrapper} />
-      <Route path="/recommendations" component={PlayerWrapper} />
       <Route path="/privacy-policy" component={PlayerWrapper} />
       <Route path="/station/:rest*" component={PlayerWrapper} />
       <Route path="/stations/:rest*" component={PlayerWrapper} />
@@ -1315,7 +1310,6 @@ function App() {
         <TranslationProvider>
         <FavoriteStateProvider>
         <TranslationPreloader />
-        <RecommendationsPrefetcher />
         <PushNotificationBridge />
         <AccountAcquisitionBridge />
         <ThemeProvider defaultTheme="system" storageKey="radio-ui-theme">

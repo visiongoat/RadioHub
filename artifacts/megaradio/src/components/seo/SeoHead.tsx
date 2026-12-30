@@ -86,6 +86,15 @@ export function SeoHead({ seoData, structuredData, clearCanonical = false }: Seo
     // Optional but recommended Open Graph tags
     updateMetaTag('', seoData.ogSiteName || 'Mega Radio', 'og:site_name');
     updateMetaTag('', seoData.ogLocale || 'en_US', 'og:locale');
+    // Each station has its own eligible locales. A client-side navigation
+    // must not carry the preceding page's social alternates forward.
+    document.head.querySelectorAll('meta[property="og:locale:alternate"]').forEach(meta => meta.remove());
+    for (const locale of new Set(seoData.ogLocaleAlternates ?? [])) {
+      const alternate = document.createElement('meta');
+      alternate.setAttribute('property', 'og:locale:alternate');
+      alternate.content = locale;
+      document.head.appendChild(alternate);
+    }
     
     // Twitter Card tags - ALL REQUIRED for validation
     updateMetaTag('twitter:card', 'summary_large_image');

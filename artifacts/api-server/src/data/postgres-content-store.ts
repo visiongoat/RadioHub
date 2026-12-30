@@ -169,8 +169,23 @@ function seoWhere(filter: SeoFilter) {
 }
 export async function pgSeoMetadata(filter: SeoFilter,
   reader?: { query(text: string, values: any[]): Promise<{ rows: any[] }> },
+  templateKeys: string[] = [],
 ): Promise<any | null> {
   const { sql, values } = seoWhere(filter);
+  if (templateKeys.length) {
+    // One bounded read for the page override and the most specific published template.
+    const keys = "$" + (values.length + 1) + "::text[]";
+    const { rows } = await (reader ?? getPostgresPool()).query(
+      `SELECT (SELECT row_to_json(m) FROM (SELECT * FROM seo_metadata WHERE ${sql}
+        ORDER BY updated_at DESC,id LIMIT 1) m) AS metadata,
+        (SELECT value->'published' FROM admin_settings WHERE key=ANY(${keys})
+          AND value->>'published' IS NOT NULL ORDER BY array_position(${keys},key) LIMIT 1) AS template`,
+      [...values,templateKeys],
+    );
+    const row = rows[0];
+    if (!row?.metadata && !row?.template) return null;
+    return { ...(row.metadata ? shape('seo_metadata',row.metadata) : {}), pageTemplate: row.template };
+  }
   return shape(
     "seo_metadata",
     (

@@ -4,6 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import express from 'express';
+import { retiredDiscoveryPage } from '../src/seo/retired-discovery';
+import { isRetiredDiscoveryPage } from '@workspace/seo-shared/retired-pages';
+import { pageById } from '@workspace/seo-shared/page-editor';
 import { URL_TRANSLATIONS } from '@workspace/seo-shared/url-translations';
 import { ACTIVE_SITEMAP_LANGUAGES, COUNTRY_TO_LANGUAGE, SEO_LANGUAGES } from '@workspace/seo-shared/seo-config';
 import { buildPublicSeoRouteMatchers, decodePublicSeoPath, resolveBareDiscoveryPath } from '../src/seo/public-route-matchers';
@@ -27,7 +30,7 @@ test('public SSR never treats a slug prefix as a slashless locale', () => {
 test('all existing translated public page segments retain SEO eligibility', () => {
   for (const [locale, translations] of Object.entries(URL_TRANSLATIONS)) {
     const prefix = locale.split('-')[0];
-    for (const key of ['regions', 'genres', 'about', 'contact', 'privacy-policy', 'stations', 'station', 'search', 'terms-and-conditions', 'applications', 'users']) {
+    for (const key of ['regions', 'genres', 'about', 'contact', 'privacy-policy', 'stations', 'station', 'terms-and-conditions', 'applications', 'users']) {
       const segment = translations[key];
       if (segment) assert.equal(eligible(`/${prefix}/${segment}`), true, `${locale}:${key}`);
     }
@@ -61,7 +64,7 @@ test('community SSR covers exact roots in all14 languages, never private descend
 
 test('public discovery is eligible only at exact localized roots, never personal or arbitrary descendants', () => {
   for (const language of ACTIVE_SITEMAP_LANGUAGES) {
-    for (const key of ['trending', 'recommendations']) {
+    for (const key of ['trending']) {
       for (const root of new Set([key, URL_TRANSLATIONS[language]?.[key] || key])) {
         for (const prefix of ['', `/${language}`]) {
           const path = `${prefix}/${root}`;
@@ -100,7 +103,7 @@ test('bare Unicode discovery roots share a single-decode contract with SSR witho
       for (const path of [`/${root}`, `/${encodeURIComponent(root)}`]) {
         assert.equal(decodePublicSeoPath(path), `/${root}`, path);
         assert.equal(resolveBareDiscoveryPath(path)?.cleanPath, `/${key}`, path);
-        assert.equal(matchers.discoveryPage.test(decodePublicSeoPath(path)!), key !== 'favorites', path);
+        assert.equal(matchers.discoveryPage.test(decodePublicSeoPath(path)!), key === 'trending', path);
       }
     }
   }
@@ -174,9 +177,40 @@ test('web SSR uses the tested matchers and unknown SSO probes reach a real404', 
   }
 });
 
-test('games have a localized SPA shell without claiming arbitrary subpaths', () => {
-  for (const pathname of ['/tr/oyunlar', '/en/games', '/de/spiele', '/games']) {
-    assert.equal(isKnownSpaShellRoute(pathname), true, pathname);
-    assert.equal(isKnownSpaShellRoute(pathname + '/unknown'), false, pathname);
+test('retired page roots cannot become editable, indexable, or resolve as a SPA shell', async () => {
+  for (const key of ['search', 'recommendations']) {
+    assert.equal(pageById(key), undefined);
+    for (const language of ACTIVE_SITEMAP_LANGUAGES) {
+      for (const root of new Set([key, URL_TRANSLATIONS[language]?.[key] || key])) {
+        for (const prefix of ['', '/' + language]) {
+          const path = prefix + '/' + root;
+          assert.equal(eligible(path), false, path);
+          assert.equal(isKnownSpaShellRoute(path), false, path);
+          assert.equal(isRetiredDiscoveryPage(path + '/?q=rock'), true, path);
+          assert.equal(isRetiredDiscoveryPage(prefix + '/' + encodeURIComponent(root)), true, path);
+        }
+      }
+    }
   }
+  for (const path of ['/en/genres/search','/tr/istasyon/recommendations','/api/users/search',
+    '/api/recommendations/pool','/en/searching','/en/trending','/en/search%2Fmore','/de/%ZZ','/en?next=/search']) {
+    assert.equal(isRetiredDiscoveryPage(path), false, path);
+  }
+  const app = express();
+  app.get(/.*/, retiredDiscoveryPage, (_req, res) => res.sendStatus(200));
+  const server = app.listen(0, '127.0.0.1');
+  try {
+    await new Promise<void>(resolve => server.once('listening', resolve));
+    const base = 'http://127.0.0.1:' + (server.address() as any).port;
+    for (const url of ['/en/search?q=rock','/recommendations','/tr/tavsiyeler/','/zh/%E6%8E%A8%E8%8D%90']) {
+      for (const method of ['GET','HEAD']) {
+        const response = await fetch(base + url, { method });
+        assert.equal(response.status, 410, url);
+        assert.equal(response.headers.get('x-robots-tag'), 'noindex, follow');
+        assert.equal(response.headers.get('location'), null);
+        await response.text();
+      }
+    }
+    assert.equal((await fetch(base + '/en/station/search')).status, 200);
+  } finally { server.close(); }
 });
