@@ -89,7 +89,7 @@ test('station recommendation families retain their original requested locale eve
       samePublisher: [cards[0]], sameCountry: [cards[0]], sameGenre: [cards[0]], sameCity: [cards[0]],
       countryName: 'Germany', genreName: 'Jazz', cityName: 'Berlin',
     } } });
-  assert.equal(html.match(/href="\/de\/station\/us-radio"/g)?.length, 4);
+  assert.equal(html.match(/href="\/de\/sender\/us-radio"/g)?.length, 4);
   assert.ok(!html.includes('href="/en/station/us-radio"'));
 });
 
@@ -192,5 +192,27 @@ test('missing metadata, provider lookalikes and stale-slug decisions do not inve
         completeDescriptionLanguages: [], descriptions: {} }] }, urlTranslations: new Map() });
     assert.ok(html.includes('href="/de/sender/us-radio"'));
     assert.ok(!html.includes('href="/en/station/us-radio"'));
+  }
+});
+
+test('partial route tables keep station schema, links and breadcrumbs aligned with canonical URLs', () => {
+  const station = { ...cards[1], country: 'Germany', countryCode: 'DE', slug: 'genres' };
+  for (const [language, segment, override] of [['de', 'sender', false], ['tr', 'istasyon', false],
+      ['de', 'mein-sender', true]] as const) {
+    const routes = new Map([['de:genres', 'genres']]);
+    if (override) routes.set('de:station', segment);
+    const canonical = `${origin}/${language}/${segment}/genres`;
+    const seoTags = { canonical, title: station.name };
+    const cleanPath = '/station/genres';
+    const html = renderer.generateHtmlBody({ pageType: 'station', cleanPath, language, translations: {},
+      stationData: station, seoTags, urlTranslations: routes, additionalData: { crossLinks: { sameCountry: [cards[0]] } } });
+    assert.ok(html.includes(`href="/${language}/${segment}/genres"`));
+    assert.ok(html.includes(`href="/${language}/${segment}/us-radio"`));
+    const { page } = renderer.generateStructuredData(seoTags, language, {}, cleanPath, station, routes, { pageType: 'station' });
+    for (const kind of ['WebPage', 'RadioBroadcastService']) {
+      assert.equal(page.find((entity: any) => entity['@type'] === kind)?.url, canonical);
+    }
+    const crumbs = page.find((entity: any) => entity['@type'] === 'BreadcrumbList');
+    assert.equal(crumbs.itemListElement.at(-1).item, canonical);
   }
 });

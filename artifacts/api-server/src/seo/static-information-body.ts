@@ -1,11 +1,13 @@
 import { buildStaticPageSeo } from '@workspace/seo-shared/static-page-seo-templates';
 
+import { buildLocalizedUrl } from './url-helpers';
+
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
 
 /** Mirror the existing public About/Contact/Applications copy before client boot. No new
  * claims, operator details or network reads; values come from the same locale
  * dictionary used by React. Missing body copy is omitted, never a raw key. */
-export function renderStaticInformationBody(pageType: 'about' | 'contact' | 'applications', language: string, translations: Record<string, string>): string {
+export function renderStaticInformationBody(pageType: 'about' | 'contact' | 'applications', language: string, translations: Record<string, string>, urlTranslations = new Map<string, string>()): string {
   const seo = buildStaticPageSeo(pageType, language, translations);
   const text = (key: string, fallback = '') => escapeHtml(translations[key]?.trim() || fallback);
   const p = (key: string, cls = 'text-lg leading-relaxed') => translations[key]?.trim() ? `<p class="${cls}">${text(key)}</p>` : '';
@@ -26,8 +28,13 @@ export function renderStaticInformationBody(pageType: 'about' | 'contact' | 'app
       </div></div>${sections}
     </main>`;
   }
+  const aboutNav = pageType === 'about' ? `<nav><ul>
+    <li><a href="/${escapeHtml(language)}">${text('nav_home', 'Home')}</a></li>
+    <li><a href="${escapeHtml(buildLocalizedUrl('/stations', language, undefined, urlTranslations))}">${text('nav_stations', 'All Stations')}</a></li>
+    <li><a href="${escapeHtml(buildLocalizedUrl('/genres', language, undefined, urlTranslations))}">${text('nav_genres', 'Radio Genres')}</a></li>
+  </ul></nav>` : '';
   if (!translations[pageType === 'about' ? 'about_intro_paragraph_1' : 'contact_happy_to_hear']?.trim()) {
-    return `<main><h1>${escapeHtml(seo.title)}</h1><p>${escapeHtml(seo.description)}</p></main>`;
+    return `<main><h1>${escapeHtml(seo.title)}</h1><p>${escapeHtml(seo.description)}</p>${aboutNav}</main>`;
   }
   if (pageType === 'contact') {
     // These controls are deliberately disabled only in the non-hydrated shell:
@@ -68,5 +75,5 @@ export function renderStaticInformationBody(pageType: 'about' | 'contact' | 'app
       </section>
       <section class="space-y-6"><h2 class="text-3xl font-bold">${text('about_technical_excellence_title')}</h2><div class="prose prose-lg prose-invert max-w-none">${p('about_technical_intro', '')}<ul class="list-disc pl-6 space-y-2">${technical}</ul></div></section>
     </div></div>
-  </main>`;
+  ${aboutNav}</main>`;
 }

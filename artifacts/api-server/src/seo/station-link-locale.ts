@@ -1,5 +1,6 @@
 import { getIndexableLanguagesForStation } from './junk-station-rules';
 import { buildLocalizedUrl } from './url-helpers';
+import { stationAddress } from '@workspace/seo-shared/station-address';
 
 export const SSR_STATION_LINK_LIMIT = 100;
 export interface StationLinkTarget { _id?: unknown; slug?: unknown }
@@ -46,5 +47,6 @@ export function buildStationLinkUrl(
   const decision = languages && Object.hasOwn(languages, id) ? languages[id] : undefined;
   const language = decision && decision.slug === station.slug && /^[a-z]{2}$/.test(decision.language)
     ? decision.language : requestedLanguage;
-  return buildLocalizedUrl(`/station/${station.slug || station._id}`, language, undefined, urlTranslations);
+  const address = stationAddress(typeof station.slug === 'string' ? station.slug : undefined, id);
+  return buildLocalizedUrl(`/station/${address}`, language, undefined, urlTranslations);
 }

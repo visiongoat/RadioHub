@@ -13,11 +13,7 @@
  */
 
 import type { Response } from 'express';
-
-// R-A2 FIX (2026-05-08): minimal text/plain body for 410 Gone. The
-// previous HTML body was content-rich enough that Googlebot occasionally
-// scored it as a soft-404 candidate based on similarity to other low-
-// content pages. text/plain "410 Gone" is the most explicit drop signal.
+import { removedPageHtml } from './retired-discovery';
 const JUNK_BODY = '410 Gone';
 
 export function sendJunkGone(res: Response): void {
@@ -28,15 +24,17 @@ export function sendJunkGone(res: Response): void {
   // instead of the contradictory pair `410 + index, follow` which surfaces
   // as a "Soft 404 / contradictory signal" warning in Search Console.
   res.removeHeader('X-Robots-Tag');
+  const wantsHtml = res.req.accepts(['text/plain', 'text/html']) === 'text/html';
+  res.vary('Accept');
   res
     .status(410)
     .set({
-      'Content-Type': 'text/plain; charset=utf-8',
+      'Content-Type': wantsHtml ? 'text/html; charset=utf-8' : 'text/plain; charset=utf-8',
       // Exclusions can be reversed after a verified stream recovery. Never
       // retain an old removal response at the CDN/browser for another day.
       'Cache-Control': 'no-store',
       'X-SEO-Cache': 'JUNK-410',
       'X-Robots-Tag': 'noindex, follow',
     })
-    .send(JUNK_BODY);
+    .send(wantsHtml ? removedPageHtml(res.req.path) : JUNK_BODY);
 }
