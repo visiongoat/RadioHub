@@ -447,19 +447,11 @@ test('station with stored ratings omits retired stars and preserves broadcast me
 
   assert.doesNotMatch(body, /class="station-rating"|★/);
 
-  // Speakable WebPage companion targets selectors that exist in the body.
-  const webpages = extractJsonLdBlocks(head).filter(
-    (b) => b && b['@type'] === 'WebPage' && b.speakable,
-  );
-  assert.equal(webpages.length, 1, 'expected exactly one speakable WebPage block');
-  for (const sel of webpages[0].speakable.cssSelector as string[]) {
-    if (sel.startsWith('.')) {
-      assert.ok(
-        body.includes(`class="${sel.slice(1)}"`),
-        `speakable cssSelector "${sel}" has no matching class in the rendered body`,
-      );
-    }
-  }
+  const webpages = extractJsonLdBlocks(head).filter((b) => b?.['@type'] === 'WebPage');
+  assert.equal(webpages.length, 1);
+  assert.equal(webpages[0].mainEntity['@id'], service['@id']);
+  assert.equal(webpages[0].isAccessibleForFree, true);
+  assert.equal(webpages[0].speakable, undefined);
 });
 
 test('station below the 3-rating threshold must NOT emit any rating markup', () => {

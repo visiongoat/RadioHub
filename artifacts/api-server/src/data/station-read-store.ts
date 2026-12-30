@@ -1,3 +1,4 @@
+import { RNB_KEYS } from '../seo/genre-whitelist-seed';
 import { stationSearchSql } from '../utils/station-search';
 import { getPostgresPool } from "../postgres-runtime";
 import { stationVisibilityFields } from '../utils/station-visibility';
@@ -23,6 +24,7 @@ const CARD_SELECTION = `${CARD_COLUMNS},COALESCE((SELECT jsonb_object_agg(k,sour
 const boundedInteger = (value: number, fallback: number, max: number): number =>
   Number.isFinite(value) ? Math.max(1, Math.min(Math.trunc(value), max)) : fallback;
 const containsPattern = (value: string): string => `%${value.replace(/[\\%_]/g, '\\$&')}%`;
+
 const genreSlug = (value: string): string => value.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 160);
 
 function fromPostgres(row: Record<string, any> | undefined): any | null {
@@ -251,14 +253,15 @@ export async function listStationsFromPostgres(options: PostgresStationListOptio
   }
   if (options.tags) conditions.push(`tags_raw ILIKE ${bind(containsPattern(options.tags))}`);
   if (options.genre) {
-    const normalized = bind(genreSlug(options.genre));
+    const slug = genreSlug(options.genre);
+    const normalized = bind(RNB_KEYS.some(key => key === slug) ? RNB_KEYS : [slug]);
     const name = bind(options.genre);
     // Keep all three historical match paths, but collect indexed IDs once.
     // OR-ing the source fallback into every station row forced decompression
     // of the complete archived JSON (including every translated article).
     const pattern = bind(containsPattern(options.genre));
     genreCandidates = `genre_matches AS MATERIALIZED (
-      SELECT station_id AS id FROM station_genres WHERE genre_slug=${normalized}
+      SELECT station_id AS id FROM station_genres WHERE genre_slug=ANY(${normalized}::text[])
       UNION SELECT id FROM stations WHERE lower(source->>'genre')=lower(${name})
       UNION SELECT id FROM stations WHERE tags_raw ILIKE ${pattern}
         AND EXISTS (SELECT 1 FROM unnest(string_to_array(tags_raw,',')) AS tag WHERE lower(btrim(tag))=lower(${name}))

@@ -1,4 +1,4 @@
-import { getHomeSeoTemplate } from './home-seo-templates';
+import { firstCatalogDescription, getHomeSeoTemplate } from './home-seo-templates';
 
 // Translate prose, not schema vocabulary, legal names or stable entity IDs.
 const BRAND_COPY: Record<string, { support: string; vienna: string; developer: string }> = {
@@ -22,7 +22,7 @@ export function getBrandSchemaCopy(language: string, translations: Record<string
   const locale = language.toLowerCase().split(/[-_]/)[0];
   return {
     ...(BRAND_COPY[locale] || BRAND_COPY.en),
-    description: translations.faq_seo_intro?.trim() || translations.meta_description?.trim()
-      || translations.home_page_description?.trim() || getHomeSeoTemplate(locale).description,
+    description: firstCatalogDescription(translations.faq_seo_intro, translations.meta_description,
+      translations.home_page_description) || getHomeSeoTemplate(locale).description,
   };
 }

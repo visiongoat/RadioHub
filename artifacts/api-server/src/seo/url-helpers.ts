@@ -2,6 +2,15 @@
 import { FALLBACK_SEGMENT_TRANSLATIONS } from '@workspace/seo-shared/seo-config';
 import { URL_TRANSLATIONS } from '@workspace/seo-shared/url-translations';
 
+// Keep SSR links, breadcrumbs and schema on the same route as the canonical
+// even when a locale has only partial database overrides.
+export function resolveSeoSegment(segment: string, languageCode: string, translations?: Map<string, string>): string {
+  return translations?.get(`${languageCode}:${segment}`)
+    || FALLBACK_SEGMENT_TRANSLATIONS[segment]?.[languageCode]
+    || URL_TRANSLATIONS[languageCode]?.[segment]
+    || segment;
+}
+
 /**
  * Build localized URL path using URL translations from the database.
  *
@@ -54,23 +63,7 @@ export function buildLocalizedUrl(
         (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase(),
       );
     }
-    const key = `${languageCode}:${segment}`;
-    // Precedence MUST match hreflang's `generateLanguageUrls` exactly:
-    //   DB translation map → FALLBACK_SEGMENT_TRANSLATIONS →
-    //   URL_TRANSLATIONS → raw segment.
-    // Previously this only consulted the DB map then fell straight to the
-    // raw English segment, so when the `UrlTranslation` collection lacked a
-    // row for a `lang:station`/`lang:stations` pair the canonical emitted
-    // `/de/station/X` while hreflang emitted `/de/sender/X`. The canonical
-    // was then absent from its own hreflang set and Google discarded the
-    // whole cluster. The shared FALLBACK + URL_TRANSLATIONS chain keeps
-    // canonical / hreflang / sitemap in lockstep for EVERY route segment.
-    // See SEO audit 2026-06, Finding A (+ 2026-06-20 re-audit, Finding A).
-    const translated =
-      translationMap.get(key) ||
-      FALLBACK_SEGMENT_TRANSLATIONS[segment]?.[languageCode] ||
-      URL_TRANSLATIONS[languageCode]?.[segment] ||
-      segment;
+    const translated = resolveSeoSegment(segment, languageCode, translationMap);
     // `encodeURIComponent` does NOT encode the URL "mark" characters
     // (`!*'()`), but Google's URL parser, our XML escaper, and the CDN
     // all treat apostrophes inconsistently — leaving `regio's` raw in a

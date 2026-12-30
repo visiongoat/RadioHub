@@ -1,9 +1,13 @@
 export const MIN_STATIONS_FOR_GENRE_INDEX = 6;
 
+// Public identity in the existing genre sitemaps. The station index also
+// contains the internal r-b key. No source tags or preferences are rewritten.
+export const RNB_KEYS = ['rnb', 'r-b', 'r-and-b', 'rb', 'randb', 'r-n-b'] as const;
+
 export const GENRE_WHITELIST_SEED: ReadonlySet<string> = new Set<string>([
   // ── Mainstream / broad ───────────────────────────────────────────────
   'pop', 'rock', 'jazz', 'blues', 'country', 'classical', 'electronic',
-  'dance', 'hip-hop', 'rap', 'r-and-b', 'rnb', 'soul', 'funk', 'reggae',
+  'dance', 'hip-hop', 'rap', 'rnb', 'soul', 'funk', 'reggae',
   'ska', 'metal', 'punk', 'indie', 'alternative', 'folk', 'latin', 'world',
   'ambient', 'chill', 'lounge', 'easy-listening', 'oldies', 'classics',
   'top-40', 'hits', 'adult-contemporary', 'contemporary', 'mainstream',
@@ -141,10 +145,7 @@ export const GENRE_ALIASES_SEED: ReadonlyMap<string, string> = new Map<string, s
   ['hiphop', 'hip-hop'],
   ['hip-hop-rap', 'hip-hop'],
   ['rap-hip-hop', 'hip-hop'],
-  ['r-b', 'r-and-b'],
-  ['rb', 'r-and-b'],
-  ['randb', 'r-and-b'],
-  ['r-n-b', 'r-and-b'],
+  ...RNB_KEYS.slice(1).map(key => [key, 'rnb'] as [string, string]),
   ['rock-n-roll', 'rock-and-roll'],
   ['rock-roll', 'rock-and-roll'],
   ['drum-bass', 'drum-and-bass'],
@@ -179,7 +180,7 @@ export const GENRE_ALIASES_SEED: ReadonlyMap<string, string> = new Map<string, s
   // Genre family roll-ups
   ['hip-hop-and-rap', 'hip-hop'],
   ['rap-and-hip-hop', 'hip-hop'],
-  ['rnb-soul', 'r-and-b'],
+  ['rnb-soul', 'rnb'],
   ['soul-r-and-b', 'soul'],
   ['rock-pop', 'pop-rock'],
   ['pop-and-rock', 'pop-rock'],

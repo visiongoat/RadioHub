@@ -587,3 +587,15 @@ test('ordinary slugs, normalized IDs, A-Z lists, API/private routes and mutation
     }
   }
 });
+
+test('untranslated Arabic station links never redirect to a confirmed missing record', async () => {
+  for (const method of ['GET', 'HEAD']) {
+    const res = await fetch(httpBase + '/ar/station/simba-fm', {
+      method, redirect: 'manual', headers: { accept: 'text/html' },
+    });
+    assert.equal(res.status, 410);
+    assert.equal(res.headers.get('location'), null);
+    assert.equal(res.headers.get('x-robots-tag'), 'noindex, follow');
+    if (method === 'GET') assert.match(await res.text(), /<html lang="ar" dir="rtl">/);
+  }
+});

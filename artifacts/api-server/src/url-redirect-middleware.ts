@@ -8,6 +8,7 @@ import { getCanonicalStationSlug, isSlugExistenceReady } from './seo/slug-existe
 import { AZ_KEY_RE } from './seo/az-station-index';
 import { buildLocalizedUrl } from './seo/url-helpers';
 import { markSeoTemporarilyUnavailable } from './seo/temporary-unavailable';
+import { sendJunkGone } from './seo/send-junk-gone';
 
 /**
  * 301 Redirect Middleware for Translated URL Patterns (single-hop edition)
@@ -532,11 +533,12 @@ export async function urlRedirectMiddleware(req: Request, res: Response, next: N
   if (recoveredRouteEncoding) segments[1] = encodeURIComponent(segments[1]);
   const newPath = '/' + segments.join('/');
 
-  // Resolve legacy ID routes through the existing SSR identity/quality gates
-  // before publishing a route-only redirect. Ordinary slug URLs and already
-  // normalized ID URLs keep their existing path and incur no extra reads.
+  // Resolve legacy ID and untranslated /station/ links before issuing a
+  // permanent route change. Never point a stale link at a known 410.
+  const legacyDetail = /^\/[a-z]{2}\/station\/[a-z0-9]+(?:-[a-z0-9]+)*\/?$/i.test(urlPath)
+    && !AZ_KEY_RE.test(segments[2]) && !/^[0-9a-f]{24}$/i.test(segments[2]) && !aliasRedirectApplied;
   if ((req.method === 'GET' || req.method === 'HEAD') && newPath !== urlPath
-      && segments.length === 3 && /^[0-9a-f]{24}$/.test(segments[2])
+      && segments.length === 3 && (legacyDetail || /^[0-9a-f]{24}$/.test(segments[2]))
       && SEO_LANGUAGES.some(language => language.enabled && language.code === segments[0])) {
     const language = segments[0];
     const db = await getDbTranslations();
@@ -545,14 +547,19 @@ export async function urlRedirectMiddleware(req: Request, res: Response, next: N
     let route: string | undefined;
     try { route = decodeURIComponent(segments[1]); } catch { /* Leave malformed paths to the existing handler. */ }
     if (route && (route === detail || route === aliases?.canonical || aliases?.aliases.has(route))) {
-      const normalizedIdPath = buildLocalizedUrl(`/station/${segments[2]}`, language, undefined, db);
+      const normalizedStationPath = buildLocalizedUrl(`/station/${segments[2]}`, language, undefined, db);
       try {
         const { SeoRenderer } = await import('./seo-renderer');
-        const data = await new SeoRenderer().renderStaticPage(normalizedIdPath, 'https://themegaradio.com');
+        const data = await new SeoRenderer().renderStaticPage(normalizedStationPath, 'https://themegaradio.com');
         if (data.pageData?.stationDbError) throw new Error('station-identity-unavailable');
+        if (legacyDetail && (data.pageData?.stationIsJunk ||
+            (data.pageData?.pageType === 'station' && data.pageData?.notFound))) {
+          sendJunkGone(res);
+          return;
+        }
         const destination = data.pageData?.redirectTo;
         if (typeof destination === 'string' && destination.startsWith('/') && !destination.startsWith('//')
-            && !/[\\?#\r\n]/.test(destination) && destination !== normalizedIdPath
+            && !/[\\?#\r\n]/.test(destination) && destination !== normalizedStationPath
             && !data.seoTags?.noIndex && !data.pageData?.notFound && !data.pageData?.stationIsJunk) {
           res.setHeader('Cache-Control', 'public, max-age=300, must-revalidate');
           res.redirect(301, destination + queryString);
@@ -561,7 +568,7 @@ export async function urlRedirectMiddleware(req: Request, res: Response, next: N
       } catch (error) {
         // A lookup/qualification failure must not become a cached permanent
         // destination. The renderer already bounds concurrency and read time.
-        logger.warn('Legacy station ID redirect temporarily unavailable', error);
+        logger.warn('Legacy station redirect temporarily unavailable', error);
         markSeoTemporarilyUnavailable(res);
         res.type('text/plain').send('Temporarily unavailable. Please try again shortly.');
         return;

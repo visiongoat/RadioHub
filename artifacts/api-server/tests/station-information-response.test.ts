@@ -35,7 +35,7 @@ async function renderResponse(language: string): Promise<Response> {
     const res: any = { status: (value: number) => { status = value; return res; },
       removeHeader: (name: string) => headers.delete(name),
       set: (values: Record<string, string>) => { for (const [name, value] of Object.entries(values)) headers.set(name, value); return res; },
-      send: (value: string) => { body = value; return res; }, end: () => res, req: { method: 'GET' } };
+      send: (value: string) => { body = value; return res; }, end: () => res, vary: () => res, req: { method: 'GET', accepts: () => 'text/plain' } };
     sendJunkGone(res);
   } else {
     assert.equal(page.pageData?.stationDbError, undefined);

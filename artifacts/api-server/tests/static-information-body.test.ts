@@ -42,7 +42,7 @@ for (const language of locales) {
     const intro = body.match(/<section class="intro-section">([\s\S]*?)<\/section>/)?.[1];
     assert.ok(intro?.includes(buildHomeSeo(language, translations).description));
     assert.doesNotMatch(intro || '', /your gateway to unlimited/);
-    assert.ok(body.includes(`href="/${language}/localized-recommendations"`));
+    assert.ok(!body.includes(`href="/${language}/localized-recommendations"`));
     assert.ok(body.includes(`href="/${language}/localized-users"`));
     assert.ok(body.includes(`<a href="/${language}/localized-applications">LOCAL_ABOUT</a>`));
     assert.match(body, /<a href="\/[a-z]+\/blog">Blog<\/a>/);
@@ -57,6 +57,11 @@ for (const language of locales) {
     assert.equal((body.match(/<h1\b/g) || []).length, 1);
     assert.equal((body.match(/<h2\b/g) || []).length, 4);
     assert.match(body, /id="applications"/);
+    const localized = renderStaticInformationBody('about', language, translations,
+      new Map([[`${language}:stations`, 'station-list'], [`${language}:genres`, 'genre-list']]));
+    for (const suffix of ['', '/station-list', '/genre-list']) {
+      assert.ok(localized.includes(`href="/${language}${suffix}"`));
+    }
     assert.doesNotMatch(body, /about-bg|about-frame|about_intro_paragraph/);
   });
   test(`${language} Contact SSR exposes localized labels, without pre-boot submissions`, () => {

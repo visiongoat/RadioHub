@@ -103,8 +103,8 @@ for (const language of ACTIVE_SITEMAP_LANGUAGES) {
       if (cleanPath === '/stations') {
         const body = renderer.generateHtmlBody({ pageType: 'stations', language, translations: {},
           cleanPath, urlTranslations: page.urlTranslations, additionalData: page.pageData.additionalData });
-        const expected = buildCommunityPageSeo('stations', language).title.split(' — ')[0];
-        assert.ok(body.includes(expected), `${language} localized station-directory H1`);
+        const expected = buildCommunityPageSeo('stations', language).title.split(/ — | \| /)[0];
+        assert.ok(body.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i)?.[1].includes(expected), `${language} localized station-directory H1`);
         assert.equal(page.seoTags.twitterTitle, page.seoTags.title);
         assert.equal(page.seoTags.twitterDescription, page.seoTags.description);
         assert.ok(body.includes(`href="${path}/a"`), `${language} catalog links to the A–Z directory`);
@@ -243,5 +243,5 @@ test('new404 HTTP response preserves body and HEAD semantics, cannot enter the l
   const web = await readFile(new URL('../src/index-web.ts', import.meta.url), 'utf8');
   assert.ok(web.indexOf('if (seoData.pageData?.httpNotFound)') < web.indexOf('const stationNotFound = !!seoData.pageData?.notFound;'));
   assert.match(web, /const parsedPage = parseSeoCatalogPage\(url\)/);
-  assert.match(web, /parsedPage\.valid && !legacyGuideCandidate \? performanceCache\.getSeoHtml/);
+  assert.match(web, /parsedPage\.valid && !legacyGuideCandidate && !retiredStation \? performanceCache\.getSeoHtml/);
 });

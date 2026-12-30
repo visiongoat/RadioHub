@@ -71,3 +71,12 @@ test('the target collector reads only actual directory catalog rows, skips incom
   assert.deepEqual(collectStationLinkTargets({ popularStations: [station], crossLinks: { sameCountry: [station] } }), []);
   assert.deepEqual(collectStationLinkTargets({}), []);
 });
+
+test('A–Z links with reserved station identifiers lead to details, never back to the directory', () => {
+  const id = '68a8c4adbd66579311ab9650';
+  for (const slug of [...'abcdefghijklmnopqrstuvwxyz', '0-9']) {
+    assert.equal(buildStationLinkUrl({ _id: id, slug }, 'en'), '/en/station/' + id);
+    assert.equal(buildStationLinkUrl({ _id: id, slug }, 'tr', undefined, new Map()), '/tr/istasyon/' + id);
+  }
+  assert.equal(buildStationLinkUrl({ _id: id, slug: 'r-fm' }, 'en'), '/en/station/r-fm');
+});
