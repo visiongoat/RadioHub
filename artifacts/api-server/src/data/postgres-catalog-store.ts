@@ -124,7 +124,9 @@ export function compileCatalogFilter(filter: CatalogFilter, values: any[] = []):
     const candidate = expression.type === "jsonb" ? JSON.stringify(value) : value;
     if (expression.type.endsWith('[]') && !Array.isArray(value)) {
       if (!['=','<>'].includes(op)) throw new Error('Ordered scalar comparison against an array is not supported');
-      const match = `${bind(candidate)}::${expression.type.slice(0,-2)}=ANY(${expression.sql})`;
+      const match = expression.sql === 's.slug_aliases'
+        ? `${expression.sql} @> ARRAY[${bind(candidate)}]::text[]`
+        : `${bind(candidate)}::${expression.type.slice(0,-2)}=ANY(${expression.sql})`;
       return op==='=' ? `(${match})` : `NOT COALESCE((${match}),FALSE)`;
     }
     const sql = `${expression.sql} ${op} ${bind(candidate)}::${expression.type}`;
@@ -251,6 +253,12 @@ export class PostgresCatalogStore {
     return result.rows[0] ? catalogShape(result.rows[0]) : null;
   }
   async findOne(filter: CatalogFilter, options: { sort?: Record<string,number>; fields?: string[] } = {}): Promise<CatalogDocument | null> {
+    // Alias arrays are not globally unique. A historical address with two
+    // owners must never redirect according to physical row order.
+    if (typeof filter.slugAliases === 'string') {
+      const owners = await this.find(filter, { ...options, limit: 2 });
+      return owners.length === 1 ? owners[0] : null;
+    }
     return (await this.find(filter, { ...options, limit: 1 }))[0] || null;
   }
   async groupCount(field: string, filter: CatalogFilter = {}): Promise<Array<{ _id: string | null; count: number }>> {
@@ -356,12 +364,15 @@ export class PostgresCatalogStore {
           await client.query('COMMIT');
           return [];
         }
-        // Provider names do not carry a local URL identity. Allocate missing
-        // slugs atomically with each insert, under the same lock as maintenance.
-        // Existing rows and explicitly supplied slugs are never regenerated.
-        if (documents.some(doc => !doc.slug)) {
-          await client.query("SELECT pg_advisory_xact_lock(hashtextextended('admin-slug-assignment',0))");
-        }
+      }
+      // Manual intake, provider batches and explicit repairs share one namespace.
+      // Lock before the table and per-document locks, in maintenance order.
+      // An explicit null in a restored snapshot means the station had no canonical URL.
+      const needsSlug = (doc: CatalogDocument) => !doc.slug && (!!options.syncRunId || doc.slug !== null);
+      if (documents.some(needsSlug)) {
+        await client.query("SELECT pg_advisory_xact_lock(hashtextextended('admin-slug-assignment',0))");
+      }
+      if (options.syncRunId) {
         // A sync's initial blacklist snapshot is only an optimization. Serialize
         // this short insert transaction with live blacklist changes as well.
         // Station-table lock comes first, matching snapshot/restore lock order.
@@ -384,8 +395,10 @@ export class PostgresCatalogStore {
           OR (url=$2 AND NULLIF(source#>>'{mergeAudit,survivorId}','') IS NULL) LIMIT 1`,[doc.stationuuid,doc.url])).rowCount) continue;
         const duplicate = await client.query("SELECT id FROM stations WHERE station_uuid=$1 OR (name=$2 AND url=$3 AND COALESCE(country_code,'')=$4) LIMIT 1", [doc.stationuuid,doc.name,doc.url,doc.countryCode || ""]);
         if (duplicate.rowCount) continue;
-        if (options.syncRunId && !doc.slug) {
-          doc.slug = await allocateUniqueCatalogSlug(client, 'stations', doc._id, doc.name);
+        if (needsSlug(input)) {
+          doc.slug = await allocateUniqueCatalogSlug(client, 'stations', doc._id, doc.name, doc);
+        }
+        if (options.syncRunId && !input.slug) {
           // Collision suffixes can affect codec/junk rules; assess the actual
           // persisted URL without ever clearing an existing noindex decision.
           const verdict = evaluateJunkStation(doc);

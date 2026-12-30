@@ -2,7 +2,7 @@
  * Backfill migration for task #17 — Bing ContentQuality cleanup.
  *
  * Scans every Station and:
- *   1. Fills genuinely missing slugs. Published station URLs are stable;
+ *   1. Leaves URL assignment to the catalog allocator. Published station URLs are stable;
  *      shortening a collision suffix can reassign a deleted station's URL
  *      to a different broadcaster when that suffix becomes available.
  *   2. Evaluates the central junk rules. If the station qualifies as junk,
@@ -23,7 +23,6 @@ import path from 'path';
 import { pgCatalog } from '../data/postgres-catalog-store';
 import { assessDuplicateGroup } from './station-duplicate-policy';
 import {
-  slugifyStationName,
   evaluateJunkStation,
   getEligibleLanguages,
   getIndexableLanguagesForStation,
@@ -84,16 +83,14 @@ export async function runJunkCleanup(
   ];
 
   let processed = 0;
-  let slugRewrites = 0;
+  // Legacy report fields stay zero for older report readers.
+  const slugRewrites = 0;
   let junkMarked = 0;
-  let bothChanges = 0;
+  const bothChanges = 0;
 
   // Stream via cursor — bounded memory for the whole collection.
   const cursor = pgCatalog().iterate({}, { batchSize: 500 });
 
-  // Track in-memory uniqueness of the new slugs we hand out so we don't
-  // accidentally collide two stations onto the same slug during the rewrite.
-  const reservedSlugs = new Set<string>();
 
   for await (const station of cursor as any) {
     options.assertOwned?.();
@@ -104,47 +101,19 @@ export async function runJunkCleanup(
       );
     }
 
-    const ops: Record<string, any> = {};
     const updateActions: string[] = [];
     const reasons: string[] = [];
 
-    // ---- 1) Missing slug assignment ---------------------------------------
-    const desired = slugifyStationName(station.name || '') || station.slug || '';
-    const currentSlug: string = (station.slug || '').toString();
-
-    if (desired && !currentSlug) {
-      // Resolve collision by appending a -N counter against existing slugs.
-      let candidate = desired;
-      let counter = 1;
-      // Prefer DB lookup for accuracy; cap iterations.
-      // eslint-disable-next-line no-await-in-loop
-      while (
-        reservedSlugs.has(candidate) ||
-        (await pgCatalog().findOne({
-          slug: candidate,
-          _id: { $ne: station._id },
-        }))
-      ) {
-        candidate = `${desired}-${counter++}`;
-        if (counter > 50) break; // safety
-      }
-
-      ops.slug = candidate;
-      reservedSlugs.add(candidate);
-      slugRewrites++;
-      updateActions.push('slug-rewrite');
-      reasons.push(`old=${currentSlug || '∅'} → new=${candidate}`);
-    }
-
-    // ---- 2) Junk evaluation -----------------------------------------------
-    const policyStation = { ...station, slug: ops.slug ?? currentSlug };
+    // URL ownership is never granted by content cleanup.
+    const currentSlug = (station.slug || '').toString();
+    const policyStation = { ...station, slug: currentSlug };
     const verdict = evaluateJunkStation(policyStation);
 
     // Sibling-aware duplicate detection: only mark `slug-N` records as junk
     // when the sibling also has the same broadcaster identity and an actual
     // shared stream. Slug collisions alone are not evidence of duplication.
     let dupeOfBase: string | null = null;
-    const finalSlugForDupe = ops.slug ?? currentSlug;
+    const finalSlugForDupe = currentSlug;
     const dupeMatch = /^(.*)-(\d+)$/.exec(finalSlugForDupe || '');
     if (dupeMatch) {
       const baseSlug = dupeMatch[1];
@@ -179,7 +148,7 @@ export async function runJunkCleanup(
     // successful stream check could reverse. Preserve manual/unknown flags.
     const policyVerdict = dupeOfBase ? { isJunk: true, reason: `duplicate-of:${dupeOfBase}` } : verdict;
     const policyPatch = automaticNoIndexPatch(policyStation, policyVerdict);
-    Object.assign(ops, policyPatch);
+    const ops = policyPatch;
     if (policyPatch.noIndex === true) {
       junkMarked++;
       updateActions.push('mark-noindex');
@@ -191,10 +160,6 @@ export async function runJunkCleanup(
 
     if (Object.keys(ops).length === 0) continue;
 
-    if (updateActions.includes('slug-rewrite') && (updateActions.includes('mark-noindex') || updateActions.includes('clear-noindex'))) {
-      bothChanges++;
-    }
-
     // ---- 3) Audit row ------------------------------------------------------
     const eligible = getEligibleLanguages(station).join('|');
     auditRows.push(
@@ -204,7 +169,7 @@ export async function runJunkCleanup(
         station.country || '',
         updateActions.join('+'),
         reasons.join(' ; ').replace(/"/g, "'"),
-        ops.slug ?? currentSlug,
+        currentSlug,
         eligible,
       ]
         .map((v) => `"${v}"`)
@@ -215,7 +180,7 @@ export async function runJunkCleanup(
     if (!dryRun) {
       options.assertOwned?.();
       await pgCatalog().update({ _id: station._id, ...automaticNoIndexExpectedFilter(station),
-        ...(ops.slug !== undefined ? { slug: { $eq: station.slug ?? null } } : {}) }, { $set: ops }, { respectManualFields: true });
+        slug: { $eq: station.slug ?? null } }, { $set: ops }, { respectManualFields: true });
     }
   }
 

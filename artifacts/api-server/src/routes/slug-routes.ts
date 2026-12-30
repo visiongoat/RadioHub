@@ -3,7 +3,6 @@ import {
   pgSlugStatistics,
   pgStartSlugGeneration,
   runPgSlugGeneration,
-  pgClearAllSlugs,
 } from "../data/postgres-slug-store";
 import {
   pgMaintenanceJobs,
@@ -45,12 +44,9 @@ export function registerSlugRoutes(app: Express, deps: any) {
       res.status(500).json({ error: "Failed to stop generation" });
     }
   });
-  app.post("/api/clear-all-slugs", requireAdmin, async (_req, res) => {
-    try {
-      res.json(await pgClearAllSlugs());
-    } catch (error) {
-      res.status(409).json({ error: (error as Error).message });
-    }
+  // Legacy bookmarks and older admin builds must not clear published URLs.
+  app.post(["/api/clear-all-slugs", "/api/generate-all-slugs"], requireAdmin, (_req, res) => {
+    res.status(410).json({ error: "Bulk URL replacement is retired." });
   });
   const background = (
     id: string,
@@ -69,32 +65,14 @@ export function registerSlugRoutes(app: Express, deps: any) {
           logger.error("Slug generation worker failed:", error),
         );
     });
-  app.post("/api/generate-all-slugs", requireAdmin, async (req, res) => {
-    try {
-      const all = req.body?.regenerateAll === true;
-      const { job, token } = await pgStartSlugGeneration(all);
-      res.json(job);
-      background(job.jobId, token, all, false);
-    } catch (error: any) {
-      res
-        .status(error.code === "23505" ? 409 : 500)
-        .json({
-          error:
-            error.code === "23505"
-              ? "Slug generation already running"
-              : "Failed to start slug generation",
-        });
-    }
-  });
   app.post(
     "/api/admin/stations/generate-slugs",
     requireAdmin,
     async (req, res) => {
       try {
-        // Preserve the existing regenerate-all button, but allow callers to
-        // explicitly fill only missing station slugs without touching users,
-        // genres or any published station URL.
-        const all = req.body?.regenerateAll !== false;
+        if (req.body?.regenerateAll !== false)
+          return void res.status(400).json({ error: "Only explicitly missing station URLs may be assigned." });
+        const all = false;
         const { job, token } = await pgStartSlugGeneration(all, true);
         res.json({
           success: true,

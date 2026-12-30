@@ -31,13 +31,16 @@ export class PostgresAdminSettingsStore {
     return result.rows[0] ? rowShape(result.rows[0]) : null;
   }
 
-  async save(args: { key: string; value: unknown; changedBy: string | null }): Promise<{ previousValue: any; changedAt: Date }> {
+  async save(args: { notifyPagePublication?: boolean; expectedRevision?: number; key: string; value: unknown; changedBy: string | null }): Promise<{ previousValue: any; changedAt: Date }> {
     const value = json(args.value);
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
       await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`admin-setting:${args.key}`]);
       const previous = (await client.query('SELECT value,value::text AS value_json FROM admin_settings WHERE key=$1 FOR UPDATE', [args.key])).rows[0];
+      if (args.expectedRevision !== undefined && (previous?.value?.revision ?? 0) !== args.expectedRevision) {
+        throw Object.assign(new Error('Page changed while editing'), { code: 'STALE_PAGE' });
+      }
       const row = (await client.query(
         `INSERT INTO admin_settings(id,key,value,updated_by) VALUES ($1,$2,$3::jsonb,$4)
          ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value,updated_by=EXCLUDED.updated_by RETURNING updated_at`,
@@ -48,6 +51,9 @@ export class PostgresAdminSettingsStore {
          VALUES ($1,$2,'update',$3::jsonb,$4::jsonb,$5,$6)`,
         [randomBytes(12).toString('hex'), args.key, previous?.value_json ?? 'null', value, args.changedBy, row.updated_at],
       );
+      if (args.notifyPagePublication && args.key.startsWith('page-seo:')) {
+        await client.query("SELECT pg_notify('megaradio_page_published',current_schema()::text)");
+      }
       await client.query('COMMIT');
       return { previousValue: previous?.value ?? null, changedAt: row.updated_at };
     } catch (error) {

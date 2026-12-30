@@ -54,7 +54,26 @@ const head = (page: any) => renderer.generateHtmlHead(page.seoTags, page.languag
   page.cleanPath, undefined, page.urlTranslations, page.pageData);
 
 for (const language of ACTIVE_SITEMAP_LANGUAGES) {
-  for (const kind of ['trending', 'recommendations'] as const) {
+  for (const kind of ['search', 'recommendations']) {
+    test(`${language}/${kind}: retired aliases are never indexed, cached or resolved through public discovery`, async () => {
+      const root = URL_TRANSLATIONS[language]?.[kind] || kind;
+      const canonical = buildLocalizedUrl('/' + kind, language, undefined, new Map());
+      for (const path of new Set([canonical, '/' + language + '/' + kind, '/' + root, '/' + encodeURIComponent(root)])) {
+        for (const suffix of ['', '/', '?q=test']) {
+          const page = await renderer.renderStaticPage(path + suffix, origin);
+          assert.equal(page.pageData.pageType, 'retired',path);
+          assert.equal(page.pageData.httpNotFound, true);
+          assert.equal(page.seoTags.robots, 'noindex, follow');
+          assert.equal(page.seoTags.canonical, undefined);
+          assert.deepEqual(page.seoTags.hreflangs, []);
+        }
+      }
+      assert.equal(cache.size,0);
+      assert.deepEqual(reads,[]);
+    });
+  }
+  {
+    const kind = 'trending';
     test(`${language}/${kind}: anonymous public SSR, navigation metadata and cached directives agree`, async () => {
       const canonical = buildLocalizedUrl(`/${kind}`, language, undefined, new Map());
       for (const path of new Set([canonical, `/${language}/${kind}`, `${canonical}/`])) {
@@ -74,9 +93,7 @@ for (const language of ACTIVE_SITEMAP_LANGUAGES) {
         assert.doesNotMatch(JSON.stringify(page), /PRIVATE_USER|PRIVATE_HISTORY|hidden-radio|excluded-radio/);
         assert.equal(await renderer.renderStaticPage(path, origin), page);
       }
-      assert.ok(reads.every(read => kind === 'recommendations'
-        ? JSON.stringify(read) === JSON.stringify(['recommendations', { country: null, genres: [] }])
-        : read[0] === 'trending' && read[1] === undefined && read[2] === 24));
+      assert.ok(reads.length && reads.every(read => read[0] === 'trending' && read[1] === undefined && read[2] === 24));
     });
   }
   test(`${language}: personal favorites, account shells and search remain noindex without private reads`, async () => {
@@ -93,7 +110,16 @@ for (const language of ACTIVE_SITEMAP_LANGUAGES) {
   });
 }
 
-for (const kind of ['trending', 'recommendations'] as const) {
+test('retired pages never depend on the availability of the recommendations service', async () => {
+  fail = true;
+  const page = await renderer.renderStaticPage('/en/recommendations',origin);
+  assert.equal(page.pageData.pageType, 'retired');
+  assert.equal(page.seoTags.noIndex, true);
+  assert.equal(cache.size,0);
+  assert.deepEqual(reads,[]);
+});
+{
+  const kind = 'trending';
   test(`${kind}: bare roots and translated aliases use public metadata, descendants do not`, async () => {
     for (const path of [`/${kind}`, `/${kind}/`, `/${URL_TRANSLATIONS.tr[kind]}`]) {
       const page = await renderer.renderStaticPage(path, origin);
@@ -124,7 +150,7 @@ for (const kind of ['trending', 'recommendations'] as const) {
 }
 
 for (const language of ACTIVE_SITEMAP_LANGUAGES) {
-  for (const kind of ['trending', 'recommendations', 'favorites']) {
+  for (const kind of ['trending', 'favorites']) {
     test(`${language}/${kind}: raw and percent-encoded bare aliases resolve before locale detection`, async () => {
       const root = URL_TRANSLATIONS[language]?.[kind] || kind;
       const expectedLanguage = root === kind ? 'en' : ACTIVE_SITEMAP_LANGUAGES.find(

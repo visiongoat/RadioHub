@@ -38,7 +38,6 @@ import { registerAdminDescriptionRoutes } from './admin-description-routes';
 import { registerAdminStreamHealthRoutes } from './admin-stream-health-routes';
 import { registerAdminStationRedirectRoutes } from './admin-station-redirect-routes';
 import { registerAdminOperationsStatusRoutes } from './admin-operations-status-routes';
-import { slugifyStationName } from '../seo/junk-station-rules';
 import { SITEMAP_PRIORITY_LANGUAGES } from '@workspace/seo-shared/seo-config';
 import { registerAdminDuplicateJobRoutes } from './admin-duplicate-job-routes';
 import { registerAdminSafeDedupRoutes } from './admin-safe-dedup-routes';
@@ -903,10 +902,9 @@ export function registerAdminStationRoutes(app: Express, deps: RouteDeps) {
     }
     try {
       const id = crypto.randomBytes(12).toString('hex');
-      const slugBase = slugifyStationName(fields.name).slice(0, 180).replace(/-+$/, '') || 'station';
       const manualEditFields = Object.fromEntries([...Object.keys(fields), ...(Object.keys(descriptions).length ? ['descriptions'] : [])].map(key => [key, true]));
       const [station] = await pgCatalog().insertMany([{
-        ...fields, _id: id, stationuuid: crypto.randomUUID(), slug: `${slugBase}-${id}`, descriptions, manualEditFields,
+        ...fields, _id: id, stationuuid: crypto.randomUUID(), descriptions, manualEditFields,
         lastCheckOk: false, lastCheckTime: null, availabilityOutcome: 'inconclusive', availabilityCheckedAt: null,
         isListVisible: true, visibilityExpiresAt: null, healthSource: 'manual-unchecked',
       }]);

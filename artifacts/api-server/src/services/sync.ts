@@ -1,6 +1,5 @@
 import { pgCatalog, pgCreateSyncRun, pgSaveSyncRun, pgSyncLogs, pgSyncBlacklist } from '../data/postgres-catalog-store';
 import { buildSyncBlacklist } from '../utils/sync-blacklist';
-import { assessDuplicateGroup, DUPLICATE_POLICY_FIELDS } from '../utils/station-duplicate-policy';
 import { getPostgresPool, getPostgresCoordinationPool } from '../postgres-runtime';
 import { getAdminSetting } from '../data/postgres-admin-settings-store';
 import { STATION_SYNC_POLICY_KEY, stationIntakeEnabled } from '../utils/station-sync-policy';
@@ -13,11 +12,8 @@ import { fetchWithMirrorFallback, RadioBrowserRequestCancelledError } from './ra
 export { fetchWithMirrorFallback } from './radio-browser-request';
 import {
   evaluateJunkStation,
-  getIndexableLanguagesForStation,
   slugifyStationName,
-  frequencyPrefixBaseSlug,
   automaticNoIndexPatch,
-  automaticNoIndexExpectedFilter,
 } from '../seo/junk-station-rules';
 
 // Cache for sync status
@@ -129,7 +125,7 @@ export class SyncService {
       logger.log(`📊 Results: ➕${result.inserted} new, 🔄${result.updated} updated, ⚫${result.blacklisted} blacklisted, ⏭️${result.skipped} skipped`);
       logger.log(`📊 Total stations in database: ${totalInDb}`);
       
-      // Trigger IndexNow notification for newly synced stations (non-blocking)
+      // Refresh the local route lookup only.
       if (!cancelled && result.inserted > 0) {
         setImmediate(async () => {
           try {
@@ -137,23 +133,8 @@ export class SyncService {
             // gate immediately, rather than wait for its six-hour refresh.
             const { loadSlugExistence } = await import('../seo/slug-existence');
             await loadSlugExistence();
-            // Import IndexNowService (dynamic import to avoid circular dependency)
-            const { IndexNowService } = await import('./indexnow');
-            
-            // Get recently added stations with slugs
-            const recentStations = await pgCatalog().find({ slug: { $ne: null } }, {
-              sort: { createdAt: -1 }, limit: Math.min(result.inserted, 1000), fields: ['slug'],
-            });
-            
-            if (recentStations.length > 0) {
-              const slugs = recentStations.map(s => s.slug).filter(Boolean) as string[];
-              if (slugs.length > 0) {
-                await IndexNowService.submitStationUrls(slugs);
-                logger.log(`📡 IndexNow: Notified search engines of ${slugs.length} new stations`);
-              }
-            }
           } catch (error) {
-            logger.log('⚠️ IndexNow sync notification failed (non-blocking):', error);
+            logger.log('⚠️ Slug lookup refresh failed (non-blocking):', error);
           }
         });
       }
@@ -492,85 +473,15 @@ export class SyncService {
 
       // Update existing stations with ONLY whitelisted fields
       if (existingStationsToUpdate.length > 0) {
-        // Frequency-prefix sibling lookup (batch, single query): collect every
-        // candidate base slug for this batch and ask the DB which of them
-        // actually exist as siblings. The frequency-prefix shape alone is not
-        // proof of duplication. Require matching identity AND an actual shared
-        // stream endpoint; different broadcasters can share a slug stem.
-        const freqCandidates = new Map<string, string>(); // stationuuid -> baseSlug
-        const baseSlugSet = new Set<string>();
-        for (const apiStation of existingStationsToUpdate) {
-          const existing = existingByUuid.get(apiStation.stationuuid) || {};
-          const slug = existing.slug || slugifyStationName(apiStation.name || '');
-          const base = frequencyPrefixBaseSlug(slug);
-          if (base) {
-            freqCandidates.set(apiStation.stationuuid, base);
-            baseSlugSet.add(base);
-          }
-        }
-        let existingBaseStations = new Map<string, any>();
-        let siblingLookupFailed = false;
-        if (baseSlugSet.size > 0) {
-          try {
-            const found = await pgCatalog().find({ slug: { $in: Array.from(baseSlugSet) } }, { fields: ['slug', 'noIndex', 'redirectToSlug', ...DUPLICATE_POLICY_FIELDS] });
-            existingBaseStations = new Map(found.map((s: any) => [s.slug, s]));
-          } catch (err) {
-            siblingLookupFailed = true;
-            logger.log(`⚠️ Frequency-prefix sibling lookup failed: ${(err as Error).message}`);
-          }
-        }
-
-        const bulkOps = existingStationsToUpdate.map(apiStation => {
-          const existing = existingByUuid.get(apiStation.stationuuid) || {};
-          const fields = this.getWhitelistedUpdateFields(apiStation, existing);
-          // Re-evaluate junk for the merged view: incoming feed values plus
-          // the persisted slug (which is what the sitemap actually emits).
-          // Match what the native provider writer will actually retain, not
-          // unconditionally the incoming name/URL or manually protected fields.
-          const merged = { ...existing };
-          for (const [field, value] of Object.entries(fields)) {
-            if (!existing.manualEditFields?.[field]) merged[field] = value;
-          }
-          merged.slug ||= slugifyStationName(merged.name || '');
-          const candidateBase = freqCandidates.get(apiStation.stationuuid);
-          const sibling = candidateBase ? existingBaseStations.get(candidateBase) : undefined;
-          const verdict = sibling && sibling._id !== merged._id && getIndexableLanguagesForStation(sibling).includes('en') && assessDuplicateGroup([merged, sibling]).eligible
-            ? { isJunk: true, reason: `duplicate-of:${candidateBase}` }
-            : evaluateJunkStation(merged);
-          const policyPatch = automaticNoIndexPatch(merged, verdict);
-          // An unavailable duplicate lookup cannot prove an old automatic
-          // health flag was the sole SEO exclusion. Retry on the next sync.
-          if (candidateBase && siblingLookupFailed && policyPatch.noIndex === false) {
-            delete policyPatch.noIndex;
-            delete policyPatch.automaticNoIndex;
-          }
-          Object.assign(fields, policyPatch);
-          if (policyPatch.noIndex === true) {
-            autoFlagged++;
-          }
-          return {
-            policyFilter: Object.keys(policyPatch).length ? automaticNoIndexExpectedFilter(existing) : null,
-            updateOne: {
-              filter: { stationuuid: apiStation.stationuuid },
-              update: { $set: fields }
-            }
-          };
-        });
-
+        // Provider updates never change an existing station's address or indexing decision.
+        const updates = existingStationsToUpdate.map(station => ({
+          uuid: station.stationuuid,
+          patch: this.getWhitelistedUpdateFields(station, existingByUuid.get(station.stationuuid) || {}),
+        }));
         try {
           const updateResult = await this.withPostgresRetry(
             `bulkWrite.batch${Math.ceil((i + 1) / batchSize)}`,
-            async () => {
-              const ordinary = bulkOps.filter(op => !op.policyFilter);
-              let modifiedCount = (await pgCatalog().updateProviderBatch(ordinary.map(op => ({ uuid: op.updateOne.filter.stationuuid, patch: op.updateOne.update.$set })), syncLog._id)).modifiedCount;
-              for (const op of bulkOps.filter(op => op.policyFilter)) {
-                const result = await pgCatalog().update({ ...op.updateOne.filter, ...op.policyFilter }, op.updateOne.update, {
-                  respectManualFields: true, protectLocalCounters: true, fillMissingFaviconOnly: true, syncRunId: syncLog._id,
-                });
-                modifiedCount += result.modifiedCount;
-              }
-              return { modifiedCount };
-            },
+            () => pgCatalog().updateProviderBatch(updates, syncLog._id),
           );
           updated += updateResult.modifiedCount;
           logger.log(`🔄 Batch ${Math.ceil((i + 1) / batchSize)}: Updated ${updateResult.modifiedCount} existing stations`);

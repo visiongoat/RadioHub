@@ -116,3 +116,15 @@ test('non-provider catalog inserts keep their existing identity behavior', async
   assert.deepEqual(result[0].slugAliases, ['archived-url']);
   assert.equal(f.queries.some(sql => sql.includes('admin-slug-assignment')), false);
 });
+
+test('manual intake and provider share country, locality and number fallbacks without moving an existing station', async () => {
+  const f = fixture();
+  const original = await f.catalog.insertMany([station('a', {countryCode:'YE'})]);
+  const next = await f.catalog.insertMany([
+    station('b', {countryCode:'TR'}), station('c', {countryCode:'TR',state:'Ankara'}),
+    station('d', {countryCode:'TR',state:'Ankara'}), station('e', {countryCode:'AT'}),
+  ],{syncRunId:'run'});
+  assert.equal(original[0].slug,'sunrise');
+  assert.deepEqual(next.map(s=>s.slug),['sunrise-tr','sunrise-tr-ankara','sunrise-tr-ankara-1','sunrise-at']);
+  assert.equal(f.rows[0].slug,'sunrise');
+});

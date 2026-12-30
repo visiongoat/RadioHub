@@ -64,9 +64,9 @@ function assertValidXml(body: string, label: string): unknown {
 const playbackReports: Record<string, any>[] = [];
 mock.module(new URL('../src/data/postgres-station-debug-store.ts', import.meta.url).href, {namedExports: {
   pgReportStationDebugLog: async (input: Record<string, any>) => { const row = {...input, _id: 'test-report-receipt'}; playbackReports.push(row); return {row, created: true}; },
+  pgListStationDebugLogs: async (filter: {stationId?:string}) => { const errors=playbackReports.filter(row=>!filter.stationId||row.stationId===filter.stationId); return {errors,total:errors.length}; },
   pgResolveStationDebugLogs: async () => [],
   pgReopenStationDebugLog: async () => false,
-  pgListStationDebugLogs: async (filter: {stationId?:string}) => { const errors=playbackReports.filter(row=>!filter.stationId||row.stationId===filter.stationId); return {errors,total:errors.length}; },
 }});
 
 interface FakeManifestChunk {
@@ -772,7 +772,12 @@ test('all 14 main sitemaps retain 27 A-Z directory entries with reciprocal full 
       const response = await fetch(`${baseUrl}/sitemap-main-${language}.xml`);
       assert.equal(response.status, 200);
       const entries = (assertValidXml(await response.text(), `${language} main A-Z XML`) as any).urlset.url;
-      assert.equal(entries.length, 16 + 27);
+      // The fixture returns no top countries. Verify the actual static paths,
+      // not a historical count that included eight extra links.
+      const expectedPages = ['', '/stations', '/genres', '/about', '/contact', '/privacy-policy',
+        '/terms-and-conditions', '/applications', ...keys.map(key => '/stations/' + key)];
+      assert.deepEqual(entries.map((entry: any) => entry.loc).sort(), expectedPages.map(path =>
+        'https://themegaradio.com' + (path ? buildLocalizedUrl(path, language, undefined, new Map()) : '/' + language)).sort());
       for (const key of keys) {
         const expected = new Map(QUALIFIED_LANGS.map(lang => [lang, 'https://themegaradio.com' + buildLocalizedUrl(`/stations/${key}`, lang, undefined, new Map())]));
         const matches = entries.filter((entry: any) => entry.loc === expected.get(language));

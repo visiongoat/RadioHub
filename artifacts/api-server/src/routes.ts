@@ -35,8 +35,8 @@ import apiKeysRouter, { apiKeyMiddleware, seedDemoApiKey } from './routes/api-ke
 import adminApiKeysRouter from './routes/admin-api-keys-routes';
 import { userEngagementRouter } from './routes/user-engagement';
 import indexnowMonitoringRouter from './routes/indexnow-monitoring';
-import gscInspectionRouter, { handleOAuthCallback } from './routes/gsc-inspection';
-import { IndexNowService } from './services/indexnow';
+import gscInspectionRouter from './routes/gsc-inspection';
+import { registerRetiredSeoGuards } from './routes/retired-seo-guards';
 import { COUNTRY_TO_LANGUAGE, CODE_TO_COUNTRY } from '@workspace/seo-shared/seo-config';
 import CacheManager, { CacheKeys, invalidateSocialCacheForUser } from './cache';
 import { normalizeCountryFilter } from './utils/normalize-country';
@@ -59,6 +59,7 @@ import { registerCastRoutes } from './routes/cast-routes';
 import { registerOgImageRoutes } from './routes/og-image-routes';
 import { registerCacheDashboardRoutes } from './routes/cache-dashboard-routes';
 import { registerAdminAuthRoutes } from './routes/admin-auth-routes';
+import { registerPageEditorRoutes } from './routes/page-editor-routes';
 import { registerSlugRoutes } from './routes/slug-routes';
 import { registerAiDescriptionRoutes } from './routes/ai-description-routes';
 import { registerLogoRoutes } from './routes/logo-routes';
@@ -632,36 +633,9 @@ export async function registerRoutes(app: Express, options?: RegisterRoutesOptio
 
   registerListeningRoutes(app);
 
-  // === INDEXNOW ROUTES ===
+  registerRetiredSeoGuards(app, requireAdmin);
   app.use('/api/admin/indexnow', requireAdmin, indexnowMonitoringRouter);
-
-  // === GSC URL INSPECTION ROUTES (task #191) ===
-  // Surfaces cached Google Search Console URL Inspection results so admins
-  // can see, without leaving the app, which sitemap URLs Google has actually
-  // indexed vs. left in "Discovered – currently not indexed".
-  // OAuth callback is unprotected: Google sends a plain GET redirect with no
-  // auth headers, so it must be registered before the requireAdmin mount.
-  app.get('/api/admin/gsc-inspection/oauth/callback', handleOAuthCallback);
   app.use('/api/admin/gsc-inspection', requireAdmin, gscInspectionRouter);
-
-  app.post('/api/admin/indexnow/submit', requireAdmin, async (req, res) => {
-    try {
-      const { urls } = req.body;
-      if (!urls || !Array.isArray(urls) || urls.length === 0) {
-        return void res.status(400).json({ error: 'URLs array is required' });
-      }
-      logger.log(`📡 IndexNow: Admin submitting ${urls.length} URLs`);
-      const result = await IndexNowService.submitToIndexNow(urls);
-      if (result.success) {
-        res.json({ success: true, message: result.message, urlsSubmitted: urls.length });
-      } else {
-        res.status(500).json({ success: false, error: result.error });
-      }
-    } catch (error: any) {
-      logger.log('❌ IndexNow admin endpoint error:', error);
-      res.status(500).json({ error: 'Failed to submit URLs to IndexNow' });
-    }
-  });
 
   app.get("/api/translations/:lang/critical", async (req, res) => {
     const requested = req.params.lang;
@@ -769,6 +743,7 @@ export async function registerRoutes(app: Express, options?: RegisterRoutesOptio
   registerStationShareRoutes(app, requireAdmin);
   registerGameRoutes(app, requireAdmin);
   registerAdminPushCampaignRoutes(app, requireAdmin);
+  registerPageEditorRoutes(app, requireAdmin);
   registerVisitorActivityRoutes(app, requireAdmin);
   registerAdminAuthRoutes(app, deps);
   registerSlugRoutes(app, deps);

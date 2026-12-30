@@ -59,7 +59,9 @@ describe(
       (
         await import("../src/routes/regions-recommendations-routes")
       ).registerRegionsRecommendationsRoutes(app, deps);
+      (await import('../src/routes/retired-seo-guards')).registerRetiredSeoGuards(app, deps.requireAdmin);
       (await import("../src/routes/slug-routes")).registerSlugRoutes(app, deps);
+      (await import("../src/routes/page-editor-routes")).registerPageEditorRoutes(app,deps.requireAdmin);
       (
         await import("../src/routes/cache-dashboard-routes")
       ).registerCacheDashboardRoutes(app, deps);
@@ -233,7 +235,148 @@ describe(
       assert.ok(metrics.databaseStats.indexesCount > 0);
       assert.ok(metrics.systemHealth.connectionPool > 0);
     });
-    it("generates every missing slug across keyset batches and keeps previous station URLs as aliases", async () => {
+    it('rejects writes from retired clients before mutation handlers', async () => {
+      for (const [path,method] of [['url-translations/bulk','POST'], ['country-language-mappings','DELETE'],
+        ['seo-translations/regenerate','POST'], ['seo-metadata/example','PATCH'], ['indexnow/submit','POST'],
+        ['maintenance/genre-slug-cleanup/run','POST'], ['seo-noindex-recovery/apply','POST'],
+        ['sitemap/touch-stations','POST'], ['gsc-inspection/oauth/callback','GET']]) {
+        assert.equal((await request('/api/admin/'+path,method,undefined,false)).status,403);
+        assert.equal((await request('/api/admin/'+path,method)).status,410);
+      }
+    });
+    it("isolates drafts, countries, URL languages and historical addresses", async () => {
+      const { initialCopy } = await import("@workspace/seo-shared/page-editor");
+      const { getLanguageFromPath } = await import("@workspace/seo-shared/seo-config");
+      const { SeoRenderer } = await import("../src/seo-renderer");
+      const { performanceCache } = await import("../src/performance-cache");
+      const renderer = new SeoRenderer();
+      const list = await request("/api/admin/pages");
+      assert.equal(list.status, 200);
+      const {matchManagedPage} = await import("@workspace/seo-shared/page-editor");
+      for (const page of list.body.pages) {
+        assert.equal(Object.keys(page.paths).length,14);
+        for (const [locale,pattern] of Object.entries<string>(page.paths)) {
+          const resolved = getLanguageFromPath(pattern.replace(/\[\w+\]/g,'radio-demo'));
+          assert.equal(resolved.language,locale);
+          assert.equal(matchManagedPage(resolved.cleanPath,page.id),page.id,pattern);
+        }
+      }
+      const paths = list.body.pages.find((p: any) => p.id === "station").paths;
+      assert.equal(Object.keys(paths).length,14);
+      for (const [language, path] of Object.entries<string>(paths)) {
+        const url = path.replace("[slug]", "berlin-vibes");
+        const route = getLanguageFromPath(url);
+        assert.equal(route.language,language);
+        assert.match(route.cleanPath,/^\/stations?\/berlin-vibes$/);
+        assert.equal(matchManagedPage(route.cleanPath,"station"),"station");
+      }
+      const route = "/api/admin/pages/station/tr";
+      const scope = route+"?country=AT";
+      const slug = "alpen-radio";
+      const { listenForPagePublications } = await import('../src/services/page-publication');
+      let invalidations = 0;
+      const waitForNotification = async (count: number) => {
+        for (let i=0; invalidations < count && i<100; i++) await new Promise(resolve=>setTimeout(resolve,10));
+        assert.equal(invalidations,count);
+      };
+      const copy = {...initialCopy, title:"{{station_name}} | {{country_code}} · {{brand}}"};
+      const save = {revision:0,action:"save",copy};
+      assert.equal((await request(scope,"GET",undefined,false)).status,403);
+      assert.equal((await request(scope,"PUT",save,false)).status,403);
+      assert.equal((await request(route+"?country=TU3","PUT",save)).status,400);
+      assert.equal((await request(route,"PUT",{...save,copy:{...copy,canonical:"bad"}})).status,400);
+      assert.equal((await request(route,"PUT",{...save,copy:{...copy,title:"{{missing}}"}})).status,400);
+      await pool.query(`INSERT INTO stations(id,station_uuid,name,url,country,country_code,slug,slug_aliases,bitrate,votes)
+        VALUES ('preview-a','demo-a','Alpen Radio','https://example.invalid/demo','Austria','AT','alpen-radio','{old-alpen}',128,600),
+        ('preview-b','demo-b','Alpen Radio','https://example.invalid/demo-b','Germany','DE','alpen-radio-de','{}',128,600)`);
+      const webWorker = listenForPagePublications(() => invalidations++);
+      try {
+        await webWorker.ready;
+        assert.equal(invalidations, 1);
+        const render = (id=slug,lang="tr") => renderer.renderStaticPage(paths[lang].replace("[slug]",id),"https://themegaradio.com","de");
+        const before = await render();
+        assert.equal(before.language, "tr");
+        assert.equal((await request('/api/admin/pages/station-samples', 'GET', undefined, false)).status,403);
+        const picker = await request('/api/admin/pages/station-samples?country=AT&q=alpen');
+        assert.equal(picker.status,200);
+        assert.deepEqual(picker.body.items.map((row:any) => row.slug),[slug]);
+        const withCountry = await request(route+"/preview?country=AT","POST",{
+          params:{slug},copy:{...copy,title:'{{station_name}} | {{country}}'}});
+        assert.equal(withCountry.body.title,'Alpen Radio | Avusturya');
+        assert.equal(withCountry.body.stationInfo.source,'fallback');
+        assert.equal(withCountry.body.stationInfo.country,'Avusturya');
+        assert.equal((await request(route+"/preview?country=DE","POST",{params:{slug},copy})).status,400);
+        assert.equal((await request(scope,"PUT",{...save,copy:{...copy,description:'Generic text'}})).status,400);
+        const defaultCard = await render(slug, 'en');
+        assert.equal(defaultCard.seoTags.twitterImage, 'https://themegaradio.com/api/og-image/alpen-radio');
+        assert.equal(defaultCard.seoTags.ogUrl,defaultCard.seoTags.canonical);
+        for (const lang of Object.keys(paths)) {
+          const result = await render(slug,lang);
+          if (result.pageData.redirectTo) {
+            assert.deepEqual(result.seoTags.hreflangs,[]);
+            assert.deepEqual(result.seoTags.ogLocaleAlternates,[]);
+            assert.equal(result.seoTags.canonical,result.pageData.redirectTo);
+          }
+        }
+        const report = await request("/api/admin/station-urls?q=old-alpen");
+        assert.equal(report.body.items[0].slug,slug);
+        const { getStationByIdentifier } = await import('../src/data/station-read-store');
+        const { pgSeoCatalog } = await import('../src/data/postgres-seo-read-store');
+        await pool.query("UPDATE stations SET slug_aliases=array_append(slug_aliases,'shared-old') WHERE id IN ('preview-a','preview-b')");
+        await pool.query("UPDATE stations SET slug_aliases=array_append(slug_aliases,'alpen-radio') WHERE id='preview-b'");
+        assert.equal(await getStationByIdentifier('shared-old'), null);
+        assert.equal(await pgSeoCatalog().findOne({slugAliases:'shared-old'}), null);
+        assert.equal((await getStationByIdentifier('alpen-radio'))?._id, 'preview-a');
+        assert.equal((await getStationByIdentifier('old-alpen'))?._id, 'preview-a');
+        const issues = await request('/api/admin/station-urls?q=alpen&filter=ambiguous');
+        assert.equal(issues.body.filtered, 2);
+        for (const item of issues.body.items) assert.deepEqual(item.ambiguous,['shared-old']);
+        await pool.query("UPDATE stations SET redirect_to_slug='missing-destination' WHERE id='preview-b'");
+        assert.equal((await request('/api/admin/station-urls?q=alpen&filter=broken')).body.filtered, 1);
+        await pool.query("UPDATE stations SET redirect_to_slug=NULL WHERE id='preview-b'");
+        const proposal = await request("/api/admin/station-urls/preview-b/suggestion");
+        assert.deepEqual(proposal.body,{current:"alpen-radio-de",suggested:"alpen-radio-de"});
+        await pool.query("UPDATE stations SET slug='k' WHERE id='preview-b'");
+        assert.equal((await request('/api/admin/station-urls?q=alpen&filter=reserved')).body.filtered, 1);
+        assert.equal((await request('/api/admin/pages/station-samples?q=preview-b')).body.items[0].slug,'preview-b');
+        await pool.query("UPDATE stations SET slug='alpen-radio-de' WHERE id='preview-b'");
+        const versions = await Promise.all([request(scope,"PUT",save),request(scope,"PUT",save)]);
+        assert.deepEqual(versions.map(r=>r.status).sort(),[200,409]);
+        const example = await request(route+"/preview?country=AT","POST",{params:{slug},copy});
+        assert.equal(example.body.title,"Alpen Radio | AT · MegaRadio");
+        const current = async () => (await request(route+"/preview","POST",{params:{slug},mode:"current"})).body;
+        assert.equal((await current()).title,before.seoTags.title);
+        assert.equal((await render()).seoTags.title,before.seoTags.title);
+        performanceCache.clearSeoCaches();
+        assert.equal((await render()).seoTags.title,before.seoTags.title);
+        assert.equal(invalidations, 1, 'drafts and stale edits never flush public caches');
+        assert.equal((await request(scope,"PUT",{action:"publish",revision:1})).status,200);
+        await waitForNotification(2);
+        const after = await render();
+        assert.equal(after.seoTags.title,example.body.title);
+        assert.equal((await current()).title,example.body.title);
+        assert.equal(after.seoTags.ogTitle,after.seoTags.title);
+        assert.equal(after.seoTags.canonical,before.seoTags.canonical);
+        assert.deepEqual(after.seoTags.hreflangs,before.seoTags.hreflangs);
+        assert.notEqual((await render("alpen-radio-de")).seoTags.title,after.seoTags.title);
+        assert.notEqual((await render(slug,"en")).seoTags.title,after.seoTags.title);
+        assert.equal((await request(scope,"PUT",{action:"reset",revision:2})).status,200);
+        await waitForNotification(3);
+        assert.equal((await render()).seoTags.title,before.seoTags.title);
+        const {allocateUniqueCatalogSlug} = await import("../src/data/postgres-slug-store");
+        const client = await pool.connect();
+        try {
+          await client.query("BEGIN");
+          await client.query("SELECT pg_advisory_xact_lock(hashtextextended('admin-slug-assignment',0))");
+          assert.equal(await allocateUniqueCatalogSlug(client,"stations","new","Old Alpen",{countryCode:"TR"}),"old-alpen-tr");
+          assert.equal(await allocateUniqueCatalogSlug(client,"stations","new","Alpen Radio",{countryCode:"DE",state:"Berlin"}),"alpen-radio-de-berlin");
+        } finally { await client.query("ROLLBACK"); client.release(); }
+      } finally {
+        webWorker.stop();
+        await pool.query("DELETE FROM stations WHERE id IN ('preview-a','preview-b')");
+      }
+    });
+    it("generates only missing slugs across keyset batches and preserves published URLs", async () => {
       await pool.query(`INSERT INTO stations(id,station_uuid,name,url,country)
       SELECT 'bulk-'||lpad(n::text,4,'0'),'bulk-uuid-'||n,'Bulk Radio '||n,'https://example.invalid/'||n,'Germany' FROM generate_series(1,225) n`);
       const started = await slugs.pgStartSlugGeneration(false);
@@ -245,13 +388,11 @@ describe(
       const stats = await slugs.pgSlugStatistics();
       assert.equal(stats.stationsWithoutSlugs, 0);
       assert.equal(stats.totalStations, 228);
-      const all = await slugs.pgStartSlugGeneration(true, true);
-      await slugs.runPgSlugGeneration(all.job.id, all.token, true, true);
+      await assert.rejects(slugs.pgStartSlugGeneration(true, true), /retired/);
       const station = (
         await pool.query("SELECT slug,slug_aliases FROM stations WHERE id='a'")
       ).rows[0];
-      assert.equal(station.slug, "berlin-vibes");
-      assert.ok(station.slug_aliases.includes("old-a"));
+      assert.equal(station.slug, "old-a");
       const duplicate = (
         await pool.query(
           "SELECT slug FROM stations GROUP BY slug HAVING count(*)>1",
@@ -275,7 +416,7 @@ describe(
         }),
         false,
       );
-      await slugs.runPgSlugGeneration(running.job.id, running.token, true);
+      await slugs.runPgSlugGeneration(running.job.id, running.token, false);
       assert.equal(
         (await jobs.pgMaintenanceJobs("slug", running.job.id))[0].status,
         "stopped",
@@ -294,23 +435,7 @@ describe(
       );
       assert.equal(serialized.includes(expired.token), false);
       assert.equal(serialized.includes("owner_token"), false);
-      const clear = await slugs.pgClearAllSlugs();
-      assert.equal(clear.stations, 228);
-      assert.equal(clear.users, 2);
-      assert.equal(clear.genres, 2);
-      assert.equal(
-        (
-          await pool.query(
-            "SELECT count(*)::int count FROM genres WHERE slug IS NULL OR slug=''",
-          )
-        ).rows[0].count,
-        0,
-      );
-      assert.ok(
-        (
-          await pool.query("SELECT slug_aliases FROM stations WHERE id='a'")
-        ).rows[0].slug_aliases.includes("berlin-vibes"),
-      );
+      assert.equal("pgClearAllSlugs" in slugs, false);
     });
     it("executes explicit PostgreSQL index maintenance without dropping primary or unique constraints", async () => {
       const { performanceService } =

@@ -13,7 +13,6 @@ import { stationDetailCacheKey } from '../services/station-detail-cache';
 
 
 
-import { slugifyStationName, evaluateJunkStation } from '../seo/junk-station-rules';
 import {
   getStationByIdentifier,
   getMediaGroupStations,
@@ -24,8 +23,6 @@ import {
   getRelatedStationsFromPostgres,
   getStationStatsFromPostgres,
   listStationsFromPostgres,
-  stationSlugExists,
-  updateStationDerivedFields,
 } from '../data/station-read-store';
 
 function escapeRegex(input: any, maxLen: number = 80): string {
@@ -50,18 +47,6 @@ function sanitiseForTextSearch(term: string): string {
   return term.replace(/[$"\\]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 100);
 }
 
-// Helper: generate unique slug inline
-async function generateUniqueSlug(name: string, type: string, id: string): Promise<string> {
-  const base = slugifyStationName(name);
-  let slug = base || id;
-  let counter = 0;
-  while (true) {
-    const candidate = counter === 0 ? slug : `${slug}-${counter}`;
-    if (!(await stationSlugExists(candidate, id))) return candidate;
-    counter++;
-  }
-}
-
 export function registerPublicStationRoutes(app: Express, deps: any) {
   app.use(['/api/station','/api/stations'], publicStationResponseCache);
   const { requireAdmin } = deps;
@@ -81,30 +66,7 @@ export function registerPublicStationRoutes(app: Express, deps: any) {
         return void res.status(404).json({ error: 'Station not found' });
       }
 
-      if (!station.slug) {
-        const newSlug = await generateUniqueSlug(station.name, 'station', station._id.toString());
-        // Re-evaluate actual test-feed rules against the persisted slug.
-        const update: { slug: string; noIndex?: true } = { slug: newSlug };
-        const verdict = evaluateJunkStation({
-          stationPageMode: station.stationPageMode,
-          name: station.name,
-          slug: newSlug,
-          url: station.url,
-          homepage: station.homepage,
-          tags: station.tags,
-          bitrate: station.bitrate,
-          lastCheckOk: station.lastCheckOk,
-          lastCheckOkTime: station.lastCheckOkTime,
-          lastCheckTime: station.lastCheckTime,
-        });
-        if (verdict.isJunk && station.noIndex !== true) {
-          update.noIndex = true;
-          station.noIndex = true;
-        }
-        await updateStationDerivedFields(String(station._id), update);
-        station.slug = newSlug;
-      }
-
+      // GET must never allocate URLs or change index eligibility.
       const result = withPilotEditorial(stripPlaceholders(station));
       const { manualEditFields: _manualEditFields, ...publicResult } = result;
       await CacheManager.set(cacheKey, publicResult, { ttl: 60 });
