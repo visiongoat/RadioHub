@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { generateSeoTags, getStationMetaDescription, SITEMAP_PRIORITY_LANGUAGES, truncateAtWordBoundary } from '@workspace/seo-shared/seo-config';
+import { generateSeoTags, getStationMetaDescription, SITEMAP_PRIORITY_LANGUAGES } from '@workspace/seo-shared/seo-config';
 
 const englishMeta = 'Listen to Fixture Radio live online for music and local news.';
 const fullByLanguage: Record<string, string> = {
@@ -48,12 +48,12 @@ test('genuine stored locale meta stays intact while English copies ignore case a
   }
 });
 
-test('marker-cleaned English copies use a word-boundary excerpt of the existing locale full', () => {
-  const full = fullByLanguage.de.repeat(5);
+test('marker-cleaned English copies use complete sentences from the localized article', () => {
+  const full = Array(5).fill(fullByLanguage.de).join(' ');
   const station = stationWith({ full: `[TRANSLATED FULL DESCRIPTION] ${full}`, meta: `[TRANSLATED META DESCRIPTION] ${englishMeta}` });
   station.descriptions.en.meta = `[SEO META - 155-160 characters] ${englishMeta}`;
   const result = getStationMetaDescription(station, 'de', {});
-  assert.equal(result, truncateAtWordBoundary(full, 145));
+  assert.equal(result, [fullByLanguage.de, fullByLanguage.de].join(' '));
   assert.ok(result.length <= 145);
 });
 
@@ -142,4 +142,48 @@ test('directory keys never replace an exact station identity', async () => {
   const { stationAddress } = await import('@workspace/seo-shared/station-address');
   for (const slug of ['a','o','m','k','r','0-9','',null,'..']) assert.equal(stationAddress(slug, 'stored-id'),'stored-id');
   for (const slug of ['kral-fm','1','radio-a']) assert.equal(stationAddress(slug, 'stored-id'),slug);
+});
+
+test('long articles use a complete local summary on social cards and never leak a missing location', () => {
+  const en = { meta: 'Fixture Radio plays soul in an undefined location.', full: 'From an unknown location, listen now.' };
+  const tr = { meta: 'Fixture Radio müzik ve haber yayını yapar.', full: fullByLanguage.tr.repeat(9) };
+  const station = { name:'Fixture Radio', countryCode:'DE', state:'Berlin', descriptions: { en, tr } };
+  for (const lang of ['en', 'tr']) {
+    const tags = generateSeoTags('station', lang, {}, '/station/fixture-radio', 'https://themegaradio.com', station);
+    assert.equal(tags.ogDescription, tags.description);
+    assert.equal(tags.twitterDescription, tags.description);
+    if (lang === 'tr') assert.equal(tags.description, tr.meta);
+    else assert.match(tags.description, /Berlin, Germany/);
+  }
+  assert.equal(tr.full, fullByLanguage.tr.repeat(9));
+});
+
+test('article excerpts stop at complete sentences including Japanese text', () => {
+  for (const language of ['tr', 'de', 'ja']) {
+    const first = fullByLanguage[language];
+    const full = first + (language === 'ja' ? '' : ' ') + 'FM 99.1 ' + 'music '.repeat(40);
+    const station = { name:'Fixture Radio', descriptions: { [language]: { full } } };
+    assert.equal(getStationMetaDescription(station, language, {}), first);
+  }
+});
+
+test('a long opening without a complete sentence uses facts instead of a fragment', () => {
+  const full = 'An article about the history of the station '.repeat(8);
+  const station = { name:'Fixture Radio', countryCode:'DE', state:'Berlin', descriptions:{ en:{full} } };
+  const tags = generateSeoTags('station', 'en', {}, '/station/fixture-radio', 'https://themegaradio.com', station);
+  assert.match(tags.description, /Fixture Radio .Berlin, Germany/);
+  assert.equal(tags.ogDescription, tags.description);
+  assert.equal(station.descriptions.en.full, full);
+});
+
+test('short unfinished tails in imported summaries stay out of public cards and leave source data intact', () => {
+  const opening = 'Örnek FM, İstanbul’dan Türkçe pop ve akustik şarkılar yayınlar.';
+  const stored = opening + ' Eğlence için';
+  const station = { name:'Örnek FM', descriptions:{ tr:{ meta:stored, full:stored } } };
+  const tags = generateSeoTags('station', 'tr', {}, '/station/ornek-fm', 'https://themegaradio.com', station);
+  for (const text of [tags.description, tags.ogDescription, tags.twitterDescription]) assert.equal(text, opening);
+  assert.equal(station.descriptions.tr.meta, stored);
+  for (const meta of [opening + ' Canlı dinle!', opening + ' FM 99.1', opening + ' Pop · Rock', 'Radyo FM']) {
+    assert.equal(getStationMetaDescription({ ...station, descriptions:{tr:{meta}} }, 'tr', {}), meta);
+  }
 });

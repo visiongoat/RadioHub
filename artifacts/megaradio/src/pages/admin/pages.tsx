@@ -187,7 +187,7 @@ function Directory({ data, refresh }: { data: Catalog; refresh: () => void }) {
           </thead>
           <tbody>
             {pages.map((page) => {
-              const url = '/admin/pages/' + page.id + '?lang=' + language;
+              const url = '/admin/pages/' + page.id + '?locale=' + language;
               const state = data.states.filter((s) =>
                 s.key.startsWith('page-seo:' + page.id + ':' + language + ':'),
               );
@@ -241,7 +241,7 @@ function Directory({ data, refresh }: { data: Catalog; refresh: () => void }) {
 function Editor({ data, page }: { data: Catalog; page: Page }) {
   const params = new URLSearchParams(location.search);
   const [language, select] = useState(
-    data.languages.find((l) => l.code === params.get('lang'))?.code || 'en',
+    data.languages.find((l) => l.code === (params.get('locale') ?? params.get('lang')))?.code || 'en',
   );
   const [country, scope] = useState(
     page.id === 'station' ? data.countries.find((c) => c.code === params.get('country'))?.code || '' : '',
@@ -267,7 +267,7 @@ function Editor({ data, page }: { data: Catalog; page: Page }) {
       history.state,
       '',
       location.pathname +
-        '?lang=' +
+        '?locale=' +
         lang +
         (code ? '&country=' + code : '') +
         (preview ? '&preview=1' : '') +
@@ -848,7 +848,7 @@ function StationUrls({ data }: { data: Catalog }) {
       s.code &&
       data.states.some((state) => state.published && state.key === pageKey('station', lang, s.code));
     return (
-      '/admin/pages/station?lang=' +
+      '/admin/pages/station?locale=' +
       lang +
       '&preview=1&sample=' +
       encodeURIComponent(s.reserved ? s.id : s.slug || '') +
@@ -894,7 +894,7 @@ function StationUrls({ data }: { data: Catalog }) {
         Select a station name to preview its SEO. This report never changes addresses. Edit the{' '}
         <Link
           className="font-medium text-blue-700 underline"
-          href={'/admin/pages/station?lang=' + language + '&preview=1'}
+          href={'/admin/pages/station?locale=' + language + '&preview=1'}
         >
           shared station template
         </Link>

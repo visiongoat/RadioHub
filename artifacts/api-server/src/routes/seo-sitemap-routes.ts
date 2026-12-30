@@ -506,8 +506,16 @@ export async function registerSeoSitemapRoutes(app: Express, deps: any, options?
         return;
       }
       const retiredStation = getRetiredLocaleFromPath(url) && seoData.pageData?.pageType === 'station';
-      if (retiredStation && (seoData.pageData?.notFound || seoData.pageData?.stationIsJunk)) {
-        res.status(410).set('Cache-Control', 'no-store').json({ error: 'Station unavailable' });
+      // The renderer may supply a synthetic station solely to render the
+      // unavailable body. Never return it as an indexable station to the SPA.
+      // Keep transient read failures on the retryable 503 branch above.
+      if (seoData.pageData?.pageType === 'station' && (seoData.pageData.notFound || seoData.pageData.stationIsJunk)) {
+        const status = seoData.pageData.httpNotFound ? 404 : 410;
+        res.status(status).set({ 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, follow' }).json({
+          error: 'Station unavailable', notFound: true,
+          seoTags: { title: String(status) + ' | MegaRadio', description: '', noIndex: true, robots: 'noindex, follow', hreflangs: [] },
+          structuredData: { global: [], page: [] },
+        });
         return;
       }
       // The SPA needs page metadata and the same structured-data objects as
