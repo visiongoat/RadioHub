@@ -61,7 +61,7 @@ describe('homepage-only branding', () => {
     if (language !== 'en') expect(HOME_SEO_TEMPLATES[language].title).not.toBe(HOME_SEO_TEMPLATES.en.title);
   });
   it('uses the concise English homepage title in fallback and saved metadata', async () => {
-    const expected = 'Free Live Radio Online | Mega Radio';
+    const expected = 'Live Radio, Chat & Games | Mega Radio';
     expect(buildHomeSeo('en').title).toBe(expected);
     state.translations = { hero_worlds_best_radio: 'Free Live Radio Online' };
     expect(buildHomeSeo('en', state.translations).title).toBe(expected);

@@ -13,6 +13,7 @@ export const pageTypes = [
   ['cityStations', 'City stations', '/regions/[region]/[country]/[city]/stations'],
   ['trending', 'Trending', '/trending'],
   ['users', 'Community', '/users'],
+  ['games', 'Games', '/games'],
   ['about', 'About', '/about'],
   ['applications', 'Applications', '/applications'],
   ['contact', 'Contact', '/contact'],

@@ -17,6 +17,8 @@ import {
   UsersRound,
 } from 'lucide-react'
 import { useTranslation } from '@/hooks/useTranslation'
+import { gameLobbyCopy, buildGamesSeo } from '@workspace/seo-shared/community-page-seo-templates'
+import { gamesLabel } from '@workspace/seo-shared/seo-config';
 import { useSeoRouting } from '@/hooks/useSeoRouting'
 import { Dialog, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { kinds, titles, useGames, type Kind, type Room } from '@/games/connection'
@@ -32,13 +34,9 @@ import '@/games/table-reactions.css'
 import '@/games/okey-result.css'
 import '@/games/lobby.css'
 
-const rules = {
-  classic: 'Aynı renkte sıralar veya farklı renklerde gruplar oluştur. Yedi çiftle de bitebilirsin.',
-  frekans: 'Aynı renk veya komşu sayıyla iki frekanstan birine kart at. Elini ilk sen bitir.',
-  '101': 'En az 101 puanlık perle veya beş çiftle aç. En az ceza puanıyla kazan.',
-  canak: 'Yedi çiftle bitir ya da son taş olarak okeyi at, çanağı kır.',
-}
 function Leagues({ room, choose }: { room: Room; choose?: (mode: Kind) => void }) {
+  const { language } = useTranslation()
+  const lobby = gameLobbyCopy(language)
   const view = room.table ?? room.watch
   const state = room.watch ?? room.table?.state
   const playing = state ? ('mode' in state ? state.mode : 'frekans') : undefined
@@ -54,24 +52,24 @@ function Leagues({ room, choose }: { room: Room; choose?: (mode: Kind) => void }
   )
   const month = useMemo(
     () =>
-      new Intl.DateTimeFormat('tr-TR', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(
+      new Intl.DateTimeFormat(language, { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(
         league?.month ? new Date(league.month + '-01T00:00:00Z') : new Date(),
       ),
-    [league?.month],
+    [league?.month, language],
   )
   return (
     <section className="mg-pane mg-league">
       <Waves />
       <header>
         <Trophy color="#ffce72" size={23} />
-        <h2>{showTable ? 'Masa puanları' : playing ? titles[mode] + ' ligi' : 'Mega Ligleri'}</h2>
+        <h2>{showTable ? 'Masa puanları' : playing ? titles[mode] + ' ligi' : lobby.leagues}</h2>
         <small>{showTable ? state?.round + '. el' : month}</small>
       </header>
       {!view && (
         <div className="mg-tabs">
           {(['classic', '101', 'canak'] as const).map((m) => (
             <button key={m} aria-pressed={mode === m} onClick={() => setMode(m)}>
-              {titles[m]}
+              {lobby.names[m]}
             </button>
           ))}
         </div>
@@ -92,7 +90,7 @@ function Leagues({ room, choose }: { room: Room; choose?: (mode: Kind) => void }
               }}
               aria-pressed={!showTable && scope === s}
             >
-              {['Dünya', 'Ülkem', 'Arkadaşlarım'][i]}
+              {[lobby.world, lobby.country, lobby.friends][i]}
             </button>
           ))}
         </div>
@@ -131,14 +129,14 @@ function Leagues({ room, choose }: { room: Room; choose?: (mode: Kind) => void }
           <Crown size={30} color="#f4c161" />
           <b>
             {!room.online || !league
-              ? 'Lig bağlantısı bekleniyor'
+              ? lobby.waiting
               : !room.member && scope !== 'world'
-                ? 'Kişisel sıralaman için giriş yap'
-                : 'Bu sezon ilk lider kim olacak?'}
+                ? lobby.signIn
+                : lobby.lead}
           </b>
           {choose ? (
             <button className="mg-link" onClick={() => choose(mode)}>
-              Lig maçına katıl <ArrowRight size={16} />
+              {lobby.joinLeague} <ArrowRight size={16} />
             </button>
           ) : (
             <small>
@@ -211,6 +209,8 @@ export default function GamesPage() {
   const { t, language } = useTranslation()
   const { getLocalizedUrl } = useSeoRouting()
   const room = useGames()
+  const lobby = gameLobbyCopy(language)
+  const intro = t('games_page_seo_description', buildGamesSeo(language).description)
   const { online, table, watch, rows, error, send, queue } = room
   const view = table ?? watch
   const [mode, choose] = useState<Kind>()
@@ -218,7 +218,7 @@ export default function GamesPage() {
     if (view || queue) choose(undefined)
   }, [view, queue])
   const login = withAuthReturnTo(getLocalizedUrl('/login'), getLocalizedUrl('/games'))
-  const status = online ? 'Çevrimiçi' : error ? 'Bağlantı yok' : 'Bağlanıyor…'
+  const status = online ? lobby.online : error ? lobby.offline : lobby.connecting
   useEffect(() => () => releaseLandscape(), [])
   useEffect(() => {
     if (!view && (!online || error)) releaseLandscape()
@@ -236,7 +236,7 @@ export default function GamesPage() {
   }
   const sorted = rows.slice().sort((a, b) => Number(a.public) - Number(b.public))
   return (
-    <div className="mg mg-page container" lang="tr">
+    <div className="mg mg-page container" lang={view ? "tr" : language}>
       {view ? (
         <PremiumOffer.Provider
           value={
@@ -248,15 +248,16 @@ export default function GamesPage() {
       ) : (
         <>
           <div className="mg-heading">
-            <h1>{t('nav_games', language === 'tr' ? 'Oyunlar' : 'Games')}</h1>
+            <h1>{t('nav_games', gamesLabel(language))}</h1>
             <span className={'mg-status ' + (online ? 'live' : '')}>{status}</span>
           </div>
+          <p style={{ marginBlock: "-8px 18px" }} dir="auto">{intro}</p>
           {error && !mode && (
             <p role="alert" className="mg-error">
               {error}{' '}
               {!online && (
                 <button onClick={room.reconnect}>
-                  <RotateCw size={17} /> Tekrar dene
+                  <RotateCw size={17} /> {lobby.retry}
                 </button>
               )}
             </p>
@@ -267,7 +268,7 @@ export default function GamesPage() {
                 <Waves />
                 <Art kind={k} />
                 <span className="mg-poster-foot">
-                  <strong>{titles[k]}</strong>
+                  <strong>{lobby.names[k]}</strong>
                   <span>
                     <ArrowRight size={19} />
                   </span>
@@ -275,12 +276,12 @@ export default function GamesPage() {
               </button>
             ))}
           </div>
-          <div className="mg-columns">
+          <div className="mg-columns" data-nosnippet="">
             <section className="mg-pane">
               <header>
                 <UsersRound color="#ff5ca7" size={23} />
-                <h2>Açık masalar</h2>
-                <small>{rows.length} masa</small>
+                <h2>{lobby.openTables}</h2>
+                <small>{rows.length}{language === 'tr' ? ' masa' : ''}</small>
               </header>
               {sorted.length ? (
                 <div className="mg-list">
@@ -294,7 +295,7 @@ export default function GamesPage() {
                         </span>
                       )}
                       <strong>
-                        {titles[row.mode]}
+                        {lobby.names[row.mode]}
                         <small>
                           {row.host}
                           {row.public
@@ -323,7 +324,7 @@ export default function GamesPage() {
                           }}
                         >
                           <Eye size={17} />
-                          İzle
+                          {lobby.watch}
                         </button>
                       )}
                       {row.join !== false && (
@@ -335,7 +336,7 @@ export default function GamesPage() {
                             send('join', { id: row.id, invitationId: row.invitationId })
                           }}
                         >
-                          Katıl
+                          {lobby.join}
                         </button>
                       )}
                     </div>
@@ -346,14 +347,10 @@ export default function GamesPage() {
                   <span className="mg-empty-art">
                     <Art kind="classic" />
                   </span>
-                  <b>{online ? 'İlk masayı sen aç' : 'Masalar yükleniyor…'}</b>
-                  <p>
-                    Serbest oyuna katılanlar boş koltuklara oturur.
-                    <br />
-                    Diğer oyuncular gelene kadar botlarla oynarsın.
-                  </p>
+                  <b>{online ? lobby.firstTable : lobby.loading}</b>
+                  <p>{lobby.bots}</p>
                   <button className="mg-pill" onClick={() => choose('classic')}>
-                    <Play size={14} fill="currentColor" /> Okey oyna
+                    <Play size={14} fill="currentColor" /> {lobby.play}
                   </button>
                 </div>
               )}
@@ -379,7 +376,7 @@ export default function GamesPage() {
             <>
               <DialogTitle>Rakip aranıyor</DialogTitle>
               <DialogDescription>
-                {titles[queue.mode]} · {queue.count}/4 oyuncu hazır
+                {lobby.names[queue.mode]} · {queue.count}/4 oyuncu hazır
               </DialogDescription>
               <div className="mg-people">
                 {[0, 1, 2, 3].map((i) => {
@@ -428,15 +425,15 @@ export default function GamesPage() {
                 <div className={'mg-hero game-' + mode}>
                   <Waves />
                   <Art kind={mode} />
-                  <DialogTitle>{titles[mode]}</DialogTitle>
-                  <DialogDescription>{rules[mode]}</DialogDescription>
+                  <DialogTitle>{lobby.names[mode]}</DialogTitle>
+                  <DialogDescription>{lobby.rules[mode]}</DialogDescription>
                 </div>
                 <button className="mg-pill mg-play-now" disabled={!online} onClick={start(mode, 'match')}>
                   <img width={32} height={32} src="/icons/playing-section/play.svg" alt="" />
-                  Serbest oyun
+                  {lobby.casual}
                   <span className={online ? 'live' : ''}>{status}</span>
                 </button>
-                <small>Boş koltukları oyuncular gelene kadar botlar doldurur.</small>
+                <small>{lobby.bots}</small>
                 {mode !== 'frekans' &&
                   (room.member ? (
                     <LeagueEntry
@@ -448,7 +445,7 @@ export default function GamesPage() {
                     <Link href={login} className="mg-row">
                       <Trophy color="#ffcf73" />
                       <strong>
-                        Lig maçı<small>Katılmak için giriş yap</small>
+                        {lobby.league}<small>{lobby.login}</small>
                       </strong>
                       <LockKeyhole size={17} />
                     </Link>
@@ -456,14 +453,14 @@ export default function GamesPage() {
                 {room.member ? (
                   <button className="mg-row" disabled={!online} onClick={start(mode, 'create')}>
                     <UsersRound />
-                    <strong>Arkadaş masası kur</strong>
+                    <strong>{lobby.create}</strong>
                     <ChevronRight />
                   </button>
                 ) : (
                   <Link href={login} className="mg-row">
                     <UsersRound />
                     <strong>
-                      Arkadaş masası kur<small>Ücretsiz üyelikle</small>
+                      {lobby.create}<small>{lobby.free}</small>
                     </strong>
                     <LockKeyhole size={17} />
                   </Link>

@@ -11,8 +11,8 @@
  * client would overwrite the per-language title with hard-coded English on
  * mount, the same trap regions/genres/search had before they were localised).
  *
- * Database translation keys (`terms_page_title`, `terms_page_description`,
- * `privacy_page_title`, `privacy_page_description`) take precedence when
+ * Database translation keys (`terms_page_title`, `terms_page_seo_description`,
+ * `privacy_page_title`, `privacy_page_seo_description`) take precedence when
  * present in the requested language — otherwise we'd serve a Turkish page
  * with an English `<title>`. Without per-language templates, every non-top-15
  * language served the SAME English title and description across /xx/terms
@@ -46,82 +46,82 @@ export type LegalPageKind = 'terms' | 'privacy';
 export const LEGAL_SEO_TEMPLATES: Record<string, LegalSeoTemplate> = {
   en: {
     terms: {
-      title: 'Terms and Conditions — Mega Radio',
-      description: 'Read the Mega Radio Terms and Conditions covering service usage, account rules, intellectual property and listener responsibilities for free online radio streaming.',
+      title: 'Terms of Use | Mega Radio',
+      description: 'Read the rules for using Mega Radio, managing your account and respecting the rights of other listeners and broadcasters.',
     },
     privacy: {
-      title: 'Privacy Policy — Mega Radio',
-      description: 'Learn how Mega Radio protects your privacy and handles your personal data. Read our comprehensive privacy policy and data protection practices for free radio listeners.',
+      title: 'Privacy Policy | Mega Radio',
+      description: 'Learn what data Mega Radio collects, how it is used and how to manage your privacy or request access to your data.',
     },
   },
   tr: {
     terms: {
-      title: 'Kullanım Koşulları — Mega Radio',
-      description: 'Mega Radio Kullanım Koşullarını okuyun: hizmet kullanımı, hesap kuralları, fikri mülkiyet ve ücretsiz online radyo dinleyicilerinin sorumlulukları.',
+      title: 'Kullanım Koşulları | Mega Radio',
+      description: 'Mega Radio’da hesap kullanımı, dinleyici sorumlulukları ve yayıncıların haklarıyla ilgili kuralları incele.',
     },
     privacy: {
-      title: 'Gizlilik Politikası — Mega Radio',
-      description: 'Mega Radio gizliliğinizi nasıl koruyor ve kişisel verilerinizi nasıl işliyor? Ücretsiz radyo dinleyicileri için kapsamlı gizlilik politikamızı okuyun.',
+      title: 'Gizlilik Politikası | Mega Radio',
+      description: 'Mega Radio’nun hangi verileri topladığını, bunları nasıl kullandığını ve kişisel verilerinle ilgili haklarını öğren.',
     },
   },
   es: {
     terms: {
-      title: 'Términos y Condiciones — Mega Radio',
-      description: 'Lee los Términos y Condiciones de Mega Radio sobre el uso del servicio, normas de cuenta, propiedad intelectual y responsabilidades del oyente de radio online gratis.',
+      title: 'Condiciones de uso | Mega Radio',
+      description: 'Consulta las normas de uso de Mega Radio, las condiciones de tu cuenta y los derechos de los oyentes y las emisoras.',
     },
     privacy: {
-      title: 'Política de Privacidad — Mega Radio',
-      description: 'Descubre cómo Mega Radio protege tu privacidad y trata tus datos personales. Lee nuestra política de privacidad completa para oyentes de radio gratis.',
+      title: 'Política de privacidad | Mega Radio',
+      description: 'Consulta qué datos recoge Mega Radio, cómo los utiliza y qué derechos tienes sobre tus datos personales.',
     },
   },
   fr: {
     terms: {
-      title: "Conditions d'Utilisation — Mega Radio",
-      description: "Lisez les Conditions d'Utilisation de Mega Radio : usage du service, règles de compte, propriété intellectuelle et responsabilités des auditeurs de radio en ligne gratuite.",
+      title: 'Conditions d’utilisation | Mega Radio',
+      description: 'Consultez les règles liées à votre compte et à l’utilisation de Mega Radio ainsi que les droits des auditeurs et des stations.',
     },
     privacy: {
-      title: 'Politique de Confidentialité — Mega Radio',
-      description: 'Découvrez comment Mega Radio protège votre vie privée et traite vos données personnelles. Lisez notre politique de confidentialité complète pour auditeurs gratuits.',
+      title: 'Politique de confidentialité | Mega Radio',
+      description: 'Découvrez les données collectées par Mega Radio, leur utilisation et vos droits en matière de protection des données.',
     },
   },
   de: {
     terms: {
-      title: 'Nutzungsbedingungen — Mega Radio',
-      description: 'Lies die Nutzungsbedingungen von Mega Radio: Servicenutzung, Kontoregeln, geistiges Eigentum und Pflichten der Hörer für kostenloses Online-Radio-Streaming.',
+      title: 'Nutzungsbedingungen | Mega Radio',
+      description: 'Lies die Regeln für dein Konto und die Nutzung von Mega Radio sowie die Hinweise zu den Rechten von Hörern und Sendern.',
     },
     privacy: {
-      title: 'Datenschutzerklärung — Mega Radio',
-      description: 'Erfahre, wie Mega Radio deine Privatsphäre schützt und deine personenbezogenen Daten verarbeitet. Lies unsere vollständige Datenschutzerklärung für Radiohörer.',
+      title: 'Datenschutzerklärung | Mega Radio',
+      description: 'Erfahre, welche Daten Mega Radio erhebt, wie wir sie verwenden und welche Rechte du in Bezug auf deine Daten hast.',
     },
   },
   ar: {
     terms: {
-      title: 'الشروط والأحكام — Mega Radio',
-      description: 'اقرأ شروط وأحكام Mega Radio التي تغطي استخدام الخدمة وقواعد الحساب والملكية الفكرية ومسؤوليات المستمعين لبث الراديو المجاني عبر الإنترنت.',
+      title: 'شروط الاستخدام | Mega Radio',
+      description: 'اطّلع على قواعد استخدام Mega Radio وحسابك وحقوق المستمعين ومحطات البث الإذاعي.',
     },
     privacy: {
-      title: 'سياسة الخصوصية — Mega Radio',
-      description: 'تعرّف على كيفية حماية Mega Radio لخصوصيتك ومعالجة بياناتك الشخصية. اقرأ سياسة الخصوصية الشاملة وممارسات حماية البيانات لمستمعي الراديو المجاني.',
+      title: 'سياسة الخصوصية | Mega Radio',
+      description: 'تعرّف على البيانات التي تجمعها Mega Radio وكيفية استخدامها وحقوقك المتعلقة ببياناتك الشخصية.',
     },
   },
   it: {
     terms: {
-      title: 'Termini e Condizioni — Mega Radio',
-      description: 'Leggi i Termini e Condizioni di Mega Radio: uso del servizio, regole account, proprietà intellettuale e responsabilità degli ascoltatori di radio online gratuita.',
+      title: 'Condizioni d’uso | Mega Radio',
+      description: 'Consulta le regole per l’uso di Mega Radio e del tuo account e le informazioni sui diritti di ascoltatori ed emittenti.',
     },
     privacy: {
-      title: 'Informativa sulla Privacy — Mega Radio',
-      description: 'Scopri come Mega Radio protegge la tua privacy e gestisce i tuoi dati personali. Leggi la nostra informativa completa per ascoltatori di radio gratuita.',
+      title: 'Informativa sulla privacy | Mega Radio',
+      description: 'Scopri quali dati raccoglie Mega Radio, come li utilizza e quali diritti puoi esercitare sui tuoi dati personali.',
     },
   },
   pt: {
     terms: {
-      title: 'Termos e Condições — Mega Radio',
-      description: 'Leia os Termos e Condições da Mega Radio: utilização do serviço, regras de conta, propriedade intelectual e responsabilidades dos ouvintes de rádio online grátis.',
+      title: 'Termos de uso | Mega Radio',
+      description: 'Consulte as regras de uso da Mega Radio e da sua conta e conheça os direitos dos ouvintes e das emissoras.',
     },
     privacy: {
-      title: 'Política de Privacidade — Mega Radio',
-      description: 'Saiba como a Mega Radio protege a sua privacidade e trata os seus dados pessoais. Leia a nossa política de privacidade completa para ouvintes de rádio grátis.',
+      title: 'Política de privacidade | Mega Radio',
+      description: 'Veja quais dados a Mega Radio coleta, como eles são usados e quais são seus direitos sobre seus dados pessoais.',
     },
   },
   nl: {
@@ -136,12 +136,12 @@ export const LEGAL_SEO_TEMPLATES: Record<string, LegalSeoTemplate> = {
   },
   ru: {
     terms: {
-      title: 'Условия использования — Mega Radio',
-      description: 'Ознакомьтесь с Условиями использования Mega Radio: пользование сервисом, правила аккаунта, интеллектуальная собственность и обязанности слушателей бесплатного радио онлайн.',
+      title: 'Условия использования | Mega Radio',
+      description: 'Ознакомьтесь с правилами использования Mega Radio и вашей учётной записи, а также с правами слушателей и радиостанций.',
     },
     privacy: {
-      title: 'Политика конфиденциальности — Mega Radio',
-      description: 'Узнайте, как Mega Radio защищает вашу конфиденциальность и обрабатывает персональные данные. Прочитайте политику конфиденциальности для слушателей бесплатного радио.',
+      title: 'Политика конфиденциальности | Mega Radio',
+      description: 'Узнайте, какие данные собирает Mega Radio, как они используются и какие у вас есть права в отношении ваших данных.',
     },
   },
   pl: {
@@ -316,42 +316,42 @@ export const LEGAL_SEO_TEMPLATES: Record<string, LegalSeoTemplate> = {
   },
   zh: {
     terms: {
-      title: '使用条款 — Mega Radio',
-      description: '阅读 Mega Radio 使用条款：服务使用、账户规则、知识产权以及免费在线广播听众的责任。',
+      title: '使用条款 | Mega Radio',
+      description: '查看 Mega Radio 的服务及账号使用规则，了解听众和电台的相关权利。',
     },
     privacy: {
-      title: '隐私政策 — Mega Radio',
-      description: '了解 Mega Radio 如何保护您的隐私并处理您的个人数据。阅读我们面向免费广播听众的完整隐私政策和数据保护实践。',
+      title: '隐私政策 | Mega Radio',
+      description: '了解 Mega Radio 收集哪些个人数据、如何使用这些数据，以及你对个人数据享有哪些权利。',
     },
   },
   ja: {
     terms: {
-      title: '利用規約 — Mega Radio',
-      description: 'Mega Radio の利用規約をお読みください。サービスの利用、アカウントの規則、知的財産、無料オンラインラジオ視聴者の責任について解説します。',
+      title: '利用規約 | Mega Radio',
+      description: 'Mega Radio のサービスやアカウントの利用に関するルールと、リスナーや放送局の権利についてご確認ください。',
     },
     privacy: {
-      title: 'プライバシーポリシー — Mega Radio',
-      description: 'Mega Radio がお客様のプライバシーをどのように保護し、個人情報を取り扱うかをご紹介します。無料ラジオ視聴者向けの完全なプライバシーポリシーをお読みください。',
+      title: 'プライバシーポリシー | Mega Radio',
+      description: 'Mega Radio が収集する個人情報の種類と利用目的、お客様の個人情報に関する権利についてご確認ください。',
     },
   },
   ko: {
     terms: {
-      title: '이용약관 — Mega Radio',
-      description: 'Mega Radio 이용약관을 읽어보세요: 서비스 이용, 계정 규칙, 지적 재산권 및 무료 온라인 라디오 청취자의 책임을 다룹니다.',
+      title: '이용약관 | Mega Radio',
+      description: 'Mega Radio 서비스와 계정 이용에 관한 규칙, 청취자와 방송사의 권리를 확인하세요.',
     },
     privacy: {
-      title: '개인정보 처리방침 — Mega Radio',
-      description: 'Mega Radio가 회원님의 개인정보를 어떻게 보호하고 처리하는지 알아보세요. 무료 라디오 청취자를 위한 전체 개인정보 처리방침을 읽어보세요.',
+      title: '개인정보 처리방침 | Mega Radio',
+      description: 'Mega Radio가 수집하는 개인정보와 이용 목적, 개인정보와 관련하여 행사할 수 있는 권리를 확인하세요.',
     },
   },
   hi: {
     terms: {
-      title: 'नियम और शर्तें — Mega Radio',
-      description: 'Mega Radio के नियम और शर्तें पढ़ें: सेवा उपयोग, खाता नियम, बौद्धिक संपदा और मुफ़्त ऑनलाइन रेडियो श्रोताओं की ज़िम्मेदारियाँ।',
+      title: 'इस्तेमाल की शर्तें | Mega Radio',
+      description: 'Mega Radio और अपने खाते के इस्तेमाल के नियम पढ़ें और श्रोताओं व प्रसारकों के अधिकारों के बारे में जानें।',
     },
     privacy: {
-      title: 'गोपनीयता नीति — Mega Radio',
-      description: 'जानें Mega Radio आपकी गोपनीयता कैसे सुरक्षित रखता है और व्यक्तिगत डेटा कैसे संभालता है। मुफ़्त रेडियो श्रोताओं के लिए हमारी पूरी गोपनीयता नीति पढ़ें।',
+      title: 'गोपनीयता नीति | Mega Radio',
+      description: 'जानें कि Mega Radio कौन सा निजी डेटा इकट्ठा करता है, इसका इस्तेमाल कैसे होता है और अपने डेटा पर आपके क्या अधिकार हैं।',
     },
   },
   th: {
@@ -406,12 +406,12 @@ export const LEGAL_SEO_TEMPLATES: Record<string, LegalSeoTemplate> = {
   },
   he: {
     terms: {
-      title: 'תנאים והגבלות — Mega Radio',
-      description: 'קרא את התנאים וההגבלות של Mega Radio: שימוש בשירות, כללי חשבון, קניין רוחני ואחריות מאזיני רדיו אונליין חינם.',
+      title: 'תנאי שימוש | Mega Radio',
+      description: 'קראו את כללי השימוש ב־Mega Radio ובחשבון שלכם ואת המידע על זכויות המאזינים ותחנות הרדיו.',
     },
     privacy: {
-      title: 'מדיניות פרטיות — Mega Radio',
-      description: 'גלה כיצד Mega Radio מגן על פרטיותך ומטפל בנתונים האישיים שלך. קרא את מדיניות הפרטיות המלאה שלנו עבור מאזיני רדיו חינם.',
+      title: 'מדיניות פרטיות | Mega Radio',
+      description: 'קראו אילו נתונים אישיים נאספים ב־Mega Radio, איך משתמשים בהם ומהן הזכויות שלכם בנוגע למידע האישי שלכם.',
     },
   },
   fa: {
@@ -646,8 +646,8 @@ function clampGraphemes(text: string, maxChars: number): string {
  * Builds title/description for the Terms or Privacy page in the given language.
  *
  * If `dbTranslations` provides the legacy keys IN THE REQUESTED LANGUAGE
- * (`terms_page_title`, `terms_page_description`, `privacy_page_title`,
- * `privacy_page_description`), they take precedence — otherwise we fall back
+ * (`terms_page_title`, `terms_page_seo_description`, `privacy_page_title`,
+ * `privacy_page_seo_description`), they take precedence — otherwise we fall back
  * to the per-language template so we never serve a Turkish page with an
  * English `<title>`. Mirrors the override pattern used by buildSearchSeo /
  * buildGenreSeo / buildCountrySeo.
@@ -662,8 +662,9 @@ export function buildLegalSeo(
   const tpl = getLegalSeoTemplate(language)[pageType];
 
   const dbTitleKey = pageType === 'terms' ? 'terms_page_title' : 'privacy_page_title';
-  const dbDescKey =
-    pageType === 'terms' ? 'terms_page_description' : 'privacy_page_description';
+  // Legacy *_page_description rows are padded marketing copy, including
+  // unrelated station counts. Page editor overrides are applied after this.
+  const dbDescKey = pageType === 'terms' ? 'terms_page_seo_description' : 'privacy_page_seo_description';
 
   const dbTitle = dbTranslations?.[dbTitleKey]?.trim();
   const dbDescription = dbTranslations?.[dbDescKey]?.trim();

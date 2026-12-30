@@ -1,3 +1,4 @@
+import { buildHomeSeo } from '@workspace/seo-shared/home-seo-templates';
 import { useState } from 'react';
 import { Share2, Copy } from "lucide-react";
 import { useTranslation } from "@/hooks/useTranslation";
@@ -79,14 +80,17 @@ const getSocialPlatforms = (): Record<string, SocialPlatform> => ({
 });
 
 export function PageSocialShare({ 
-  title = 'Mega Radio - Listen to Free Live Radio & Music from 120 Countries',
-  description = 'Discover 60,000+ radio stations from around the world. Live music, news, sports, and talk shows streaming for free!',
+  title: suppliedTitle,
+  description: suppliedDescription,
   url = typeof window !== 'undefined' ? window.location.href : '',
   hashtags = ['radio', 'music', 'streaming', 'live', 'free'],
   className = '',
   showTitle = true
 }: PageSocialShareProps) {
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
+  const home = buildHomeSeo(language);
+  const title = suppliedTitle ?? home.title;
+  const description = suppliedDescription ?? home.description;
   const [copied, setCopied] = useState(false);
   const socialPlatforms = getSocialPlatforms();
 
