@@ -1,3 +1,4 @@
+import { RNB_KEYS } from '../seo/genre-whitelist-seed';
 import { getPostgresPool } from "../postgres-runtime";
 import { randomBytes } from 'node:crypto';
 import { SAFE_GENRE_SLUG_RE } from '../seo/genre-slug';
@@ -27,18 +28,21 @@ export async function pgCountryCounts(): Promise<Array<{ name: string; count: nu
   return result.rows.map((row) => ({ name: row.name, count: Number(row.count) }));
 }
 
-export async function pgGenres(country?: string, includeDynamic = false): Promise<any[]> {
+export async function pgGenres(country?: string, includeDynamic = false, publicListing = false): Promise<any[]> {
   if (country || includeDynamic) {
     const result = await getPostgresPool().query(
       `SELECT COALESCE(g.id,'dynamic-' || sg.genre_slug) id,
          COALESCE(g.name,initcap(replace(sg.genre_slug,'-',' '))) name,
          sg.genre_slug slug,count(DISTINCT sg.station_id)::int station_count,
          COALESCE(g.is_discoverable,true) is_discoverable,g.source,g.created_at,g.updated_at
-       FROM station_genres sg JOIN stations s ON s.id=sg.station_id
+       FROM (
+         SELECT station_id, CASE WHEN genre_slug=ANY($2::text[]) THEN 'rnb' ELSE genre_slug END AS genre_slug
+         FROM station_genres
+       ) sg JOIN stations s ON s.id=sg.station_id
        LEFT JOIN genres g ON g.slug=sg.genre_slug
        WHERE (s.is_list_visible IS TRUE OR COALESCE(s.visibility_expires_at<=now(),false)) AND ($1='' OR lower(s.country)=lower($1))
        GROUP BY sg.genre_slug,g.id,g.name,g.is_discoverable,g.source,g.created_at,g.updated_at`,
-      [country || ''],
+      [country || '', publicListing ? RNB_KEYS : []],
     );
     return result.rows.map(genreShape);
   }
@@ -54,7 +58,7 @@ export async function pgGenres(country?: string, includeDynamic = false): Promis
 export async function pgPublicGenres(country?: string, includeDynamic = false): Promise<any[]> {
   // Use the same indexed membership counts for the directory and country
   // pages; the scheduled genres.station_count snapshot can be stale.
-  return (await pgGenres(country, true)).filter(genre =>
+  return (await pgGenres(country, true, true)).filter(genre =>
     (includeDynamic || country || !genre.isDynamic)
       && isWhitelistedGenreSlug(genre.slug) && !genre.cleanupDemotion && genre.stationCount > 0,
   );
@@ -71,8 +75,8 @@ export async function pgDiscoverableGenres(country: string | undefined, limit: n
 export async function pgGenreBySlug(slug: string): Promise<any | null> {
   const result = await getPostgresPool().query(
     `WITH genre_count AS (
-       SELECT count(*)::int station_count FROM station_genres sg
-       JOIN stations s ON s.id=sg.station_id WHERE sg.genre_slug=$1 AND (s.is_list_visible IS TRUE OR COALESCE(s.visibility_expires_at<=now(),false))
+       SELECT count(DISTINCT sg.station_id)::int station_count FROM station_genres sg
+       JOIN stations s ON s.id=sg.station_id WHERE sg.genre_slug=ANY($2::text[]) AND (s.is_list_visible IS TRUE OR COALESCE(s.visibility_expires_at<=now(),false))
      )
      SELECT g.id,g.name,g.slug,g.is_discoverable,c.station_count,g.source,g.created_at,g.updated_at
      FROM genres g CROSS JOIN genre_count c WHERE g.slug=$1
@@ -81,7 +85,7 @@ export async function pgGenreBySlug(slug: string): Promise<any | null> {
        '{}'::jsonb,now(),now() FROM genre_count c
        WHERE NOT EXISTS(SELECT 1 FROM genres WHERE slug=$1)
      LIMIT 1`,
-    [slug],
+    [slug, RNB_KEYS.some(key => key === slug) ? RNB_KEYS : [slug]],
   );
   const row = result.rows[0];
   if (!row || Number(row.station_count || 0) === 0 && String(row.id).startsWith("dynamic-")) return null;

@@ -29,88 +29,94 @@ export const HOME_SEO_TEMPLATES: Record<string, HomeSeoEntry> = {
   en: {
     title: 'Free Live Radio Online',
     description:
-      'Listen to 60,000+ free live radio stations from 120+ countries on Mega Radio. Stream music, news, sports and talk radio online from any device, anywhere.',
+      'Listen to live radio from around the world for free on Mega Radio. Find stations by country or genre and tune in to music, news, sports and talk shows.',
     hero: 'Free Live Radio from Around the World',
   },
   es: {
     title: 'Radio en vivo gratis online',
     description:
-      'Escucha 60.000+ emisoras de radio en vivo gratis de 120+ países en Mega Radio. Música, noticias, deportes y radio hablada online desde cualquier dispositivo.',
+      'Escucha gratis la radio en directo de todo el mundo en Mega Radio. Busca emisoras por país o género y disfruta de música, noticias y deportes.',
     hero: 'Radio en Vivo Gratis de Todo el Mundo',
   },
   fr: {
     title: 'Radio en direct gratuite',
     description:
-      'Écoutez 60 000+ stations de radio en direct gratuites de 120+ pays sur Mega Radio. Musique, infos, sport et radios parlées en ligne sur tous vos appareils.',
+      'Écoutez gratuitement les radios du monde entier en direct sur Mega Radio. Trouvez des stations de musique, d’actualité et de sport par pays ou par genre.',
     hero: 'Radio en Direct Gratuite du Monde Entier',
   },
   de: {
     title: 'Kostenlos Radio online hören',
     description:
-      'Höre 60.000+ kostenlose Live-Radiosender aus 120+ Ländern auf Mega Radio. Musik, Nachrichten, Sport und Talk-Radio online auf jedem Gerät, überall und jederzeit.',
+      'Höre auf Mega Radio kostenlos Live-Radio aus aller Welt. Finde Sender nach Land oder Genre und entdecke Musik, Nachrichten, Sport und Gesprächssendungen.',
     hero: 'Kostenloses Live-Radio aus aller Welt',
   },
   pt: {
     title: 'Rádio ao vivo grátis online',
     description:
-      'Ouça 60.000+ estações de rádio ao vivo grátis de 120+ países no Mega Radio. Música, notícias, esportes e rádio falada online em qualquer dispositivo, em qualquer lugar.',
+      'Ouça rádios do mundo inteiro ao vivo e de graça na Mega Radio. Encontre estações por país ou gênero e acompanhe músicas, notícias e esportes.',
     hero: 'Rádio ao Vivo Grátis do Mundo Todo',
   },
   it: {
     title: 'Radio online gratis in diretta',
     description:
-      'Ascolta 60.000+ stazioni radio in diretta gratis da 120+ paesi su Mega Radio. Musica, notizie, sport e radio parlata online su qualsiasi dispositivo, ovunque.',
+      'Ascolta gratis le radio di tutto il mondo in diretta su Mega Radio. Cerca le stazioni per paese o genere e scopri musica, notizie e sport.',
     hero: 'Radio in Diretta Gratis da Tutto il Mondo',
   },
   ru: {
     title: 'Бесплатное радио онлайн',
     description:
-      'Слушайте 60 000+ бесплатных радиостанций в прямом эфире из 120+ стран на Mega Radio. Музыка, новости, спорт и разговорное радио онлайн на любом устройстве.',
+      'Слушайте радиостанции со всего мира в прямом эфире бесплатно на Mega Radio. Выбирайте музыку, новости и спортивные передачи по стране или жанру.',
     hero: 'Бесплатное живое радио со всего мира',
   },
   ar: {
     title: 'راديو مباشر مجانًا عبر الإنترنت',
     description:
-      'استمع إلى أكثر من 60,000 محطة راديو مباشرة مجانية من أكثر من 120 دولة على ميغا راديو. موسيقى وأخبار ورياضة وبرامج حوارية عبر الإنترنت على أي جهاز وفي أي مكان.',
+      'استمع مجانًا إلى محطات الراديو من حول العالم مباشرةً على Mega Radio. ابحث حسب البلد أو النوع واستمتع بالموسيقى والأخبار والرياضة وبرامج الحوار.',
     hero: 'راديو مباشر مجاني من حول العالم',
   },
   zh: {
     title: '免费在线收听直播电台',
     description:
-      '在 Mega Radio 收听来自120多个国家的60,000多个免费在线直播电台。随时随地在任何设备上畅享音乐、新闻、体育和谈话广播。',
+      '在 Mega Radio 免费收听世界各地的电台直播。按国家或类型查找电台，随时收听音乐、新闻、体育和谈话节目。',
     hero: '来自世界各地的免费在线直播电台',
   },
   tr: {
     title: 'Ücretsiz Canlı Radyo Dinle',
     description:
-      '120+ ülkeden 60.000+ ücretsiz canlı radyo istasyonunu Mega Radio ile dinleyin. Müzik, haber, spor ve sohbet radyosunu her cihazdan, her yerde online dinleyin.',
+      'Mega Radio ile dünyanın dört bir yanından canlı radyo yayınlarını ücretsiz dinleyin. Ülkeye veya türe göre müzik, haber ve spor kanallarını keşfedin.',
     hero: 'Dünyanın Her Yerinden Ücretsiz Canlı Radyo',
   },
   ja: {
     title: '無料で聴くインターネットラジオ',
     description:
-      'Mega Radioで120カ国以上、60,000以上の無料ライブラジオ局を聴こう。音楽、ニュース、スポーツ、トーク番組をどこでもどんなデバイスでもオンラインで楽しめます。',
+      'Mega Radio で世界各地のラジオを無料でライブ視聴。国やジャンルから放送局を探して、音楽、ニュース、スポーツ、トーク番組を楽しめます。',
     hero: '世界中の無料ライブラジオ',
   },
   ko: {
     title: '무료 실시간 온라인 라디오',
     description:
-      'Mega Radio에서 120개국 이상, 60,000개 이상의 무료 실시간 라디오 방송을 들어보세요. 음악, 뉴스, 스포츠, 토크 라디오를 어디서나 모든 기기에서 즐기세요.',
+      'Mega Radio에서 전 세계 라디오를 실시간으로 무료로 들어 보세요. 국가나 장르별로 방송국을 찾고 음악, 뉴스, 스포츠와 토크 프로그램을 즐겨 보세요.',
     hero: '전 세계 무료 실시간 라디오',
   },
   hi: {
     title: 'मुफ़्त ऑनलाइन लाइव रेडियो',
     description:
-      'Mega Radio पर 120+ देशों से 60,000+ मुफ्त लाइव रेडियो स्टेशन सुनें। किसी भी डिवाइस पर, कहीं भी संगीत, समाचार, खेल और टॉक रेडियो ऑनलाइन का आनंद लें।',
+      'Mega Radio पर दुनिया भर के रेडियो स्टेशन मुफ़्त में लाइव सुनें। देश या शैली के अनुसार स्टेशन खोजें और संगीत, समाचार, खेल और बातचीत के कार्यक्रम सुनें।',
     hero: 'दुनिया भर से मुफ्त लाइव रेडियो',
   },
   he: {
     title: 'רדיו חי בחינם באינטרנט',
     description:
-      'האזינו ל-60,000+ תחנות רדיו חי בחינם מ-120+ מדינות במגה רדיו. מוזיקה, חדשות, ספורט ותוכניות דיבור אונליין בכל מכשיר, בכל מקום ובכל זמן.',
+      'האזינו בחינם לתחנות רדיו מכל העולם בשידור חי ב־Mega Radio. חפשו תחנות לפי מדינה או סגנון ותיהנו ממוזיקה, חדשות, ספורט ותוכניות אירוח.',
     hero: 'רדיו חי בחינם מכל העולם',
   },
 };
+
+// Old translation rows also contain the retired 60,000-station claim.
+export function firstCatalogDescription(...values: (string | undefined)[]): string | undefined {
+  return values.map(value => value?.trim()).find(value =>
+    value && !/(?:^|\D)(?:60[.,،٬\s]?000|٦٠[٬\s]?٠٠٠|६०[,\s]?०००|6[万萬만])(?=\D|$)/u.test(value));
+}
 
 export function getHomeSeoTemplate(language: string): HomeSeoEntry {
   return HOME_SEO_TEMPLATES[language] || HOME_SEO_TEMPLATES.en;
@@ -140,9 +146,7 @@ export function buildHomeSeo(
   const dbTitle =
     dbTranslations?.['meta_title']?.trim() ||
     dbTranslations?.['hero_worlds_best_radio']?.trim();
-  const dbDescription =
-    dbTranslations?.['meta_description']?.trim() ||
-    dbTranslations?.['home_page_description']?.trim();
+  const dbDescription = firstCatalogDescription(dbTranslations?.meta_description, dbTranslations?.home_page_description);
   const dbHero = dbTranslations?.['hero_worlds_best_radio']?.trim();
 
   let description = dbDescription || tpl.description;

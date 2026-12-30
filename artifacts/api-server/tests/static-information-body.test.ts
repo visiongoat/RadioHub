@@ -38,7 +38,7 @@ for (const language of locales) {
     const intro = body.match(/<section class="intro-section">([\s\S]*?)<\/section>/)?.[1];
     assert.ok(intro?.includes(buildHomeSeo(language, translations).description));
     assert.doesNotMatch(intro || '', /your gateway to unlimited/);
-    assert.ok(body.includes(`href="/${language}/localized-recommendations"`));
+    assert.ok(!body.includes(`href="/${language}/localized-recommendations"`));
     assert.ok(body.includes(`href="/${language}/localized-users"`));
   });
   test(`${language} About SSR retains every visible translated paragraph and title`, () => {
@@ -48,7 +48,14 @@ for (const language of locales) {
     assert.equal((body.match(/<h1\b/g) || []).length, 1);
     assert.equal((body.match(/<section\b/g) || []).length, 4);
     assert.ok(body.indexOf('<h1') < body.indexOf('<h2'));
-    assert.equal((body.match(/<li>/g) || []).length, 7);
+    const navigation = body.match(/<nav>.*?<\/nav>/s)?.[0] ?? '';
+    assert.equal((body.replace(navigation, '').match(/<li>/g) || []).length, 7);
+    assert.equal((navigation.match(/<a href=/g) || []).length, 3);
+    const localized = renderStaticInformationBody('about', language, translations,
+      new Map([[`${language}:stations`, 'station-list'], [`${language}:genres`, 'genre-list']]));
+    for (const suffix of ['', '/station-list', '/genre-list']) {
+      assert.ok(localized.includes(`href="/${language}${suffix}"`));
+    }
     const frame = readFileSync(new URL('../../megaradio/public/images/about-frame.png', import.meta.url));
     assert.ok(body.includes(`width="${frame.readUInt32BE(16)}" height="${frame.readUInt32BE(20)}"`));
     assert.ok(body.includes('src="/images/about-frame.png"'));

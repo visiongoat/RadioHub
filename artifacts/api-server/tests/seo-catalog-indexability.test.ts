@@ -81,8 +81,8 @@ for (const language of ACTIVE_SITEMAP_LANGUAGES) {
       assert.equal(page.pageData.catalogStations.length, 1);
       if (cleanPath === '/stations') {
         const body = renderer.generateHtmlBody({ pageType: 'stations', language, translations: {}, additionalData: page.pageData.additionalData });
-        const expected = buildCommunityPageSeo('stations', language).title.split(' — ')[0];
-        assert.ok(body.includes(expected), `${language} localized station-directory H1`);
+        const expected = buildCommunityPageSeo('stations', language).title.split(/ — | \| /)[0];
+        assert.ok(body.match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/i)?.[1].includes(expected), `${language} localized station-directory H1`);
       }
     }
   });

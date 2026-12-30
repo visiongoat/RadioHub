@@ -404,7 +404,7 @@ for (const c of STATION_CASES) {
 // ===========================================================================
 // 1b. Real-rating companions (2026-07-03): with >=3 genuine listener ratings
 //     the head must emit aggregateRating on the RadioBroadcastService and the
-//     speakable WebPage; the body must show the rating line. Below the
+//     linked WebPage; the body must show the rating line. Below the
 //     threshold NONE of the rating markup may appear (fabricated-rating
 //     regression guard).
 // ===========================================================================
@@ -453,19 +453,11 @@ test('station with >=3 real ratings preserves service ratings and visible rating
     'visible rating line "★ 4.3 / 5 · 12" missing from station body',
   );
 
-  // Speakable WebPage companion targets selectors that exist in the body.
-  const webpages = extractJsonLdBlocks(head).filter(
-    (b) => b && b['@type'] === 'WebPage' && b.speakable,
-  );
-  assert.equal(webpages.length, 1, 'expected exactly one speakable WebPage block');
-  for (const sel of webpages[0].speakable.cssSelector as string[]) {
-    if (sel.startsWith('.')) {
-      assert.ok(
-        body.includes(`class="${sel.slice(1)}"`),
-        `speakable cssSelector "${sel}" has no matching class in the rendered body`,
-      );
-    }
-  }
+  const webpages = extractJsonLdBlocks(head).filter((b) => b?.['@type'] === 'WebPage');
+  assert.equal(webpages.length, 1);
+  assert.equal(webpages[0].mainEntity['@id'], service['@id']);
+  assert.equal(webpages[0].isAccessibleForFree, true);
+  assert.equal(webpages[0].speakable, undefined);
 });
 
 test('station below the 3-rating threshold must NOT emit any rating markup', () => {

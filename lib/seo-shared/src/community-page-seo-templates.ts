@@ -1,3 +1,4 @@
+import { firstCatalogDescription } from './home-seo-templates';
 /**
  * Multilingual SEO templates for the "community" surface pages — the
  * Users community page (`/xx/users`), the personalised Recommendations
@@ -68,8 +69,8 @@ export const COMMUNITY_PAGE_SEO_TEMPLATES: Record<string, CommunityPageSeoTempla
       keywords: 'personalised radio, radio recommendations, for you radio, custom radio picks, mega radio for you',
     },
     stations: {
-      title: 'All Radio Stations — Browse 60,000+ Live Stations | Mega Radio',
-      description: 'Browse Mega Radio\'s full directory of 60,000+ free live radio stations from 120+ countries. Filter by genre, country, language and more.',
+      title: 'All Radio Stations | Mega Radio',
+      description: 'Browse the Mega Radio directory by country and genre. Find local stations and listen to music, news and sports from around the world.',
       keywords: 'all radio stations, online radio directory, live radio stations, free radio stations, internet radio',
     },
   },
@@ -85,8 +86,8 @@ export const COMMUNITY_PAGE_SEO_TEMPLATES: Record<string, CommunityPageSeoTempla
       keywords: 'kişiselleştirilmiş radyo, radyo önerileri, sizin için radyo, özel radyo seçimleri, mega radio öneri',
     },
     stations: {
-      title: 'Tüm Radyo İstasyonları — 60.000+ Canlı İstasyona Göz Atın | Mega Radio',
-      description: 'Mega Radio\'nun 120+ ülkeden 60.000+ ücretsiz canlı radyo istasyonu dizinine göz atın. Türe, ülkeye ve dile göre filtreleyin.',
+      title: 'Tüm Radyo İstasyonları | Mega Radio',
+      description: 'Mega Radio dizininde canlı radyoları ülkeye ve türe göre keşfedin. Yerel istasyonları bulun, dünyadan müzik, haber ve spor yayınlarını dinleyin.',
       keywords: 'tüm radyo istasyonları, online radyo dizini, canlı radyo istasyonları, ücretsiz radyo, internet radyosu',
     },
   },
@@ -102,8 +103,8 @@ export const COMMUNITY_PAGE_SEO_TEMPLATES: Record<string, CommunityPageSeoTempla
       keywords: 'radio personalizada, recomendaciones de radio, radio para ti, selecciones a medida, mega radio para ti',
     },
     stations: {
-      title: 'Todas las Emisoras — Explora 60.000+ Radios en Vivo | Mega Radio',
-      description: 'Explora el directorio completo de Mega Radio con 60.000+ emisoras de radio en vivo gratis de 120+ países. Filtra por género, país e idioma.',
+      title: 'Todas las emisoras | Mega Radio',
+      description: 'Explora las emisoras de Mega Radio por país y género. Encuentra radios locales y escucha música, noticias y deportes de todo el mundo.',
       keywords: 'todas las emisoras, directorio radio online, emisoras en vivo, radio gratis, radio por internet',
     },
   },
@@ -119,8 +120,8 @@ export const COMMUNITY_PAGE_SEO_TEMPLATES: Record<string, CommunityPageSeoTempla
       keywords: 'radio personnalisée, recommandations radio, radio pour vous, sélections sur mesure, mega radio pour vous',
     },
     stations: {
-      title: 'Toutes les Stations Radio — Parcourez 60 000+ Radios en Direct | Mega Radio',
-      description: 'Parcourez l\'annuaire complet de Mega Radio : 60 000+ stations radio en direct gratuites de 120+ pays. Filtrez par genre, pays et langue.',
+      title: 'Toutes les stations de radio | Mega Radio',
+      description: 'Parcourez les radios de Mega Radio par pays et par genre. Retrouvez les radios locales, la musique et les actualités du monde entier.',
       keywords: 'toutes stations radio, annuaire radio en ligne, stations radio en direct, radio gratuite, radio internet',
     },
   },
@@ -136,8 +137,8 @@ export const COMMUNITY_PAGE_SEO_TEMPLATES: Record<string, CommunityPageSeoTempla
       keywords: 'personalisiertes radio, radio empfehlungen, radio für sie, persönliche radio auswahl, mega radio für sie',
     },
     stations: {
-      title: 'Alle Radiosender — Durchsuche 60.000+ Live-Sender | Mega Radio',
-      description: 'Durchsuche das vollständige Mega-Radio-Verzeichnis mit 60.000+ kostenlosen Live-Radiosendern aus 120+ Ländern. Filter nach Genre, Land und Sprache.',
+      title: 'Alle Radiosender | Mega Radio',
+      description: 'Durchsuche das Verzeichnis von Mega Radio nach Land und Genre. Finde lokale Sender und höre Musik, Nachrichten und Sport aus aller Welt.',
       keywords: 'alle radiosender, online radio verzeichnis, live radiosender, kostenloses radio, internetradio',
     },
   },
@@ -153,8 +154,8 @@ export const COMMUNITY_PAGE_SEO_TEMPLATES: Record<string, CommunityPageSeoTempla
       keywords: 'radio personalizzata, consigli radio, radio per te, selezioni su misura, mega radio per te',
     },
     stations: {
-      title: 'Tutte le Stazioni Radio — Sfoglia 60.000+ Radio Dal Vivo | Mega Radio',
-      description: 'Sfoglia la directory completa di Mega Radio con 60.000+ stazioni radio dal vivo gratuite da 120+ paesi. Filtra per genere, paese e lingua.',
+      title: 'Tutte le stazioni radio | Mega Radio',
+      description: 'Sfoglia le radio su Mega Radio per paese e genere. Trova emittenti locali e ascolta musica, notizie e sport da tutto il mondo.',
       keywords: 'tutte stazioni radio, directory radio online, radio dal vivo, radio gratis, radio internet',
     },
   },
@@ -170,8 +171,8 @@ export const COMMUNITY_PAGE_SEO_TEMPLATES: Record<string, CommunityPageSeoTempla
       keywords: 'rádio personalizada, recomendações de rádio, rádio para você, seleções sob medida, mega radio para você',
     },
     stations: {
-      title: 'Todas as Estações de Rádio — Explore 60.000+ Rádios Ao Vivo | Mega Radio',
-      description: 'Explore o diretório completo do Mega Radio com 60.000+ estações de rádio ao vivo gratuitas de 120+ países. Filtre por gênero, país e idioma.',
+      title: 'Todas as estações de rádio | Mega Radio',
+      description: 'Explore as rádios da Mega Radio por país e gênero. Encontre estações locais e ouça música, notícias e esportes do mundo inteiro.',
       keywords: 'todas estações rádio, diretório rádio online, rádio ao vivo, rádio grátis, rádio internet',
     },
   },
@@ -187,8 +188,8 @@ export const COMMUNITY_PAGE_SEO_TEMPLATES: Record<string, CommunityPageSeoTempla
       keywords: 'персональное радио, рекомендации радио, радио для вас, индивидуальные подборки, mega radio для вас',
     },
     stations: {
-      title: 'Все Радиостанции — Обзор 60 000+ Радио в Эфире | Mega Radio',
-      description: 'Полный каталог Mega Radio: 60 000+ бесплатных радиостанций в прямом эфире из 120+ стран. Фильтруйте по жанру, стране и языку.',
+      title: 'Все радиостанции | Mega Radio',
+      description: 'Ищите радиостанции в каталоге Mega Radio по стране и жанру. Слушайте местное радио, музыку, новости и спортивные передачи со всего мира.',
       keywords: 'все радиостанции, онлайн радио каталог, прямой эфир радио, бесплатное радио, интернет радио',
     },
   },
@@ -204,8 +205,8 @@ export const COMMUNITY_PAGE_SEO_TEMPLATES: Record<string, CommunityPageSeoTempla
       keywords: 'راديو مخصص, توصيات راديو, راديو لك, اختيارات مخصصة, ميجا راديو لك',
     },
     stations: {
-      title: 'جميع محطات الراديو — تصفح أكثر من 60,000 محطة مباشرة | Mega Radio',
-      description: 'تصفح دليل Mega Radio الكامل لأكثر من 60,000 محطة راديو مباشرة مجانية من 120+ دولة. صفِّ حسب النوع والبلد واللغة.',
+      title: 'جميع محطات الراديو | Mega Radio',
+      description: 'تصفّح دليل Mega Radio حسب البلد والنوع. اكتشف محطات محلية واستمع إلى الموسيقى والأخبار والرياضة من حول العالم.',
       keywords: 'جميع محطات الراديو, دليل راديو إنترنت, راديو مباشر, راديو مجاني, راديو إنترنت',
     },
   },
@@ -221,8 +222,8 @@ export const COMMUNITY_PAGE_SEO_TEMPLATES: Record<string, CommunityPageSeoTempla
       keywords: '个性化电台, 电台推荐, 为你推荐, 定制电台精选, mega radio 为你推荐',
     },
     stations: {
-      title: '全部电台 — 浏览 60,000+ 现场电台 | Mega Radio',
-      description: '浏览 Mega Radio 完整目录：来自 120+ 国家的 60,000+ 免费现场广播电台。按流派、国家和语言筛选。',
+      title: '全部电台 | Mega Radio',
+      description: '按国家和类型浏览 Mega Radio 电台目录，查找本地电台，收听世界各地的音乐、新闻和体育节目。',
       keywords: '全部电台, 在线电台目录, 现场电台, 免费电台, 网络电台',
     },
   },
@@ -238,8 +239,8 @@ export const COMMUNITY_PAGE_SEO_TEMPLATES: Record<string, CommunityPageSeoTempla
       keywords: 'パーソナライズラジオ, ラジオおすすめ, あなたへのラジオ, カスタムラジオ, mega radio おすすめ',
     },
     stations: {
-      title: 'すべてのラジオ局 — 60,000以上のライブ局を閲覧 | Mega Radio',
-      description: 'Mega Radio の完全ディレクトリ：120以上の国から60,000以上の無料ライブラジオ局。ジャンル、国、言語で絞り込み。',
+      title: 'すべてのラジオ局 | Mega Radio',
+      description: 'Mega Radio の一覧から国やジャンルでラジオ局を探せます。地元の放送局や世界各地の音楽、ニュース、スポーツ番組をお楽しみください。',
       keywords: 'すべてのラジオ局, オンラインラジオディレクトリ, ライブラジオ, 無料ラジオ, インターネットラジオ',
     },
   },
@@ -255,8 +256,8 @@ export const COMMUNITY_PAGE_SEO_TEMPLATES: Record<string, CommunityPageSeoTempla
       keywords: '맞춤형 라디오, 라디오 추천, 당신을 위한 라디오, 맞춤 라디오 선택, mega radio 추천',
     },
     stations: {
-      title: '모든 라디오 방송국 — 60,000+ 라이브 방송국 탐색 | Mega Radio',
-      description: 'Mega Radio의 전체 디렉터리 탐색: 120+ 국가의 60,000+ 무료 라이브 라디오 방송국. 장르, 국가, 언어로 필터링.',
+      title: '모든 라디오 방송국 | Mega Radio',
+      description: 'Mega Radio에서 국가와 장르별로 방송국을 찾아보세요. 지역 방송부터 전 세계의 음악, 뉴스, 스포츠 프로그램까지 실시간으로 들을 수 있습니다.',
       keywords: '모든 라디오 방송국, 온라인 라디오 디렉터리, 라이브 라디오, 무료 라디오, 인터넷 라디오',
     },
   },
@@ -306,8 +307,8 @@ export const COMMUNITY_PAGE_SEO_TEMPLATES: Record<string, CommunityPageSeoTempla
       keywords: 'व्यक्तिगत रेडियो, रेडियो सुझाव, आपके लिए रेडियो, कस्टम रेडियो, mega radio आपके लिए',
     },
     stations: {
-      title: 'सभी रेडियो स्टेशन — 60,000+ लाइव स्टेशन ब्राउज़ करें | Mega Radio',
-      description: 'Mega Radio की पूरी डायरेक्टरी ब्राउज़ करें: 120+ देशों के 60,000+ मुफ़्त लाइव रेडियो स्टेशन। शैली, देश और भाषा से फ़िल्टर करें।',
+      title: 'सभी रेडियो स्टेशन | Mega Radio',
+      description: 'Mega Radio की सूची में देश और शैली के अनुसार रेडियो स्टेशन खोजें। स्थानीय रेडियो के साथ दुनिया भर का संगीत, समाचार और खेल सुनें।',
       keywords: 'सभी रेडियो स्टेशन, ऑनलाइन रेडियो डायरेक्टरी, लाइव रेडियो, मुफ़्त रेडियो, इंटरनेट रेडियो',
     },
   },
@@ -459,8 +460,8 @@ export const COMMUNITY_PAGE_SEO_TEMPLATES: Record<string, CommunityPageSeoTempla
       keywords: 'רדיו מותאם אישית, המלצות רדיו, רדיו בשבילך, בחירות מותאמות, mega radio בשבילך',
     },
     stations: {
-      title: 'כל תחנות הרדיו — עיינו ב-60,000+ תחנות חיות | Mega Radio',
-      description: 'עיינו במדריך המלא של Mega Radio עם 60,000+ תחנות רדיו חיות חינמיות מ-120+ מדינות. סננו לפי ז\'אנר, מדינה ושפה.',
+      title: 'כל תחנות הרדיו | Mega Radio',
+      description: 'עיינו במדריך התחנות של Mega Radio לפי מדינה וסגנון. מצאו תחנות מקומיות והאזינו למוזיקה, חדשות וספורט מרחבי העולם.',
       keywords: 'כל תחנות הרדיו, מדריך רדיו אונליין, רדיו חי, רדיו חינמי, רדיו אינטרנט',
     },
   },
@@ -546,8 +547,8 @@ export function buildCommunityPageSeo(
   const tpl = getCommunityPageSeoTemplate(language)[pageType];
 
   const keys = DB_KEYS[pageType];
-  const dbTitle = dbTranslations?.[keys.title]?.trim();
-  const dbDescription = dbTranslations?.[keys.description]?.trim();
+  const dbTitle = firstCatalogDescription(dbTranslations?.[keys.title]);
+  const dbDescription = firstCatalogDescription(dbTranslations?.[keys.description]);
 
   const title = dbTitle || tpl.title;
   let description = dbDescription || tpl.description;
