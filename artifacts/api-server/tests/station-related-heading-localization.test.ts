@@ -56,11 +56,11 @@ test('German Ö3 merge survivor retains the complete pilot in initial HTML below
   assert.ok(!body.includes('class="station-outro"'));
   assert.equal((body.match(/<h1\b/g) || []).length, 1);
   assert.equal((body.match(/<details>/g) || []).length, 3);
-  assert.ok(body.includes(editorial.summary));
-  assert.ok(!body.includes(summary));
+  assert.ok(!body.includes(editorial.summary));
+  assert.ok(body.includes(summary));
   for (const kind of ['publisher', 'country', 'city']) {
     const relatedIndex = body.indexOf(`class="related-stations related-stations--${kind}"`);
-    assert.ok(relatedIndex > body.indexOf(editorial.summary));
+    assert.ok(relatedIndex > body.indexOf(summary));
     assert.ok(body.indexOf('class="station-editorial"') > relatedIndex);
   }
   assert.ok(!stationBody('en', {}, {}, station).includes('class="station-editorial"'));
@@ -71,7 +71,7 @@ test('pilot summary matches structured data and does not override other stations
   const station = { _id: '68a8c483bd66579311ab2ffa', slug: 'orf-hitradio-o3', name: 'ORF Hitradio Ö3',
     descriptions: { de: 'Stored German description.', en: 'Stored English description.' } };
   for (const language of ACTIVE_SITEMAP_LANGUAGES) {
-    const expected = language === 'de' ? getStationEditorial(station, 'de')!.summary : station.descriptions.en;
+    const expected = language === 'de' ? station.descriptions.de : station.descriptions.en;
     assert.ok(stationBody(language, {}, {}, station).includes(expected));
     const schema = renderer.generateStructuredData({}, language, {}, `/station/${station.slug}`, station);
     assert.equal(schema.page.find(item => item['@type'] === 'RadioBroadcastService')?.description, expected);

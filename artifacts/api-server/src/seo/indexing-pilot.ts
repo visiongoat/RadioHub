@@ -1,5 +1,3 @@
-import { withReviewedDescriptions } from './reviewed-descriptions';
-
 export interface IndexingPilotProfile {
   id: string;
   slug: string;
@@ -164,21 +162,10 @@ export function matchingPilotProfile(station: any): IndexingPilotProfile | undef
   return profile;
 }
 
-// Both SSR and the public detail API use the same immutable presentation.
-// Explicit administrator ownership takes precedence; all other locales survive.
+// Keep the verified homepage where appropriate. The archived copy must
+// never shadow catalogue descriptions, including a partial manual edit.
 export function withPilotEditorial(station: any): any {
-  station = withReviewedDescriptions(station);
   const profile = matchingPilotProfile(station);
-  if (!profile) return station;
-  const manual = station.manualEditFields || {};
-  return {
-    ...station,
-    ...(!manual.homepage && { homepage: profile.homepage }),
-    ...(!manual.descriptions && !manual['descriptions.en'] && {
-      descriptions: {
-        ...station.descriptions,
-        en: { ...station.descriptions?.en, full: profile.full, meta: profile.meta },
-      },
-    }),
-  };
+  if (!profile || station.manualEditFields?.homepage) return station;
+  return { ...station, homepage: profile.homepage };
 }
