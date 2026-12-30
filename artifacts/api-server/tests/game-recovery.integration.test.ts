@@ -294,7 +294,8 @@ test(
         "update game_checkpoints set payload=jsonb_set(payload,'{game}',$1::jsonb) where room=$2",
         [JSON.stringify(cards), cardTable.id],
       )
-      wss = gameSockets()
+      // Order new deals so a solo player can legally finish the first turn.
+      wss = gameSockets(undefined, undefined, () => 0.99999)
       const wrong = await open('test-load' + (n + 1), true, state.resume)
       await wrong.wait('left')
       const reclaimed = await open(first.token, true, state.resume)
@@ -405,6 +406,32 @@ test(
         assert.ok(updated.league.cardLeague)
         assert.equal(updated.league.people.find((u: any) => u.id === 'cardplayer').stats.frekans.points, 4)
       })
+      for (const mode of ['classic', '101', 'canak']) {
+        await t.test(mode + ' awards a solo win through the app protocol', async () => {
+          const id = 'solo-' + mode
+          await pool.query("insert into users values ($1,$1,true,'active')", [id])
+          await pool.query('insert into auth_tokens(token,user_id) values ($1,$2)', ['test-' + id, id])
+          const client = await open('test-' + id, true)
+          await client.wait('welcome')
+          client.emit('standings')
+          assert.equal((await client.wait('league')).league.soloOkeyWin, 2)
+          client.emit('create', { mode, play: 'public' })
+          const { table } = await client.wait('table')
+          assert.equal(table.seated, 1)
+          assert.equal(table.scoring, false)
+          client.emit('discard', { table: table.id, rev: table.rev, tile: 8, finishOnly: true, points: 999 })
+          const result = await client.wait('table', (m) => m.table.award != null)
+          assert.equal(result.table.state.winner, 0)
+          assert.equal(result.table.scoring, true)
+          assert.equal(result.table.award, 2)
+          const updated = await newcomer.wait('league', (m) =>
+            m.league.people.some((u: any) => u.id === id && u.stats[mode]?.points === 2),
+          )
+          const score = updated.league.people.find((u: any) => u.id === id).stats[mode]
+          assert.equal(score.games, 1)
+          assert.equal(score.wins, 1)
+        })
+      }
       console.log(n, 'separate tables, four seats, restart and authenticated recovery')
     } finally {
       all.forEach((ws) => ws.terminate())
