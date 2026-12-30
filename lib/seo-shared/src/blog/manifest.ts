@@ -13,7 +13,7 @@ export type { BlogId, BlogLocale, CoreBlogId } from "./types";
 // Change only when editorial content changes, never on a request or catalog sync.
 export const BLOG_PUBLISHED = "2026-09-25T00:00:00+02:00";
 export const BLOG_UPDATED = "2026-09-25T00:00:00+02:00";
-export const BLOG_REVISION = "radio-guides-2026-11-05-seo-v4";
+export const BLOG_REVISION = "blog-empty-2026-12-30";
 export const BLOG_REVIEWED = "2026-11-05T19:55:00+01:00";
 export const BLOG_REVISED_CORE_IDS: readonly CoreBlogId[] = [
   "listen-to-radio-online",
@@ -30,12 +30,80 @@ export const BLOG_REVISED_MARKET_IDS: readonly BlogId[] = [
   "orf-sound-sendung-nachhoeren",
   "deutschlandfunk-kultur-nova-unterschied",
 ];
+// Keep the former slugs reserved for HTTP 410. New IDs have to be
+// registered in the catalog and have content in their supported locales.
+const withdrawn = new Set<string>([
+  "80s-90s-radio-guide",
+  "9-plaetze-9-schaetze-2026-radio-oesterreich",
+  "a-voz-do-brasil-horario-replay",
+  "akashvani-hindi-bulletin-archive",
+  "ballon-dor-2026-radio-ergebnisse",
+  "bbc-radio-outside-uk",
+  "blues-radio-guide",
+  "cantonese-opera-radio-excerpts",
+  "changement-heure-hiver-2026-radio-reveil",
+  "children-radio-serial-stories",
+  "classical-radio-concert-notes",
+  "community-fm-simulcast",
+  "conciertos-radio-3-archivo",
+  "country-radio-guide",
+  "dab-plus-sender-fehlen",
+  "deutschlandfunk-kultur-nova-unterschied",
+  "dfb-pokal-2026-27-live-radio",
+  "dj-set-tracklists-remixes",
+  "fip-tape-direct-differences",
+  "france-bleu-ici-radio-locale",
+  "gimel-editorial-song-selection",
+  "gulf-tarab-radio-sessions",
+  "hindi-radio-drama-discovery",
+  "internet-radio-explained",
+  "isoradio-traffico-diretta-podcast",
+  "jazz-radio-guide",
+  "kbs-radio-song-search",
+  "kral-fm-canli-dinle-sorunlari",
+  "late-night-radio-dates",
+  "listen-to-radio-online",
+  "mbc-visual-radio-replays",
+  "nacional-amazonia-ondas-curtas-online",
+  "news-talk-radio-guide",
+  "noaa-weather-radio-online-alerts",
+  "npr-local-station-stream",
+  "orf-sound-sendung-nachhoeren",
+  "premier-league-radio-commentary-uk",
+  "radiko-timefree-limits",
+  "radio-app-iphone-android",
+  "radio-data-usage",
+  "radio-nacional-radio-5-diferencias",
+  "raiplay-sound-podcast-offline",
+  "reka-radio-language-slots",
+  "rfi-journal-francais-facile-transcription",
+  "rock-radio-guide",
+  "roda-de-choro-radio-mec-albuns",
+  "rthk-accessible-player",
+  "rthk-catchup-dates",
+  "sangeet-sarita-listening-notes",
+  "saudi-quran-reciter-schedule",
+  "saudi-radio-interview-archive",
+  "sbs-radio-story-submissions",
+  "trt-radyo-tiyatrosu-arkasi-yarin",
+  "trt-turku-nagme-farki",
+  "vignette-2027-oesterreich-verkehrsradio",
+  "vollmond-oktober-2026-radio-wissenschaft",
+  "wind-up-radio-uk-emergency-kit",
+  "world-series-2026-radio-audio",
+]);
+
+export function wasBlogArticle(id: string, locale: BlogLocale): boolean {
+  return withdrawn.has(id) && (isCoreBlogId(id) ||
+    MARKET_BLOG_MANIFEST[id as keyof typeof MARKET_BLOG_MANIFEST]?.locale === locale);
+}
+
 export const BLOG_ARTICLE_IDS: readonly BlogId[] = Object.freeze([
   ...BLOG_IDS,
   ...(Object.keys(MARKET_BLOG_MANIFEST) as Array<
     keyof typeof MARKET_BLOG_MANIFEST
   >),
-]);
+].filter(id => !withdrawn.has(id)));
 const coreMetadata = Object.freeze(
   Object.fromEntries(
     BLOG_IDS.map((id) => [

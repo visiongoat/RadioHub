@@ -121,6 +121,6 @@ export function renderBlogHtml(page: BlogPageData): string {
       .join(
         "",
       )}</ul><p>${esc(ui.editorialNote)}</p></section></div></div></article>${related.length ? `<section class="radio-journal-related"><h2>${esc(ui.related)}</h2>${cards(related)}</section>` : ""}`
-    : `<header class="radio-journal-heading"><span class="radio-journal-eyebrow">MegaRadio</span><h1>${esc(ui.title)}</h1><p class="radio-journal-intro">${esc(ui.description)}</p></header>${cards(content.articles)}<p class="radio-journal-disclosure">${esc(ui.editorialNote)}</p>`;
+    : `<header class="radio-journal-heading"><span class="radio-journal-eyebrow">MegaRadio</span><h1>${esc(ui.title)}</h1><p class="radio-journal-intro">${esc(ui.description)}</p></header>${content.articles.length ? `${cards(content.articles)}<p class="radio-journal-disclosure">${esc(ui.editorialNote)}</p>` : ""}`;
   return `<main class="radio-journal" lang="${blogLanguage(locale, article?.id)}" dir="${locale === "ar" || locale === "he" ? "rtl" : "ltr"}">${breadcrumbs}${body}${languages}</main>`;
 }

@@ -49,26 +49,8 @@ import { LEGACY_STATION_GUIDES } from '@workspace/seo-shared/legacy-station-guid
 for (const locale of BLOG_LOCALES)
   test(`complete native blog content + SEO contract: ${locale}`, async () => {
     const content = await loadBlogContent(locale);
-    assert.deepEqual(
-      content.articles.slice(-10).map((a) => a.id),
-      [...BLOG_IDS],
-    );
-    assert.deepEqual(
-      content.articles.map((a) => a.id).sort(),
-      blogIdsForLocale(locale).sort(),
-    );
-    assert.ok(
-      content.articles
-        .slice(0, -10)
-        .every((article) => !isCoreBlogId(article.id)),
-    );
-    const indexSchema = buildBlogSchema({ locale, content }) as any[];
-    assert.deepEqual(
-      indexSchema[1].mainEntity.itemListElement.map((entry: any) => entry.url),
-      content.articles.map(
-        (article) => `https://themegaradio.com${blogPath(locale, article.id)}`,
-      ),
-    );
+    assert.deepEqual(content.articles.map(a => a.id).sort(), blogIdsForLocale(locale).sort());
+    assert.equal(buildBlogSeo({ locale, content }).noIndex, content.articles.length === 0);
     assert.equal(
       Object.values(content.ui).filter(
         (v) => typeof v !== "string" || !v.trim(),
@@ -254,57 +236,10 @@ test("invalid or unsupported editorial routes never silently become the blog ind
     assert.equal(parseBlogPath(path), null);
 });
 
-test("editorial sitemap preserves 140 editions and lists only actual market editions", () => {
+test("there is no blog inventory to publish", () => {
   const xml = buildBlogSitemap();
   assert.equal(XMLValidator.validate(xml), true);
-  const entries = new XMLParser({ ignoreAttributes: false }).parse(xml).urlset
-    .url;
-  const expected = 154 + Object.keys(MARKET_BLOG_MANIFEST).length;
-  assert.equal(entries.length, expected);
-  assert.equal(new Set(entries.map((entry: any) => entry.loc)).size, expected);
-  for (const guide of LEGACY_STATION_GUIDES) assert.ok(!entries.some((entry: any) => entry.loc === `https://themegaradio.com${guide.path}`));
-  let images = 0;
-  for (const entry of entries) {
-    const route = parseBlogPath(new URL(entry.loc).pathname)!;
-    const alternates = [entry["xhtml:link"]].flat();
-    assert.deepEqual(
-      alternates.map((alt: any) => ({
-        hreflang: alt["@_hreflang"],
-        url: alt["@_href"],
-      })),
-      blogAlternates(route.id).map(({ hreflang, url }) => ({ hreflang, url })),
-    );
-    assert.equal(
-      entry.lastmod,
-      route.id
-        ? blogMetadata(route.id, route.locale).updatedAt
-        : blogIndexUpdated(route.locale),
-    );
-    assert.ok(alternates.some((alt: any) => alt["@_href"] === entry.loc));
-    assert.ok(parseBlogPath(new URL(entry.loc).pathname));
-    if (entry["image:image"]) {
-      images++;
-      assert.match(entry["image:image"]["image:loc"], /-1200.webp$/);
-    }
-  }
-  assert.equal(images, 140 + Object.keys(MARKET_BLOG_MANIFEST).length);
-});
-
-test("every unavailable market/locale combination is rejected, without English fallbacks", () => {
-  assert.equal(Object.keys(MARKET_BLOG_MANIFEST).length, 48);
-  assert.equal(
-    BLOG_LOCALES.reduce(
-      (sum, locale) => sum + blogIdsForLocale(locale).length,
-      0,
-    ),
-    188,
-  );
-  for (const [id, edition] of Object.entries(MARKET_BLOG_MANIFEST)) {
-    for (const locale of BLOG_LOCALES) {
-      const route = parseBlogPath(`/${locale}/blog/${id}`);
-      assert.equal(!!route, locale === edition.locale, `${locale}/${id}`);
-    }
-  }
+  assert.ok(!xml.includes("<loc>"));
 });
 
 test("topic images exist, have explicit correct dimensions, and stay lightweight", async () => {
@@ -323,15 +258,15 @@ test("topic images exist, have explicit correct dimensions, and stay lightweight
 });
 
 test("unsafe sources, duplicate editions and unregistered content cannot enter the catalog", async () => {
-  const sample = (await loadBlogContent("tr")).articles.find(
-    article => article.id === "kral-fm-canli-dinle-sorunlari",
-  );
-  assert.ok(sample);
-  const article = {
-    ...sample,
+  const article = { ...{
+    id: "radio-data-usage", title: "Test article", seoTitle: "Test article",
+    description: "Test description", primaryKeyword: "radio", secondaryKeywords: [],
+    imageAlt: "Sample cover", intro: "Testing", links: [], faq: [],
+    sections: [{ heading: "Heading", paragraphs: ["Test paragraph"] }],
+  }, id: "kral-fm-canli-dinle-sorunlari",
     sources: [{ name: "Reference", url: "https://example.org/reference" }],
   };
-  assert.doesNotThrow(() => validateMarketArticles("tr", [article]));
+  assert.throws(() => validateMarketArticles("tr", [article]), /Invalid market blog edition/);
   for (const invalid of [
     null,
     {},
@@ -377,7 +312,7 @@ test("unsafe sources, duplicate editions and unregistered content cannot enter t
     assert.equal(blogExplorePath(route as any, "tr"), null);
   assert.equal(
     blogExplorePath("blog:radio-data-usage", "tr"),
-    "/tr/blog/radio-data-usage",
+    null,
   );
   assert.equal(
     blogExplorePath("blog:kral-fm-canli-dinle-sorunlari", "en"),
@@ -391,6 +326,12 @@ test("unsafe sources, duplicate editions and unregistered content cannot enter t
 
 test("untrusted text cannot become executable editorial HTML", async () => {
   const content = structuredClone(await loadBlogContent("en"));
+  content.articles.push({
+    id: "radio-data-usage", title: "Test article", seoTitle: "Test article",
+    description: "Test description", primaryKeyword: "radio", secondaryKeywords: [],
+    imageAlt: "Sample cover", intro: "Testing", links: [], faq: [],
+    sections: [{ heading: "Heading", paragraphs: ["Test paragraph"] }],
+  });
   content.articles[0].title = "<img src=x onerror=alert(1)>";
   content.articles[0].imageAlt = '" onload="alert(1)';
   const html = renderBlogHtml({
@@ -525,7 +466,7 @@ test("SSR entrypoint renders every actual edition and rejects absent editions", 
   failBlogLoad = true;
   try {
     await assert.rejects(
-      renderer.renderStaticPage("/en/blog/radio-data-usage"),
+      renderer.renderStaticPage("/en/blog"),
       /Editorial chunk temporarily unavailable/,
     );
   } finally {
@@ -539,7 +480,7 @@ test("SSR entrypoint renders every actual edition and rejects absent editions", 
       additionalData: {},
     });
     assert.ok(
-      html.includes(`href="/${locale}/blog">${BLOG_LABELS[locale]}</a>`),
+      !html.includes(`href="/${locale}/blog"`),
     );
   }
 });

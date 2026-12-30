@@ -11,7 +11,12 @@ afterEach(() => {
 
 it("keeps article captions and dates aligned across SPA navigation and removes them on the index", async () => {
   const content = await loadBlogContent("tr");
-  const article = content.articles.find(entry => entry.id === "radio-data-usage")!;
+  const article: import("@workspace/seo-shared/blog").BlogArticle = {
+    id: "radio-data-usage", title: "Test article", seoTitle: "Test article",
+    description: "Test description", primaryKeyword: "radio", secondaryKeywords: [],
+    imageAlt: "Sample cover", intro: "Testing", links: [], faq: [],
+    sections: [{ heading: "Heading", paragraphs: ["Test paragraph"] }],
+  };
   const seoData = buildBlogSeo({ locale: "tr", content, article });
   const view = render(<SeoHead seoData={seoData} />);
   expect(document.querySelector('meta[property="og:image:alt"]')).toHaveAttribute("content", article.imageAlt);
@@ -20,7 +25,8 @@ it("keeps article captions and dates aligned across SPA navigation and removes t
   const indexSeo = buildBlogSeo({ locale: "tr", content });
   view.rerender(<SeoHead seoData={indexSeo} />);
   expect(document.querySelectorAll('meta[property^="article:"]')).toHaveLength(0);
-  expect(document.querySelector('meta[property="og:image:alt"]')).toHaveAttribute("content", indexSeo.ogImageAlt);
+  expect(document.querySelector('meta[property="og:image:alt"]')).toBeNull();
+  expect(indexSeo.noIndex).toBe(true);
   view.rerender(<SeoHead seoData={{ title: "Other page", description: "Other page description" }} />);
   expect(document.querySelectorAll('meta[property="og:image:alt"], meta[name="twitter:image:alt"]')).toHaveLength(0);
 });

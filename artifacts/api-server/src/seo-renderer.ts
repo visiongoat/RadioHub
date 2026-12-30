@@ -110,7 +110,7 @@ import {
 } from './seo/genre-whitelist';
 import { ensureGenreWhitelistFresh } from './seo/genre-whitelist-store';
 import { loadBlogContent, buildBlogSeo, buildBlogSchema } from '@workspace/seo-shared/blog';
-import { isBlogPath, parseBlogPath, isBlogLocale, blogPath } from '@workspace/seo-shared/blog-manifest';
+import { isBlogPath, parseBlogPath, isBlogLocale, blogPath, blogIdsForLocale } from '@workspace/seo-shared/blog-manifest';
 import { renderBlogHtml } from '@workspace/seo-shared/blog-html';
 import { getLegacyStationGuide, buildLegacyStationGuideSeo, buildLegacyStationGuideSchema, renderLegacyStationGuideHtml } from '@workspace/seo-shared/legacy-station-guides';
 
@@ -2719,7 +2719,7 @@ export class SeoRenderer {
               <ul>
                 <li><a href="${this.escapeHtml(buildLocalizedUrl('/applications', language, undefined, urlTranslations ?? new Map()))}">${this.escapeHtml(getLocalizedText('footer_about_us', getLocalizedText('nav_about', language === 'tr' ? 'Hakkımızda' : 'About Us')))}</a></li>
                 <li><a href="/${language}/${resolveSeoSegment('contact', language, urlTranslations)}">${this.escapeHtml(getLocalizedText('nav_contact', 'Contact'))}</a></li>
-                <li><a href="${blogPath(isBlogLocale(language) ? language : 'en')}">Blog</a></li>
+                ${isBlogLocale(language) && blogIdsForLocale(language).length ? `<li><a href="${blogPath(language)}">Blog</a></li>` : ''}
                 <li><a href="/${language}/${resolveSeoSegment('privacy-policy', language, urlTranslations)}">${this.escapeHtml(getLocalizedText('nav_privacy', 'Privacy Policy'))}</a></li>
                 <li><a href="/${language}/${resolveSeoSegment('terms-and-conditions', language, urlTranslations)}">${this.escapeHtml(getLocalizedText('nav_terms', 'Terms of Service'))}</a></li>
               </ul>

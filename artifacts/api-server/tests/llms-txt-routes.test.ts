@@ -8,7 +8,7 @@ import { setImmediate } from 'node:timers/promises';
 import express, { type Express } from 'express';
 import ts from 'typescript';
 import { loadBlogContent } from '@workspace/seo-shared/blog';
-import { BLOG_IDS, blogIdsForLocale, isCoreBlogId } from '@workspace/seo-shared/blog-manifest';
+import { blogIdsForLocale, isCoreBlogId } from '@workspace/seo-shared/blog-manifest';
 import { buildLocalizedUrl } from '../src/seo/url-helpers';
 import { isLlmsLocale, readLlmsStationSelection } from '../src/seo/llms-txt-content';
 
@@ -298,7 +298,7 @@ for (const { path, locale } of EDITIONS) {
   });
 }
 
-test('all native HTTP editions retain real local blog membership, ten core guides, public URLs and the static 14-guide index offline', async () => {
+test('all native HTTP editions retain no withdrawn blog posts, public URLs and the static 14-guide index offline', async () => {
   const bodies: string[] = [];
   for (const locale of LOCALES) {
     const result = await http(web, `/${locale}/llms.txt`);
@@ -309,7 +309,7 @@ test('all native HTTP editions retain real local blog membership, ten core guide
     const urls = links.map(link => new URL(link[2]));
     assert.ok(urls.every(url => url.origin === ORIGIN && !url.search && !url.hash && !url.username && !url.password));
     for (const language of LOCALES) assert.ok(urls.some(url => url.pathname === `/${language}/llms.txt`), `${locale} indexes ${language} even without qualification`);
-    for (const path of ['/sitemap-index.xml', '/robots.txt', `/${locale}`, `/${locale}/blog`]) assert.ok(urls.some(url => url.pathname === path), path);
+    for (const path of ['/sitemap-index.xml', '/robots.txt', `/${locale}`]) assert.ok(urls.some(url => url.pathname === path), path);
     const retired = new URL(ORIGIN + buildLocalizedUrl('/regions', locale, undefined, new Map()));
     assert.ok(urls.every(url => url.pathname !== retired.pathname), 'retired region hub redirects home');
     for (const route of ['/stations', '/genres', '/applications', '/about', '/contact', '/privacy-policy', '/terms-and-conditions']) {
@@ -321,7 +321,7 @@ test('all native HTTP editions retain real local blog membership, ten core guide
     const articles = links.filter(link => new URL(link[2]).pathname.startsWith(`/${locale}/blog/`));
     const ids = articles.map(link => new URL(link[2]).pathname.split('/').at(-1)!);
     assert.equal(new Set(ids).size, ids.length, 'no duplicated blog links');
-    assert.deepEqual(ids.filter(isCoreBlogId).sort(), [...BLOG_IDS].sort());
+    assert.equal(ids.length, 0);
     assert.ok(ids.filter(id => !isCoreBlogId(id)).length <= 4, 'market article cap');
     const availableIds = new Set<string>(blogIdsForLocale(locale));
     assert.ok(ids.every(id => availableIds.has(id)), 'only actual available editions');
@@ -484,7 +484,7 @@ test('rejected optional discovery preserves localized 200 guides and stable vali
     const first = await http(web, path);
     assertGuide(first, path, locale);
     assertSameRepresentation(first, await http(web, path));
-    assert.match(first.body, new RegExp(`https://themegaradio\\.com/${locale}/blog`));
+    assert.doesNotMatch(first.body, new RegExp(`https://themegaradio\\.com/${locale}/blog`));
   }
   assert.deepEqual(calls, { countries: 1, genres: 1, genreManifests: 1, genreDocs: 0, languages: 1, translations: 1 });
 });

@@ -1,3 +1,4 @@
+import { retiredDiscoveryPage } from "../src/seo/retired-discovery";
 import { after, before, mock, test } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
@@ -69,6 +70,7 @@ before(async () => {
   const renderer = new SeoRenderer();
   const matchers = buildPublicSeoRouteMatchers();
   const app = express();
+  app.get(/.*/, retiredDiscoveryPage);
   app.use(countryPrefixRedirectMiddleware);
   app.use(canonicalUrlMiddleware);
   app.use(urlRedirectMiddleware);
@@ -298,12 +300,10 @@ test('historical fm-100 alias keeps every existing eligibility policy with cold 
   }
 });
 
-test('retired blog addresses use the actual English edition; missing English articles stay 404', async () => {
+test('retired blog addresses no longer serve the former English fallback', async () => {
   const response = await request('/nl/blog/radio-data-usage');
-  assert.equal(response.status, 200);
-  const html = await response.text();
-  assert.match(html, /<html lang="en">/);
-  assert.ok(html.includes('https://themegaradio.com/en/blog/radio-data-usage'));
+  assert.equal(response.status, 410);
+  assert.match(response.headers.get('x-robots-tag') || '', /noindex/);
   assert.equal((await request('/nl/blog/kral-fm-canli-dinle-sorunlari')).status, 404);
   assert.equal((await request('/sv/blog/unknown-guide')).status, 404);
 });
