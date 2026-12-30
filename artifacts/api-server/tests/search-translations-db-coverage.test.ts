@@ -1,5 +1,5 @@
 /**
- * Every search-page t("search_*") key must have a non-empty translation for
+ * Every header search t("search_*") key must have a non-empty translation for
  * every SEO language after the real PostgreSQL boot seeder runs. This tests the
  * checked-in multilingual content, not English fallback or fabricated values.
  * Deleting keys/rows and blanking values must produce actionable diagnostics.
@@ -26,21 +26,21 @@ const UI_LANGUAGES = ACTIVE_UI_LANGUAGES.map(code => ({ code }));
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
-const SEARCH_PAGE_SOURCE = resolve(
+const HEADER_SOURCE = resolve(
   __dirname,
-  "../../megaradio/src/pages/search.tsx",
+  "../../megaradio/src/components/layout/radio-header.tsx",
 );
 
 /**
  * Extract every key string passed to a `t("search_*", ...)` call inside
- * the search results page. We deliberately scope to the search page
+ * the header search. We deliberately scope to the header
  * (the task's source of truth for "in-page search translations") rather
  * than the entire SPA, so the failure message points at the same file
  * the developer just edited. Other pages have their own translation
  * surfaces and should grow their own coverage tests as needed.
  */
 function extractSearchKeysFromSource(): string[] {
-  const src = readFileSync(SEARCH_PAGE_SOURCE, "utf8");
+  const src = readFileSync(HEADER_SOURCE, "utf8");
   // Match `t("search_*")`, `t('search_*')`, and `` t(`search_*`) `` so a
   // future quoting style change in the page source can't silently shrink
   // the allow-list. Computed keys (e.g. `t(varHoldingKey, ...)`) are
@@ -55,13 +55,13 @@ function extractSearchKeysFromSource(): string[] {
   return Array.from(seen).sort();
 }
 
-describe("Per-language search-page DB translation coverage", () => {
+describe("Per-language header search DB translation coverage", () => {
   const searchKeys = extractSearchKeysFromSource();
 
-  it('finds at least one t("search_*", ...) key in search.tsx', () => {
+  it('finds at least one t("search_*", ...) key in radio-header.tsx', () => {
     assert.ok(
       searchKeys.length > 0,
-      `No t("search_*", ...) calls found in ${SEARCH_PAGE_SOURCE}. ` +
+      `No t("search_*", ...) calls found in ${HEADER_SOURCE}. ` +
         "Either the regex stopped matching or the page no longer uses " +
         "the runtime translation store — update this test to match.",
     );
@@ -148,7 +148,7 @@ describe("Per-language search-page DB translation coverage", () => {
     assert.ok(
       !hasGap,
       [
-        `The runtime DB translation store is missing search-page entries.`,
+        `The runtime DB translation store is missing header search entries.`,
         "Each missing entry causes the SPA to silently fall back to the hard-coded English copy for that language.",
         "",
         ...(missingKeyRows.length > 0

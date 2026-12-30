@@ -34,7 +34,7 @@ for (const code of ACTIVE_SITEMAP_LANGUAGES) {
     assert.equal(developer.name, 'Vision GO');
     assert.equal(developer['@id'], 'https://visiongo.at/#organization');
     assert.equal(website.inLanguage, code);
-    assert.equal(website.potentialAction.target.urlTemplate, `https://themegaradio.com/${code}/search?q={search_term_string}`);
+    assert.equal(website.potentialAction, undefined, 'no search action to a retired URL');
     assert.deepEqual(org.contactPoint.availableLanguage, [...ACTIVE_SITEMAP_LANGUAGES]);
     assert.equal(org.address.addressCountry, 'AT');
     assert.equal(org.address.streetAddress, 'Bäckerstraße 7');

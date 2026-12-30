@@ -1,4 +1,4 @@
-const previewRoutes = new Set(['genres', 'regions', 'stations', 'search', 'users', 'trending', 'recommendations']);
+const previewRoutes = new Set(['genres', 'regions', 'stations', 'users', 'trending']);
 
 export function getStaticRoutePreview(pageType: string, language: string) {
   if (!previewRoutes.has(pageType)) return { className: '', styles: '', header: '' };

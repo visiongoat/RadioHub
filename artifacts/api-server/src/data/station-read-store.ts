@@ -74,10 +74,12 @@ async function postgresStation(identifier: string, allowHistoricalRepair = true)
      ), merged AS MATERIALIZED (
        SELECT s.* FROM station_merge_aliases a JOIN stations s ON s.id=a.station_id
        WHERE a.alias=$1 AND NOT EXISTS (SELECT 1 FROM direct)
-     ), resolved AS MATERIALIZED (SELECT * FROM direct UNION ALL SELECT * FROM merged
-     UNION ALL (SELECT * FROM stations
+     ), historical AS MATERIALIZED (
+       SELECT * FROM stations
        WHERE NOT EXISTS (SELECT 1 FROM direct) AND NOT EXISTS (SELECT 1 FROM merged)
-       AND $1=ANY(slug_aliases) LIMIT 1))
+         AND slug_aliases @> ARRAY[$1]::text[] LIMIT 2
+     ), resolved AS MATERIALIZED (SELECT * FROM direct UNION ALL SELECT * FROM merged
+       UNION ALL SELECT * FROM historical WHERE (SELECT count(*) FROM historical)=1)
      SELECT resolved.*,ARRAY(SELECT sg.genre_slug FROM station_genres sg
        WHERE sg.station_id=resolved.id ORDER BY sg.position,sg.genre_slug LIMIT 20) AS _catalog_genres
      FROM resolved`,

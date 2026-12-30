@@ -75,10 +75,17 @@ describe('admin sidebar route-aware expansion', () => {
     document.dispatchEvent(tab); expect(tab.defaultPrevented).toBe(false);
     trigger.remove();
   });
+  it('groups page editing and the read-only URL report under one navigation entry', () => {
+    state.location = '/admin/pages/station';
+    render(<Sidebar isMobileMenuOpen={false} setIsMobileMenuOpen={vi.fn()} />);
+    expect(screen.getByRole('link', {name:'Pages'})).toHaveAttribute('aria-current','page');
+    expect(screen.getByRole('link', {name:'Station URLs'})).toHaveAttribute('href','/admin/station-urls');
+    expect(screen.queryByText('SEO & Search')).toBeNull();
+  });
   it('does not mark a route prefix sibling active', () => {
     state.location = '/admin/coverage/compare'; render(<Sidebar isMobileMenuOpen={false} setIsMobileMenuOpen={vi.fn()} />);
-    expect(screen.getByRole('link', { name: 'SEO Coverage' })).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByRole('link', { name: 'SEO Preview' })).not.toHaveAttribute('aria-current');
+    expect(screen.getByRole('link', { name: 'Catalog coverage' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('link', { name: 'Catalog history' })).not.toHaveAttribute('aria-current');
   });
   it('allows the active group to collapse and keeps it collapsed on ordinary rerenders', () => {
     const close = vi.fn();

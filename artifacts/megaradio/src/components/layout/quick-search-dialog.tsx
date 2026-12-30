@@ -29,8 +29,7 @@ function SearchSurface({ children, title, hint, inputRef, returnFocusRef, onClos
       }}
       onEscapeKeyDown={event => { event.preventDefault(); event.stopPropagation(); onClose(); }}
       onKeyDown={event => {
-        // Do not let the underlying /search page's arrow/Escape handlers
-        // steal focus, or let a global player interpret typing as playback.
+        // Keep typing and navigation keys inside the dialog.
         event.stopPropagation();
         if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'k') {
           event.preventDefault(); inputRef.current?.focus({ preventScroll: true }); inputRef.current?.select();

@@ -7,7 +7,7 @@ const publicEntries: Record<string, string> = {
   home: 'src/pages/radio-frontend.tsx', station: 'src/pages/stations/[id].tsx',
   stations: 'src/pages/radios.tsx', about: 'src/pages/about.tsx',
   contact: 'src/pages/contact.tsx', terms: 'src/pages/terms-and-conditions.tsx',
-  privacy: 'src/pages/privacy-policy.tsx', recommendations: 'src/pages/recommendations.tsx',
+  privacy: 'src/pages/privacy-policy.tsx',
 };
 
 /** Start the current route's static dependency chain with the HTML, instead of

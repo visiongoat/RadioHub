@@ -18,7 +18,7 @@ it('coalesces compact requests and preserves station rows, order, country and sl
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
-it.each(['pages/radio-frontend.tsx', 'pages/AustriaRadiosPage.tsx', 'pages/genres/[slug].tsx', 'components/layout/ProfileLayout.tsx', 'pages/profile-discover.tsx', 'pages/radios.tsx', 'pages/search.tsx', 'hooks/useStationRelatedStations.ts'])(
+it.each(['pages/radio-frontend.tsx', 'pages/AustriaRadiosPage.tsx', 'pages/genres/[slug].tsx', 'components/layout/ProfileLayout.tsx', 'pages/profile-discover.tsx', 'pages/radios.tsx', 'hooks/useStationRelatedStations.ts'])(
   '%s keeps all precomputed card-list requests compact without changing detail requests', file => {
     const source = readFileSync(resolve(process.cwd(), 'src', file), 'utf8');
     const requests = source.match(/\/api\/stations\/(?:precomputed|nearby)\?[^`'"\n]+/g) || [];
@@ -27,11 +27,11 @@ it.each(['pages/radio-frontend.tsx', 'pages/AustriaRadiosPage.tsx', 'pages/genre
   },
 );
 
-it('For You uses the dedicated bounded compact pool, not duplicate catalogue requests', () => {
-  const source = readFileSync(resolve(process.cwd(), 'src/pages/recommendations.tsx'), 'utf8');
-  expect(source).toContain('fetchRecommendationPool');
-  expect(source).toContain('recommendationPoolKey(country');
-  expect(source).not.toMatch(/\/api\/stations\/(?:precomputed|nearby)\?/);
+it('does not request the retired recommendation page pool at startup', () => {
+  const app = readFileSync(resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+  expect(app).not.toContain('RecommendationsPrefetcher');
+  expect(app).not.toContain('LazyRoutes.RecommendationsPage');
+  expect(app).not.toContain('LazyRoutes.SearchPage');
 });
 
 it('station details delegates compact related-list requests to its scoped hook without adding inline requests', () => {

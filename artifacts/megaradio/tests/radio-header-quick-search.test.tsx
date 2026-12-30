@@ -319,3 +319,19 @@ it('tracks keyboard viewport changes inside the portal without losing query, pag
   expect(removeListener).toHaveBeenCalledWith('resize', expect.any(Function));
   expect(removeListener).toHaveBeenCalledWith('scroll', expect.any(Function));
 });
+
+it('opens an unmatched station tag in quick search and restores focus without navigating', async () => {
+  const user = userEvent.setup();
+  mount();
+  const tag = document.createElement('button');
+  document.body.appendChild(tag);
+  try {
+    fireEvent(tag, new CustomEvent('megaradio:search-tag', { bubbles: true, detail: 'jazz' }));
+    const dialog = await findSearchDialog();
+    expect(within(dialog).getByRole('combobox')).toHaveValue('jazz');
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(tag).toHaveFocus());
+    expect(screen.getByTestId('current-route')).toHaveTextContent(originalRoute);
+    expectPlaybackUntouched();
+  } finally { tag.remove(); }
+});

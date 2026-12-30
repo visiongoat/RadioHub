@@ -224,14 +224,13 @@ export function generateRadioStationSchema(
   return schema;
 }
 
-// WebSite schema with search functionality - with full multilingual support
+// Localized WebSite schema. Quick search has no public results URL.
 export function generateWebSiteSchema(
   domain: string, 
   language: string = 'en',
   translations?: Record<string, string>
 ): StructuredDataConfig {
   const copy = getBrandSchemaCopy(language, translations);
-  const searchUrl = `https://${domain}/${language}/search?q={search_term_string}`;
   
   return {
     "@context": "https://schema.org",
@@ -241,15 +240,7 @@ export function generateWebSiteSchema(
     "alternateName": "MegaRadio",
     "description": copy.description,
     "url": `https://${domain}`,
-    "inLanguage": language,
-    "potentialAction": {
-      "@type": "SearchAction",
-      "target": {
-        "@type": "EntryPoint",
-        "urlTemplate": searchUrl
-      },
-      "query-input": "required name=search_term_string"
-    }
+    "inLanguage": language
   };
 }
 

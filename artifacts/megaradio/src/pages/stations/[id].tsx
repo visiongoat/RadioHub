@@ -1,3 +1,4 @@
+import { stationAddress } from '@workspace/seo-shared/station-address';
 import { offerUrl } from '@/lib/subscription-offers';
 import { useStationShare } from '@/hooks/useStationShare';
 import {PlaybackSubtitle,playbackTrack} from '@/components/playback-subtitle';
@@ -428,7 +429,7 @@ export default function StationDetails({ selectedCountry }: { selectedCountry?: 
       await playStation(selectedStation);
       
       // Navigate to the station's detail page with translated URL
-      const stationUrl = `/station/${selectedStation.slug || selectedStation._id}`;
+      const stationUrl = `/station/${stationAddress(selectedStation.slug, selectedStation._id)}`;
       const translatedUrl = getLocalizedUrl(stationUrl);
       setLocation(translatedUrl);
     } catch (error) {
@@ -542,12 +543,16 @@ export default function StationDetails({ selectedCountry }: { selectedCountry?: 
       {stationFlag && <li className="station-about__tag">{station.countryCode?.trim().toUpperCase()}</li>}
       {stationTags.map(tag => {
         const genre = genreByTag.get(genreTagKey(tag));
-        const href = genre?.slug
-          ? getLocalizedUrl(`/genres/${encodeURIComponent(genre.slug)}`)
-          : `${getLocalizedUrl('/search')}?${new URLSearchParams({ q: tag })}`;
-        return <li key={tag}><Link className="station-about__tag" href={href}>
-          {genreDisplayName(genre ?? { name: tag, slug: tag }, language)}
-        </Link></li>;
+        const label = genreDisplayName(genre ?? { name: tag, slug: tag }, language);
+        return <li key={tag}>{genre?.slug ? (
+          <Link className="station-about__tag" href={getLocalizedUrl('/genres/' + encodeURIComponent(genre.slug))}>
+            {label}
+          </Link>
+        ) : (
+          <button type="button" className="station-about__tag" onClick={event => {
+            event.currentTarget.dispatchEvent(new CustomEvent('megaradio:search-tag', { bubbles: true, detail: tag }));
+          }}>{label}</button>
+        )}</li>;
       })}
     </ul>
   );
@@ -559,7 +564,7 @@ export default function StationDetails({ selectedCountry }: { selectedCountry?: 
         stationData={station ? {
           name: station.name,
           stationPageMode: station.stationPageMode,
-          slug: station.slug || station._id,
+          slug: stationAddress(station.slug, station._id),
           favicon: station.favicon,
           descriptions: station.descriptions,
           country: station.country,
@@ -675,7 +680,7 @@ export default function StationDetails({ selectedCountry }: { selectedCountry?: 
                       audio={audioElement} onPlay={handlePlay} onStep={async forward => {
                         if (!forward && canGoToPreviousStation && !canGoToPreviousStation(station)) return;
                         const next = await (forward ? nextStation : previousStation)(station);
-                        if (next) setLocation(getLocalizedUrl('/station/' + (next.slug || next._id)));
+                        if (next) setLocation(getLocalizedUrl('/station/' + (stationAddress(next.slug, next._id))));
                       }} />}
                     {station.bitrate >= 128 && <img className="station-hq pointer-events-none absolute start-1.5 top-1.5 md:start-3 md:top-3"
                       src="/icons/playing-section/hq.svg" width="28" height="16" alt="HQ" />}
@@ -730,7 +735,7 @@ export default function StationDetails({ selectedCountry }: { selectedCountry?: 
                   <div className="station-playing-controls">
                     <div className="station-playing-transport">
                       <StationControlButtonGroup currentPageStation={station} labels={controlLabels} appearance="playing-section" hideVote
-                        onStationChange={next => setLocation(getLocalizedUrl(`/station/${next.slug || next._id}`))}
+                        onStationChange={next => setLocation(getLocalizedUrl(`/station/${stationAddress(next.slug, next._id)}`))}
                         size={isMobile ? 'compact' : 'default'} />
                       <PlaybackVolumeControl className="station-playing-volume hidden md:flex" />
                     </div>
@@ -881,7 +886,7 @@ export default function StationDetails({ selectedCountry }: { selectedCountry?: 
                         />
                       </div>
                       <Link
-                        href={getLocalizedUrl(`/station/${similarStation.slug || similarStation._id}`)}
+                        href={getLocalizedUrl(`/station/${stationAddress(similarStation.slug, similarStation._id)}`)}
                         onClick={(e) => {
                           if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
                           e.preventDefault();
@@ -1014,7 +1019,7 @@ export default function StationDetails({ selectedCountry }: { selectedCountry?: 
                         />
                       </div>
                       <Link
-                        href={getLocalizedUrl(`/station/${countryStation.slug || countryStation._id}`)}
+                        href={getLocalizedUrl(`/station/${stationAddress(countryStation.slug, countryStation._id)}`)}
                         onClick={(e) => {
                           if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
                           e.preventDefault();

@@ -49,6 +49,13 @@ const navigation: NavigationItem[] = [
   { name: "Gallery", href: "/admin/ink-gallery", icon: Droplet },
   { name: "Games", href: "/admin/games", icon: Gamepad2 },
   { name: "Push Campaigns", href: "/admin/push-campaigns", icon: Megaphone },
+  {
+    name: "Pages & SEO", icon: FileText,
+    children: [
+      { name: "Pages", href: "/admin/pages" },
+      { name: "Station URLs", href: "/admin/station-urls" },
+    ],
+  },
 
   {
     name: "Apps & Devices",
@@ -67,7 +74,6 @@ const navigation: NavigationItem[] = [
     children: [
       { name: "All Stations", href: "/admin/stations" },
       { name: "Station Requests", href: "/admin/station-requests" },
-      { name: "Station Slugs", href: "/admin/station-slugs" },
       { name: "Cities", href: "/admin/cities" },
       { name: "Duplicate Management", href: "/admin/duplicates" },
       { name: "Logo Management", href: "/admin/logos" },
@@ -81,7 +87,6 @@ const navigation: NavigationItem[] = [
     children: [
       { name: "Genres", href: "/admin/genres" },
       { name: "Genre Whitelist", href: "/admin/genre-whitelist" },
-      { name: "Genre Slug Cleanup", href: "/admin/genre-slug-cleanup" },
       { name: "Codecs", href: "/admin/codecs" },
     ],
   },
@@ -99,24 +104,8 @@ const navigation: NavigationItem[] = [
     name: "Translations",
     icon: Globe,
     children: [
-      { name: "SEO Translations Hub", href: "/admin/seo-translations" },
       { name: "Translation Keys", href: "/admin/translations" },
       { name: "Language Management", href: "/admin/translation-languages" },
-    ],
-  },
-
-  {
-    name: "SEO & Search",
-    icon: Search,
-    children: [
-      { name: "SEO Preview", href: "/admin/seo-preview" },
-      { name: "SEO Coverage", href: "/admin/coverage" },
-      { name: "SEO Maintenance", href: "/admin/seo-maintenance" },
-      { name: "IndexNow Monitoring", href: "/admin/indexnow" },
-      { name: "GSC URL Inspection", href: "/admin/gsc-inspection" },
-      { name: "SEMrush Issues", href: "/admin/semrush" },
-      { name: "URL Translations", href: "/admin/url-translations" },
-      { name: "Country-Language Map", href: "/admin/country-language-mappings" },
     ],
   },
 
@@ -124,6 +113,8 @@ const navigation: NavigationItem[] = [
     name: "Analytics & Reports",
     icon: Activity,
     children: [
+      { name: "Catalog coverage", href: "/admin/coverage" },
+      { name: "Catalog history", href: "/admin/catalog-history" },
       { name: "Station Analytics", href: "/admin/analytics" },
       { name: "Status Monitoring", href: "/admin/status-monitoring" },
       { name: "Error Logs", href: "/admin/error-logs" },

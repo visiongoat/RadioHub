@@ -1,3 +1,4 @@
+import { stationAddress } from '@workspace/seo-shared/station-address';
 // Structured Data (JSON-LD) utilities for SEO optimization
 
 // Station type definition for structured data
@@ -34,11 +35,6 @@ export interface WebSiteData {
   name: string;
   url: string;
   description: string;
-  potentialAction: {
-    "@type": "SearchAction";
-    target: string;
-    "query-input": string;
-  };
 }
 
 // 2026-05-12 SEO audit: switched from RadioStation (LocalBusiness subtype
@@ -143,11 +139,7 @@ export const generateWebSiteData = (): WebSiteData => {
     name: "Mega Radio - Live Radio Streaming",
     url: domain,
     description: "Stream live radio stations from around the world. Discover music, news, talk shows, and more across thousands of radio stations in multiple languages and genres.",
-    potentialAction: {
-      "@type": "SearchAction",
-      target: `${domain}/?search={search_term_string}`,
-      "query-input": "required name=search_term_string"
-    }
+
   };
 };
 
@@ -211,7 +203,7 @@ export const generateStationListData = (
       "@type": "ListItem",
       position: index + 1,
       name: station.name,
-      url: `${domain}${localizedPath(`/station/${station.slug || station._id}`)}`,
+      url: `${domain}${localizedPath(`/station/${stationAddress(station.slug, station._id)}`)}`,
     }))
   };
 };

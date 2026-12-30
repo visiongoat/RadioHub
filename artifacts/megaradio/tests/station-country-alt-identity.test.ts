@@ -39,7 +39,7 @@ it.each(ACTIVE_SITEMAP_LANGUAGES)('%s: country labels, alts, queries, schema and
     expect(getStationCountryName(station, language)).toBe(localized);
     expect(getSchemaCountry(station, language)).toEqual({ name: localized, code });
     expect(getStationImageAlt(station, language, fallback)).toContain(localized);
-    expect(generateLocalizedStationTitle(station, language, {})).toContain(` — ${localized} — `);
+    expect(generateLocalizedStationTitle(station, language, {})).toContain(` (${localized}) — `);
   }
   for (const source of [
     { country: 'Unknown' }, { country: 'Worldwide' }, { country: ' Worldwide ', countryCode: 'SM' },
@@ -62,7 +62,8 @@ it.each(ACTIVE_SITEMAP_LANGUAGES)('%s: Iran International metadata keeps the cou
   const country = getStationCountryName(station, language);
   const path = `/${language}/station/${station.slug}`;
   const title = generateLocalizedStationTitle(station, language, {});
-  expect(title.split(' — ').slice(0, 2)).toEqual([station.name, country]);
+  expect(title.split(' — ')[0]).toBe(station.name + ' (' + country + ')');
+  expect(title.split(' — ')).toHaveLength(2);
   const tags = generateSeoTags('station', language, { seo_from: 'ORIGIN_MUST_NOT_APPEAR' }, path,
     'https://themegaradio.com', station, path, path);
   expect([tags.title, tags.ogTitle, tags.twitterTitle]).toEqual([title, title, title]);
@@ -86,7 +87,7 @@ it.each(ACTIVE_SITEMAP_LANGUAGES)('%s: missing metadata descriptions and schema 
   for (const description of [full, meta, schema.description]) {
     expect(description).toContain(country);
     expect(description).not.toMatch(/broadcasting from|from Iran|aus Iran|UNSAFE_ORIGIN/i);
-    if (language !== 'en') expect(description).toContain(` — ${country}`);
+    if (language !== 'en') expect(description).toContain(description === meta ? ` (${country})` : ` — ${country}`);
   }
   expect(schema.areaServed['@type']).toBe('Country');
   expect(schema.broadcaster.address).toBeUndefined();

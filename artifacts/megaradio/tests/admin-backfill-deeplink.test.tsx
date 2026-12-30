@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React from "react";
 
 vi.mock("wouter", () => ({
+  Redirect: ({to}: {to: string}) => <a href={to}>Redirect</a>,
   Link: ({
     href,
     children,
@@ -31,7 +32,7 @@ vi.mock("@/lib/queryClient", () => ({
 }));
 
 import AdminDashboard from "../src/pages/admin/dashboard";
-import SeoMaintenancePage from "../src/pages/admin/seo-maintenance";
+import CatalogHistory from "../src/pages/admin/catalog-history";
 
 function makeQueryClient() {
   return new QueryClient({
@@ -107,7 +108,7 @@ function seedDashboard(qc: QueryClient, run: ReturnType<typeof makeRun> | null) 
   });
 }
 
-describe("Admin dashboard → SEO Maintenance run deep link", () => {
+describe("Admin dashboard → Catalog history run deep link", () => {
   beforeEach(() => {
     // jsdom doesn't implement scrollIntoView (also polyfilled in setup.ts but
     // we re-spy here so we can assert against it in the maintenance test).
@@ -132,7 +133,7 @@ describe("Admin dashboard → SEO Maintenance run deep link", () => {
     expect(btn).toHaveTextContent(/view details/i);
     const link = btn.closest("a");
     expect(link).not.toBeNull();
-    const expected = `/admin/seo-maintenance?runId=${encodeURIComponent(RUN_ID)}#backfill-run-${RUN_ID}`;
+    const expected = `/admin/catalog-history/runs/${encodeURIComponent(RUN_ID)}`;
     expect(link).toHaveAttribute("href", expected);
   });
 
@@ -159,75 +160,18 @@ describe("Admin dashboard → SEO Maintenance run deep link", () => {
     expect(failedBtn).toHaveTextContent(/view failed run details/i);
     const link = failedBtn.closest("a");
     expect(link).not.toBeNull();
-    const expected = `/admin/seo-maintenance?runId=${encodeURIComponent(RUN_ID)}#backfill-run-${RUN_ID}`;
+    const expected = `/admin/catalog-history/runs/${encodeURIComponent(RUN_ID)}`;
     expect(link).toHaveAttribute("href", expected);
   });
 
-  it("SEO Maintenance page reads ?runId from the URL, expands the matching row, and applies the highlight ring", async () => {
-    // Capture as a string so the restore at the end is deterministic even if
-    // jsdom's `window.location` reference itself gets swapped between tests.
+  it("preserves bookmarked run identifiers when opening the read-only history", () => {
     const originalHref = window.location.href;
-    // jsdom's location.search is read-only on assignment in some setups; use
-    // history.replaceState to drive the URLSearchParams read in the SUT.
-    window.history.replaceState({}, "", `/admin/seo-maintenance?runId=${RUN_ID}`);
-
-    const qc = makeQueryClient();
-    qc.setQueryData(["/api/admin/maintenance/scheduled-backfill/status"], {
-      status: { isRunning: false, lastRunAt: null, lastRunId: null },
-      lastRun: null,
-    });
-    qc.setQueryData(["/api/admin/maintenance/tags-backfill/status"], {
-      job: null,
-    });
-    // The stats query is keyed by the country state (defaults to "TR").
-    qc.setQueryData(["/api/admin/seo-health-stats", "TR"], {
-      country: "TR",
-      total: 0,
-      noIndex: 0,
-      missing: {
-        tags: 0,
-        languageCodes: 0,
-        logoAssets: 0,
-        descriptionTr: 0,
-        descriptionEn: 0,
-      },
-      brokenStream: { indexableTotal: 0, deadOver30Days: 0 },
-    });
-    // SUT query key in seo-maintenance.tsx is 3 elements:
-    // ["/api/admin/maintenance/scheduled-backfill/runs", runsTrigger, runsCountry]
-    // where both default to "". Must match exactly or TanStack Query
-    // ignores the seed and runs queryFn (which fails in jsdom).
-    qc.setQueryData(
-      ["/api/admin/maintenance/scheduled-backfill/runs", "", ""],
-      {
-        runs: [makeRun()],
-        total: 1,
-        oldestStartedAt: "2026-05-04T04:00:00.000Z",
-        retention: { days: 90, maxRows: 100 },
-      },
-    );
-
-    render(
-      <QueryClientProvider client={qc}>
-        <SeoMaintenancePage />
-      </QueryClientProvider>,
-    );
-
-    const row = await screen.findByTestId(`row-backfill-run-${RUN_ID}`);
-    // Row id is what the dashboard's hash anchor (#backfill-run-<id>) targets.
-    expect(row).toHaveAttribute("id", `backfill-run-${RUN_ID}`);
-    // Highlight styling for the deep-linked row (Task #171 contract).
-    expect(row.className).toMatch(/ring-2/);
-    expect(row.className).toMatch(/ring-amber-400/);
-    expect(row.className).toMatch(/bg-amber-50/);
-    // Row chevron flips to ▾ when expanded; ▸ when collapsed.
-    expect(row.textContent ?? "").toContain("▾");
-    // Effect should have called scrollIntoView for the matched row.
-    await waitFor(() => {
-      expect(Element.prototype.scrollIntoView).toHaveBeenCalled();
-    });
-
-    // Reset URL so the test doesn't pollute siblings.
-    window.history.replaceState({}, "", originalHref);
+    try {
+      window.history.replaceState({}, "", "/admin/catalog-history?runId=" + RUN_ID);
+      render(<QueryClientProvider client={makeQueryClient()}><CatalogHistory /></QueryClientProvider>);
+      expect(screen.getByText('Redirect')).toHaveAttribute('href', '/admin/catalog-history/runs/' + RUN_ID);
+    } finally {
+      window.history.replaceState({}, "", originalHref);
+    }
   });
 });

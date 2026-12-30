@@ -26,3 +26,21 @@ for (const kind of ['genres','regions'] as const) for (const language of SITEMAP
     expect(JSON.stringify(data)).toBe(before);
   });
 }
+
+it('replaces social and language alternates when navigating between stations', () => {
+  const page = (slug: string, locales: string[]) => ({
+    ...generateSeoTags('station','en',{},'/station/' + slug,'https://themegaradio.com',{name:slug,slug}),
+    ogLocaleAlternates: locales,
+    hreflangs: locales.map(locale => ({lang:locale, hreflang:locale, url:'https://example.org/' + locale + '/' + slug})),
+  });
+  const a = page('one',['tr_TR','de_DE']);
+  const b = page('two',['fr_FR']);
+  const tags = () => Array.from(document.head.querySelectorAll('meta[property="og:locale:alternate"]'), el => el.getAttribute('content'));
+  const {rerender} = render(<SeoHead seoData={a} />);
+  expect(tags()).toEqual(a.ogLocaleAlternates);
+  rerender(<SeoHead seoData={b} />);
+  expect(tags()).toEqual(b.ogLocaleAlternates);
+  rerender(<SeoHead seoData={page('three',[])} />);
+  expect(tags()).toEqual([]);
+  expect(document.head.querySelector('link[hreflang]')).toBeNull();
+});

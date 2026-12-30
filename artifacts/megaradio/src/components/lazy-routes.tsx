@@ -9,8 +9,6 @@ export { InitialStation as StationDetails } from '@/lib/initial-home-components'
 export const GenreDetail = lazy(() => import("@/pages/genres/[slug]"));
 export const GenreLanding = lazy(() => import("@/pages/genres/genre-landing"));
 
-// Recommendations and discovery
-export const RecommendationsPage = lazy(() => import("@/pages/recommendations"));
 export const TrendingStations = lazy(() => import("@/pages/TrendingStations"));
 
 // Regions and locations
@@ -69,8 +67,6 @@ export const StationDirectory = lazy(() => import("@/pages/StationDirectory"));
 
 // Station requests
 
-// Search matches the SSR /search page.
-export const SearchPage = lazy(() => import("@/pages/search"));
 
 // Admin routes (already lazy loaded via lazy-admin-routes.tsx)
 export const AdminLogin = lazy(() => import("@/pages/admin/login"));

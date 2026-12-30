@@ -49,9 +49,11 @@ it('exposes real attention queues, last-check information and one keyboard targe
   expect(await screen.findByText('3 open feedback')).toBeInTheDocument();
   expect(screen.getByRole('link', { name: /7 unresolved errors/ })).toHaveAttribute('href', '/admin/error-logs');
   expect(screen.getByText(/Last checked/)).toHaveTextContent('cached for up to five minutes');
+  expect(screen.getByRole('link', {name:/Pages & SEO/})).toHaveAttribute('href','/admin/pages');
+  expect(screen.getByRole('link', {name:/Station URLs/})).toHaveAttribute('href','/admin/station-urls');
   const action = screen.getByRole('link', { name: /Manage Stations Add/ });
   expect(action.querySelector('button')).toBeNull();
-  const maintenance = screen.getByRole('link', { name: 'Manage', exact: true });
+  const maintenance = screen.getByRole('link', { name: 'Catalog history', exact: true });
   expect(maintenance.querySelector('button')).toBeNull();
   expect(maintenance.closest('button')).toBeNull();
 });

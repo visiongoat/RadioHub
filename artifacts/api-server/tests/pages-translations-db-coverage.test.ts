@@ -53,13 +53,6 @@ const TRACKED_PAGES: Array<{
   file: string;
   expectKeys?: boolean;
 }> = [
-  // The search page has its own dedicated guard in
-  // `search-translations-db-coverage.test.ts` (Task #298). Listing it
-  // here too keeps the "all SPA pages with a runtime t() surface are
-  // checked" invariant true in one place — duplicate coverage is
-  // harmless because the assertion is idempotent and shares the
-  // same DB query batch.
-  { page: "search", file: "pages/search.tsx" },
   { page: "radio-frontend", file: "pages/radio-frontend.tsx" },
   // The directory now uses reviewed locale-copy helpers rather than literal
   // t() calls. Keep scanning future literal keys and verify that delegation.

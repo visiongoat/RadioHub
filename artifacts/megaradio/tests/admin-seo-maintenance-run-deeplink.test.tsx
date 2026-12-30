@@ -19,7 +19,7 @@ vi.mock("wouter", () => ({
     </a>
   ),
   useRoute: (pattern: string) => {
-    if (pattern === "/admin/seo-maintenance/runs/:id") {
+    if (pattern === "/admin/catalog-history/runs/:id") {
       return [true, { id: RUN_ID }] as const;
     }
     return [false, null] as const;
@@ -37,7 +37,7 @@ vi.mock("@/lib/queryClient", () => ({
   API_BASE: "",
 }));
 
-import AdminSeoMaintenanceRunPage from "../src/pages/admin/seo-maintenance-run";
+import CatalogRunPage from "../src/pages/admin/catalog-run";
 import { apiRequest } from "../src/lib/queryClient";
 
 function makeQueryClient() {
@@ -48,7 +48,7 @@ function makeQueryClient() {
   });
 }
 
-describe("Admin /admin/seo-maintenance/runs/:id deep link", () => {
+describe("Admin /admin/catalog-history/runs/:id deep link", () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
@@ -103,7 +103,7 @@ describe("Admin /admin/seo-maintenance/runs/:id deep link", () => {
 
     render(
       <QueryClientProvider client={qc}>
-        <AdminSeoMaintenanceRunPage />
+        <CatalogRunPage />
       </QueryClientProvider>,
     );
 
@@ -134,7 +134,7 @@ describe("Admin /admin/seo-maintenance/runs/:id deep link", () => {
       .mockResolvedValue({ run: { _id: RUN_ID, trigger: "admin:manual", status: "completed", topN: 5,
         startedAt: "2026-09-15T00:00:00.000Z", logos: [], tags: [] } });
     const qc = new QueryClient({ defaultOptions: { queries: { queryFn: fetchRun, retry: false, gcTime: 0 } } });
-    render(<QueryClientProvider client={qc}><AdminSeoMaintenanceRunPage /></QueryClientProvider>);
+    render(<QueryClientProvider client={qc}><CatalogRunPage /></QueryClientProvider>);
     expect(await screen.findByRole("alert")).toHaveTextContent("Çalışma kaydı yüklenemedi");
     fireEvent.click(screen.getByRole("button", { name: "Yenile" }));
     expect(await screen.findByText("COMPLETED")).toBeInTheDocument();
@@ -150,7 +150,7 @@ describe("Admin /admin/seo-maintenance/runs/:id deep link", () => {
     qc.setQueryData([`/api/admin/maintenance/scheduled-backfill/runs/${RUN_ID}`], data);
     vi.mocked(apiRequest).mockRejectedValueOnce(new Error("503: temporary"))
       .mockResolvedValueOnce(new Response(JSON.stringify({ statuses: { "station-1": "completed" } })));
-    render(<QueryClientProvider client={qc}><AdminSeoMaintenanceRunPage /></QueryClientProvider>);
+    render(<QueryClientProvider client={qc}><CatalogRunPage /></QueryClientProvider>);
     expect(await screen.findByRole("alert")).toHaveTextContent("Logo durumları güncellenemedi");
     fireEvent.click(screen.getByRole("button", { name: "Yenile" }));
     fireEvent.click(screen.getByTestId("button-toggle-logos-TR"));

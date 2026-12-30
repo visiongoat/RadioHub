@@ -247,10 +247,10 @@ export default function AdminDashboard() {
       color: "bg-green-500"
     },
     {
-      title: "URL Translations",
-      description: "Manage multilingual URL paths (SEO)",
+      title: "Pages & SEO",
+      description: "Manage page templates by language and station country",
       icon: Languages,
-      href: "/admin/url-translations",
+      href: "/admin/pages",
       color: "bg-indigo-500"
     },
     {
@@ -261,10 +261,10 @@ export default function AdminDashboard() {
       color: "bg-purple-500"
     },
     {
-      title: "GSC URL Inspection",
-      description: "Check Google access and URL indexing results",
+      title: "Station URLs",
+      description: "Review station addresses, redirects and historical links",
       icon: Globe,
-      href: "/admin/gsc-inspection",
+      href: "/admin/station-urls",
       color: "bg-indigo-500"
     },
     {
@@ -586,7 +586,7 @@ export default function AdminDashboard() {
                 size="sm"
                 data-testid="button-retry-trend-warning-view"
               >
-                <Link href="/admin/seo-maintenance">View history</Link>
+                <Link href="/admin/catalog-history">View history</Link>
               </Button>
           </div>
         );
@@ -621,11 +621,11 @@ export default function AdminDashboard() {
                   size="sm"
                   data-testid="button-view-backfill-run-details"
                 >
-                  <Link href={`/admin/seo-maintenance?runId=${encodeURIComponent(backfillStatus.lastRun._id)}#backfill-run-${backfillStatus.lastRun._id}`}>View details</Link>
+                  <Link href={`/admin/catalog-history/runs/${encodeURIComponent(backfillStatus.lastRun._id)}`}>View details</Link>
                 </Button>
             )}
-              <Button asChild variant="outline" size="sm" data-testid="button-open-seo-maintenance">
-                <Link href="/admin/seo-maintenance">Manage</Link>
+              <Button asChild variant="outline" size="sm" data-testid="button-open-catalog-history">
+                <Link href="/admin/catalog-history">Catalog history</Link>
               </Button>
           </div>
         </CardHeader>
@@ -762,7 +762,7 @@ export default function AdminDashboard() {
                         variant="destructive"
                         data-testid="button-view-failed-backfill-run"
                       >
-                        <Link href={`/admin/seo-maintenance?runId=${encodeURIComponent(run._id)}#backfill-run-${run._id}`}>View failed run details →</Link>
+                        <Link href={`/admin/catalog-history/runs/${encodeURIComponent(run._id)}`}>View failed run details →</Link>
                       </Button>
                   </div>
                 )}

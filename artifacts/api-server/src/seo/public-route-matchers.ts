@@ -63,12 +63,11 @@ export function buildPublicSeoRouteMatchers() {
     privacyPage: new RegExp(`${prefix}(?:${alternatives('privacy-policy')})\\/?$`, 'u'),
     countryPage: new RegExp(`${prefix}country\\/.+$`, 'u'),
     stationsPage: new RegExp(`${prefix}(?:${stations})\\/?$`, 'u'),
-    searchPage: new RegExp(`${prefix}(?:${alternatives('search')})\\/?$`, 'u'),
     retiredFaqPage: new RegExp(`${prefix}(?:${alternatives('faq')})\\/?$`, 'u'),
     termsPage: new RegExp(`${prefix}(?:${alternatives('terms-and-conditions')})\\/?$`, 'u'),
     applicationsPage: new RegExp(`${prefix}(?:${alternatives('applications')})\\/?$`, 'u'),
     usersPage: new RegExp(`${prefix}(?:${alternatives('users')})\\/?$`, 'u'),
-    discoveryPage: new RegExp(`${prefix}(?:${alternatives('trending')}|${alternatives('recommendations')})\\/?$`, 'u'),
+    discoveryPage: new RegExp(`${prefix}(?:${alternatives('trending')})\\/?$`, 'u'),
     blogPage: new RegExp(`${prefix}blog(?:\\/|$)`, 'u'),
   };
 }

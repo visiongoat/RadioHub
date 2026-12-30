@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { ACTIVE_UI_LANGUAGES } from '@workspace/seo-shared/seo-config';
 import { getCurrentDomain } from '@/utils/structured-data';
 
 // Hook to update base structured data with current domain
@@ -24,11 +25,6 @@ export const useStructuredDataUpdate = () => {
           "contactPoint": {
             "@type": "ContactPoint",
             "contactType": "customer service"
-          },
-          "potentialAction": {
-            "@type": "SearchAction",
-            "target": `${currentDomain}/?search={search_term_string}`,
-            "query-input": "required name=search_term_string"
           }
         };
         orgScript.textContent = JSON.stringify(orgData, null, 2);
@@ -43,15 +39,10 @@ export const useStructuredDataUpdate = () => {
           "name": "Mega Radio - Live Radio Streaming",
           "url": currentDomain,
           "description": "Stream live radio stations from around the world. Discover music, news, talk shows, and more across thousands of radio stations in multiple languages and genres.",
-          "inLanguage": ["en", "es", "fr", "de", "tr", "ar"],
+          "inLanguage": ACTIVE_UI_LANGUAGES,
           "audience": {
             "@type": "Audience",
             "audienceType": "Music lovers, radio enthusiasts, international listeners"
-          },
-          "potentialAction": {
-            "@type": "SearchAction",
-            "target": `${currentDomain}/?search={search_term_string}`,
-            "query-input": "required name=search_term_string"
           }
         };
         websiteScript.textContent = JSON.stringify(websiteData, null, 2);

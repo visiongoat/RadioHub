@@ -27,7 +27,7 @@ interface SeoHeadProps {
     votes?: number;
     stationPageMode?: string;
   } | null;
-  pageType?: 'home' | 'station' | 'genres' | 'stations' | 'users' | 'about' | 'contact' | 'applications' | 'search' | 'terms' | 'privacy';
+  pageType?: 'home' | 'station' | 'genres' | 'stations' | 'users' | 'about' | 'contact' | 'applications' | 'terms' | 'privacy';
   /**
    * Genre detail name (e.g. "Pop", "Rock"). When provided alongside `pageType="genres"`,
    * the SeoHead overrides the generic genres-listing meta tags with a fully localized
@@ -106,25 +106,6 @@ export function SeoHead({ stationData, pageType = 'home', genreName }: SeoHeadPr
         canonical.searchParams.set('page', String(page));
         seoTags.canonical = canonical.href;
       }
-    }
-
-    // Search override: keeps client hydration aligned with server SSR for the
-    // search results page. seo-config's static `search` template only covers DB
-    // translation keys, so non-top-15 languages without DB strings would fall
-    // back to the SAME English title and description on every /xx/search page —
-    // the same duplicate-content trap regions and genres had before they were
-    // localised. buildSearchSeo emits the per-language template when DB keys
-    // are missing in the requested language.
-    if (pageType === 'search') {
-      const { buildSearchSeo } = await import('@workspace/seo-shared/search-seo-templates');
-      if (cancelled) return;
-      const searchSeo = buildSearchSeo(language, translationMap);
-      seoTags.title = searchSeo.title;
-      seoTags.description = searchSeo.description;
-      seoTags.ogTitle = searchSeo.title;
-      seoTags.ogDescription = searchSeo.description;
-      seoTags.twitterTitle = searchSeo.title;
-      seoTags.twitterDescription = searchSeo.description;
     }
 
     // Legal pages override: keeps client hydration aligned with server SSR for

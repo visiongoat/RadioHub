@@ -132,6 +132,14 @@ export default function RadioHeader({
 
   useEffect(() => {
     if (!showSearch) return;
+    const onStationTag = (event: Event) => {
+      const term = (event as CustomEvent<string>).detail;
+      if (typeof term !== 'string' || !term.trim()) return;
+      setSearchQuery(term);
+      setDebouncedSearchQuery(term);
+      openSearch(undefined, event.target instanceof HTMLElement ? event.target : null);
+    };
+    document.addEventListener('megaradio:search-tag', onStationTag);
     const onShortcut = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.keyCode === 229 || event.repeat || event.altKey) return;
       const command = (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k';
@@ -144,7 +152,10 @@ export default function RadioHeader({
       openSearch();
     };
     window.addEventListener('keydown', onShortcut);
-    return () => window.removeEventListener('keydown', onShortcut);
+    return () => {
+      window.removeEventListener('keydown', onShortcut);
+      document.removeEventListener('megaradio:search-tag', onStationTag);
+    };
   }, [showSearch, openSearch]);
   
   // Touch handling for mobile scroll

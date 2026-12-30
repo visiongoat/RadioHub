@@ -1,3 +1,4 @@
+import { stationAddress } from '@workspace/seo-shared/station-address';
 import { offerUrl } from '@/lib/subscription-offers';
 import { genreDisplayName } from '@workspace/seo-shared/genre-localization';
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, Suspense, lazy } from "react";
@@ -819,7 +820,7 @@ export default function RadioFrontend({
   // /bg/stantsiya/x) — otherwise we emit /<lang>/station/x which 301-redirects
   // and wastes Google crawl budget.
   const navigateToStation = useCallback((station: any) => {
-    const stationPath = station.slug ? `/station/${station.slug}` : `/station/${station._id}`;
+    const stationPath = `/station/${stationAddress(station.slug, station._id)}`;
     navigateTranslated(stationPath);
   }, [navigateTranslated]);
   
@@ -911,7 +912,7 @@ export default function RadioFrontend({
   const selectHeroSearchStation = (station: any) => {
     handlePlay(station);
     closeHeroSearch(false);
-    navigateTranslated(station.slug ? `/station/${station.slug}` : `/station/${station._id}`);
+    navigateTranslated(`/station/${stationAddress(station.slug, station._id)}`);
   };
 
   const handleSearchKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {

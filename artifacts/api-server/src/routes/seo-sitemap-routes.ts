@@ -1,3 +1,4 @@
+import { isRetiredDiscoveryPage } from '@workspace/seo-shared/retired-pages';
 import type { Express, Request, Response } from "express";
 import { registerLlmsTxtRoutes } from '../seo/llms-txt-routes';
 import { mobileAppLinkPaths } from '../seo/mobile-app-links';
@@ -474,6 +475,11 @@ export async function registerSeoSitemapRoutes(app: Express, deps: any, options?
   app.get("/api/seo/page-data", async (req, res) => {
     try {
       const url = req.query.url as string || '/';
+      if (typeof url !== 'string') return void res.status(400).json({ error: 'Invalid page URL' });
+      if (isRetiredDiscoveryPage(url)) {
+        return void res.status(410).set({ 'Cache-Control': 'no-store', 'X-Robots-Tag': 'noindex, follow' })
+          .json({ seoTags: { noIndex: true, robots: 'noindex, follow', hreflangs: [] }, notFound: true });
+      }
       if (getLegacyStationGuideRoute(url)) res.set('Cache-Control', 'no-store');
       
       // CRITICAL SEO FIX: Always use themegaradio.com as the PRIMARY domain
@@ -504,15 +510,9 @@ export async function registerSeoSitemapRoutes(app: Express, deps: any, options?
         res.status(410).set('Cache-Control', 'no-store').json({ error: 'Station unavailable' });
         return;
       }
-      if (req.query.metadataEditor === '1') {
-        res.set('Cache-Control', 'no-store').json({
-          seoTags: normalizeSeoTitleTags(seoData.seoTags),
-          seoMetadataTarget: seoRenderer.getSeoMetadataTarget(seoData),
-        });
-        return;
-      }
       // The SPA needs page metadata and the same structured-data objects as
       // SSR, not duplicate translation dictionaries or full station records.
+      // The admin SEO preview retains the full response without slim=1.
       if (String(req.query.slim || '') === '1') {
         const stationDirectory = seoRenderer.buildStationDirectoryData(seoData);
         if (seoData.pageData?.pageType === 'stations' && isStationDirectoryPath(seoData.cleanPath)
@@ -1032,10 +1032,7 @@ Sitemap: ${baseUrl}/sitemap-blog.xml`;
       // sitemap-manifest-builder.ts so urlCount/maxUpdatedAt stay in sync.
       // Task #128: expanded to include FAQ/Contact/Privacy/Terms/Applications
       // so Google has a discovery path to those previously-orphaned pages.
-      const mainPages = ['', '/stations', '/genres', '/about', '/regions',
-        '/regions/europe', '/regions/asia', '/regions/africa',
-        '/regions/north-america', '/regions/south-america', '/regions/oceania',
-        '/contact', '/privacy-policy', '/terms-and-conditions', '/applications',
+      const mainPages = ['', '/stations', '/genres', '/about', '/contact', '/privacy-policy', '/terms-and-conditions', '/applications',
         // A-Z station index pages (Task #11, 2026-07-03). The letter key is
         // never translated (buildLocalizedUrl skips the second segment of
         // /stations paths), so these localize to /tr/istasyonlar/a etc.
