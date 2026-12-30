@@ -158,7 +158,8 @@ export function buildBlogSeo({
   const title = article?.seoTitle || `${BLOG_LABELS[locale]} | MegaRadio`;
   const description = article?.description || content.ui.description;
   const canonical = origin + blogPath(locale, article?.id);
-  const image = origin + blogImage(article?.id || "listen-to-radio-online");
+  const cover = article ?? content.articles[0];
+  const image = cover ? origin + blogImage(cover.id) : undefined;
   const language = blogLanguage(locale, article?.id);
   const market =
     article && !isCoreBlogId(article.id) ? blogMetadata(article.id) : undefined;
@@ -184,8 +185,8 @@ export function buildBlogSeo({
     canonical,
     language,
     domain: "themegaradio.com",
-    robots: "index, follow, max-image-preview:large",
-    noIndex: false,
+    robots: cover ? "index, follow, max-image-preview:large" : "noindex, follow",
+    noIndex: !cover,
     ogTitle: title,
     ogDescription: description,
     ogUrl: canonical,
@@ -198,11 +199,11 @@ export function buildBlogSeo({
     twitterTitle: title,
     twitterDescription: description,
     twitterImage: image,
-    ogImageAlt: article?.imageAlt || content.articles.find((entry) => entry.id === "listen-to-radio-online")?.imageAlt,
+    ogImageAlt: cover?.imageAlt,
     twitterImageAlt: article?.imageAlt || content.articles.find((entry) => entry.id === "listen-to-radio-online")?.imageAlt,
     articlePublishedTime: article ? blogMetadata(article.id, locale).publishedAt : undefined,
     articleModifiedTime: article ? blogMetadata(article.id, locale).updatedAt : undefined,
-    hreflangs: blogAlternates(article?.id),
+    hreflangs: cover ? blogAlternates(article?.id) : [],
   };
 }
 export function blogBreadcrumbs({ locale, content, article }: BlogPageData) {
@@ -227,6 +228,7 @@ export function buildBlogSchema(page: BlogPageData): object[] {
       item: origin + item.path,
     })),
   };
+  if (!article && !content.articles.length) return [breadcrumb];
   if (!article)
     return [
       breadcrumb,

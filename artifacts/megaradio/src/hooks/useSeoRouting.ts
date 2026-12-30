@@ -7,6 +7,7 @@ import { getBrowserLanguage, saveBrowserLanguage, syncBrowserLanguageFromUrl } f
 import { prefetchNavigationTranslations } from '@/lib/translation-navigation-prefetch';
 import { getExplicitLanguageFromPath } from '@workspace/seo-shared/language-preference';
 import { logger } from '@/lib/logger';
+import { isWithdrawnBlogPath } from '@workspace/seo-shared/retired-pages';
 import { parseBlogPath, isBlogLocale, blogAvailable, blogPath } from '@workspace/seo-shared/blog-manifest';
 
 // Language-prefixed URLs are authoritative; country selection is a content filter.
@@ -98,7 +99,7 @@ export function useSeoRouting() {
     // Build new URL: /{newLanguage}/{translatedPath}
     // Handle root path (homepage) case
     const sourceBlog = parseBlogPath(getRetiredLocaleFromPath(location) ? `/en${cleanPath}` : location);
-    const missingBlogEdition = sourceBlog?.id && isBlogLocale(newLanguage) && !blogAvailable(sourceBlog.id, newLanguage);
+    const missingBlogEdition = isWithdrawnBlogPath(location) || sourceBlog?.id && isBlogLocale(newLanguage) && !blogAvailable(sourceBlog.id, newLanguage);
     const newPath = missingBlogEdition && isBlogLocale(newLanguage) ? blogPath(newLanguage) : translatedPath === '/'
       ? `/${newLanguage}` 
       : `/${newLanguage}${translatedPath}`;

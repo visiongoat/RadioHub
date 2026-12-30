@@ -24,12 +24,12 @@ it.each(ACTIVE_SITEMAP_LANGUAGES)('matches SSR writing direction for %s', langua
   expect(document.documentElement.dir).toBe(language === 'ar' || language === 'he' ? 'rtl' : 'ltr');
 });
 
-it('preserves the actual article language on hydration and resets it on SPA navigation', () => {
+it('preserves the page language for withdrawn articles on hydration and resets it on SPA navigation', () => {
   document.documentElement.lang = 'zh-Hant-HK';
   const visits = [
-    ['zh', '/zh/blog/rthk-catchup-dates', 'zh-Hant-HK', 'ltr'],
+    ['zh', '/zh/blog/rthk-catchup-dates', 'zh', 'ltr'],
     ['zh', '/zh/blog/listen-to-radio-online', 'zh', 'ltr'],
-    ['zh', '/zh/blog/rthk-accessible-player?source=test#section-1', 'zh-Hant-HK', 'ltr'],
+    ['zh', '/zh/blog/rthk-accessible-player?source=test#section-1', 'zh', 'ltr'],
     ['zh', '/zh/blog', 'zh', 'ltr'],
     ['zh', '/zh', 'zh', 'ltr'],
     ['ar', '/ar/blog/saudi-quran-reciter-schedule', 'ar', 'rtl'],
@@ -43,7 +43,7 @@ it('preserves the actual article language on hydration and resets it on SPA navi
   }
 });
 
-it('uses the same document language as SSR for all 202 published blog routes', () => {
+it('uses the same document language as SSR for all 14 empty blog indexes', () => {
   let checked = 0;
   for (const locale of BLOG_LOCALES) {
     for (const id of [undefined, ...blogIdsForLocale(locale)]) {
@@ -53,7 +53,7 @@ it('uses the same document language as SSR for all 202 published blog routes', (
       checked++;
     }
   }
-  expect(checked).toBe(202);
+  expect(checked).toBe(14);
 });
 
 it.each([

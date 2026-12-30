@@ -45,7 +45,7 @@ for (const language of locales) {
     assert.ok(!body.includes(`href="/${language}/localized-recommendations"`));
     assert.ok(body.includes(`href="/${language}/localized-users"`));
     assert.ok(body.includes(`<a href="/${language}/localized-applications">LOCAL_ABOUT</a>`));
-    assert.match(body, /<a href="\/[a-z]+\/blog">Blog<\/a>/);
+    assert.doesNotMatch(body, /<a href="\/[a-z]+\/blog">/);
   });
   test(`${language} About SSR mirrors the applications showcase without the former hero or landing copy`, () => {
     const about = buildStaticPageSeo('about', language);

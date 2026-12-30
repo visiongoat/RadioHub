@@ -68,8 +68,7 @@ function assertStationSelection(body: string, locale: LlmsLocale, origin = base)
 function assertCoreDiscovery(body: string): void {
   assertStationSelection(body, 'en');
   assert.match(body, /\[All Stations\]\(https:\/\/themegaradio\.com\/en\/stations\)/);
-  assert.match(body, /\[Radio Data Usage\]\(https:\/\/themegaradio\.com\/en\/blog\/radio-data-usage\)/);
-  assert.match(body, /\[Listen to Radio Online\]\(https:\/\/themegaradio\.com\/en\/blog\/listen-to-radio-online\)/);
+  assert.doesNotMatch(body, /\/en\/blog\b/);
   assert.match(body, /API access is subject to existing API-key and authorization requirements/);
   assert.match(body, /Sign in to manage API keys and usage information in a developer account/);
   assert.doesNotMatch(body, /\/api-docs|\/api-user|\/api\/|\/admin|\/profile|\/en\/radios|requires? an? account|account required/i);
@@ -203,7 +202,7 @@ test('100 mixed-locale and mixed-origin cold reads share all four discovery prov
   for (const { locale, origin, body } of results) {
     assertStationSelection(body, locale, origin);
     assert.ok(body.includes(copy[locale].summary));
-    assert.ok(body.includes(`${origin}/${locale}/blog`));
+    assert.ok(!body.includes(`${origin}/${locale}/blog`));
     assert.equal((body.match(/^# /gm) || []).length, 1);
     assert.doesNotMatch(body, /Country Directories|Genre Directories|\/api\/|\/admin|\/profile|<html|\uFFFD/);
   }
@@ -219,7 +218,7 @@ test('every native guide links ten real core articles and only its available mar
     const content = await actualBlog.loadBlogContent(locale);
     const available = new Set(blogIdsForLocale(locale));
     const linkedArticles = [...body.matchAll(/\]\(https:\/\/themegaradio\.com(\/[^)]+\/blog\/[^)]+)\)/g)].map(match => match[1]);
-    assert.ok(linkedArticles.length >= 10 && linkedArticles.length <= 14);
+    assert.equal(linkedArticles.length, 0);
     for (const path of linkedArticles) {
       const article = content.articles.find(entry => blogPath(locale, entry.id) === path);
       assert.ok(article && available.has(article.id), `no invented ${locale} edition: ${path}`);
@@ -245,7 +244,7 @@ test('discovery uses DB route translations but never translates genre, country o
   assert.ok(body.includes('/tr/muzik/rock)'));
   assert.ok(body.includes('/tr/ulkeler/europe/germany)'));
   assert.ok(body.includes('/tr/gizlilik-guncel)'));
-  assert.ok(body.includes('/tr/blog/radio-data-usage)'));
+  assert.ok(!body.includes('/tr/blog'));
   assert.doesNotMatch(body, /yanlis-/);
 });
 
@@ -274,11 +273,11 @@ test('failed local blog imports return the native core and are retried rather th
   const core = await buildLlmsTxtBody(base, 'ja', false);
   assertStationSelection(core, 'ja');
   assert.ok(core.includes(copy.ja.summary));
-  assert.ok(core.includes('/ja/blog)'));
+  assert.ok(!core.includes('/ja/blog)'));
   assert.doesNotMatch(core, /\/blog\/listen-to-radio-online/);
   failBlog = false;
   const recovered = await buildLlmsTxtBody(base, 'ja', false);
-  assert.ok(recovered.includes('/ja/blog/listen-to-radio-online)'));
+  assert.ok(!recovered.includes('/ja/blog'));
   assert.equal(blogCalls.get('ja'), 2);
 });
 
@@ -288,11 +287,14 @@ test('body origin cache is bounded and refresh invalidation does not multiply di
   const first = await buildLlmsTxtBody('https://first.example.invalid', 'tr', false);
   for (let i = 0; i < 65; i++) await buildLlmsTxtBody(`https://bounded-${i}.example.invalid`, 'tr', false);
   const last = await buildLlmsTxtBody('https://bounded-64.example.invalid', 'tr', false);
-  loadedBlogs.get('tr')!.articles.find(article => article.id === 'listen-to-radio-online')!.title = 'Yeni editoryal etiket';
+  const original = copy.tr.summary;
+  copy.tr.summary = 'Yeni editoryal etiket';
+  try {
   assert.equal(await buildLlmsTxtBody('https://bounded-64.example.invalid', 'tr', false), last);
   const evicted = await buildLlmsTxtBody('https://first.example.invalid', 'tr', false);
   assert.notEqual(evicted, first);
   assert.ok(evicted.includes('Yeni editoryal etiket'));
+  } finally { copy.tr.summary = original; }
   assert.deepEqual(calls, { countries: 1, genres: 1, languages: 1, translations: 1, genreManifests: 1, genreDocs: 0 });
   pending.resolve([]); await setImmediate();
 });
@@ -311,11 +313,17 @@ test('editorial line breaks and Markdown link delimiters cannot inject links or 
   mock.restoreAll(); // Date mocking is not required by this pure renderer assertion.
   const { renderLlmsTxtBody } = await import('../src/seo/llms-txt-content');
   const altered = structuredClone(content);
+  altered.articles.push({
+    id: "radio-data-usage", title: "Test article", seoTitle: "Test article",
+    description: "Test description", primaryKeyword: "radio", secondaryKeywords: [],
+    imageAlt: "Sample cover", intro: "Testing", links: [], faq: [],
+    sections: [{ heading: "Heading", paragraphs: ["Test paragraph"] }],
+  });
   altered.articles[0].title = 'Title](https://attacker.invalid)\n## injected';
   altered.articles[0].description = 'Description\r\n# injected';
   const body = renderLlmsTxtBody(base, 'tr', undefined, altered);
   assert.doesNotMatch(body, /^#+ injected/m);
-  assert.ok(body.includes('Title\\](https://attacker.invalid) ## injected'));
+  assert.ok(!body.includes('attacker.invalid'));
   assert.equal((body.match(/^# /gm) || []).length, 1);
 });
 

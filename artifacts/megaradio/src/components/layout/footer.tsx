@@ -6,7 +6,7 @@ import { useTranslation } from "@/hooks/useTranslation";
 import { useSeoRouting } from "@/hooks/useSeoRouting";
 import { useQuery } from "@tanstack/react-query";
 import { SEO_LANGUAGES, ACTIVE_SITEMAP_LANGUAGES } from "@workspace/seo-shared/seo-config";
-import { isBlogLocale, blogPath } from '@workspace/seo-shared/blog-manifest';
+import { blogIdsForLocale, isBlogLocale, blogPath } from '@workspace/seo-shared/blog-manifest';
 // 🚀 LAZY: modals only load on first open — keeps Radix Select/Input
 // out of the footer chunk until the user clicks the action.
 const AddYourStationModal = lazy(() => import("@/components/modals/AddYourStationModal"));
@@ -252,7 +252,9 @@ export default function Footer() {
             </div>
             <div>
               <Link href={getLocalizedUrl('/contact')} className={footerLinkClass}>{ft('footer_contact', 'Contact')}</Link>
-              <Link href={blogPath(isBlogLocale(currentLanguage) ? currentLanguage : 'en')} className={footerLinkClass}>Blog</Link>
+              {isBlogLocale(currentLanguage) && blogIdsForLocale(currentLanguage).length > 0 && (
+                <Link href={blogPath(currentLanguage)} className={footerLinkClass}>Blog</Link>
+              )}
               <Link href={getLocalizedUrl('/')} className={footerLinkClass}>{ft('footer_play_radio', 'Play Radio')}</Link>
               <button type="button" className={footerLinkClass} aria-haspopup="dialog" onClick={event => setAddStationTrigger(event.currentTarget)}>
                 {t('nav_add_your_station', currentLanguage === 'tr' ? 'Radyonu Ekle' : 'Add Your Radio')}

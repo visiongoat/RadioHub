@@ -11,7 +11,7 @@ import {
 /** Editorial availability is independent of station DB and language quality gates. */
 export function buildBlogSitemap(): string {
   const origin = "https://themegaradio.com";
-  const urls = BLOG_LOCALES.flatMap((locale) =>
+  const urls = BLOG_LOCALES.filter(locale => blogIdsForLocale(locale).length).flatMap((locale) =>
     [undefined, ...blogIdsForLocale(locale)].map((id) => {
       const alternates = blogAlternates(id).map(
         ({ hreflang, url }) =>

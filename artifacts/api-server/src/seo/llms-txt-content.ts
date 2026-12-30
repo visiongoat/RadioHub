@@ -118,10 +118,10 @@ export function renderLlmsTxtBody(
     lines.push('');
   }
 
-  section(text.sections.guides);
-  link(text.labels.blog, baseUrl + blogPath(locale as BlogLocale));
-  if (blog) {
-    const available = new Set(blogIdsForLocale(locale as BlogLocale));
+  const available = new Set(blogIdsForLocale(locale as BlogLocale));
+  if (available.size && blog?.articles.length) {
+    section(text.sections.guides);
+    link(text.labels.blog, baseUrl + blogPath(locale as BlogLocale));
     const core = blog.articles.filter(article => available.has(article.id) && isCoreBlogId(article.id));
     const market = blog.articles.filter(article => available.has(article.id) && !isCoreBlogId(article.id)).slice(0, 4);
     for (const article of [...core, ...market]) {
@@ -129,8 +129,8 @@ export function renderLlmsTxtBody(
         : locale === 'en' && article.id === 'listen-to-radio-online' ? 'Listen to Radio Online' : article.title;
       link(label, baseUrl + blogPath(locale as BlogLocale, article.id), article.description);
     }
+    lines.push('');
   }
-  lines.push('');
 
   section(text.sections.policies);
   for (const [label, path] of [

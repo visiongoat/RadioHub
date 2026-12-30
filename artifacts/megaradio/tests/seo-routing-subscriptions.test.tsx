@@ -168,12 +168,12 @@ it('an explicit language choice for an absent blog edition goes to its index wit
   expect(view.container.querySelector('a')).toBe(existing);
 });
 
-it('core blog translations preserve their real article identity and fragment', async () => {
+it('a withdrawn core article loses its slug and fragment on explicit language change', async () => {
   window.history.replaceState({}, '', '/de/blog/radio-data-usage#section-2');
   mount(1);
   await act(async () => { routing.changeLanguage('en'); });
-  expect(window.location.pathname).toBe('/en/blog/radio-data-usage');
-  expect(window.location.hash).toBe('#section-2');
+  expect(window.location.pathname).toBe('/en/blog');
+  expect(window.location.hash).toBe('');
 });
 
 it('blocked Safari preferences do not break URLs or cause repeated automatic reads', () => {
