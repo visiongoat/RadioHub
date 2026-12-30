@@ -65,6 +65,9 @@ export class PerformanceCache {
   private translationsCache: NodeCache;
   private seoHtmlCache: NodeCache; 
   private pageDataCache: NodeCache;
+  // Do not repopulate invalidated entries from a render still in flight.
+  private seoGeneration = 0;
+  get seoCacheGeneration() { return this.seoGeneration; }
   private quickCache: NodeCache;
   private recency = new WeakMap<NodeCache, Map<string, true>>();
 
@@ -330,6 +333,7 @@ export class PerformanceCache {
   }
   
   clearSeoCaches(): { seoHtmlCleared: number; pageDataCleared: number } {
+    this.seoGeneration++;
     const seoHtmlCount = this.seoHtmlCache.keys().length;
     const pageDataCount = this.pageDataCache.keys().length;
     

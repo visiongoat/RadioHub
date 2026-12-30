@@ -1,10 +1,12 @@
+import { isSafeStationDetailSlug } from './station-address';
+export { isSafeStationDetailSlug };
 // SEO Configuration for multilingual support
+import { genreDisplayName } from './genreLocalization';
 import { buildTemplateDescription } from './station-description-template';
-import { getStationInformationCopy, isStationInformationPage } from './station-page-copy';
+import { getStationPageCopy, getStationInformationCopy, isStationInformationPage } from './station-page-copy';
 import { reverseTranslateUrl, resolveRetiredLocalePath, URL_TRANSLATIONS } from './url-translations';
 import { buildDirectoryIndexSeo } from './directory-index-seo';
 import { normalizePublicStationLogoUrl } from './station-logo-url';
-import { resolveFaqPageText } from './faq-schema';
 import { buildHomeSeo } from './home-seo-templates';
 
 /**
@@ -234,13 +236,6 @@ export function getRetiredLocaleFromPath(pathname: string): string | undefined {
   const locale = SEO_LANGUAGES.some(lang => lang.enabled && lang.code === code) ? code : COUNTRY_TO_LANGUAGE[code];
   return locale && !isActiveUiLanguage(locale) && URL_TRANSLATIONS[locale]
     && SEO_LANGUAGES.some(lang => lang.enabled && lang.code === locale) ? locale : undefined;
-}
-
-/** English detail destinations must not become A-Z directories or new paths. */
-export function isSafeStationDetailSlug(slug: unknown): slug is string {
-  return typeof slug === 'string' && slug.length > 0 && slug === slug.trim()
-    && !/[\\/?#%\s\u0000-\u001f\u007f-\u009f]/u.test(slug)
-    && slug !== '.' && slug !== '..' && !/^(?:[a-z]|0-9)$/.test(slug);
 }
 
 export const GENRE_STATIONS_PAGE_SIZE = 15;
@@ -1604,16 +1599,28 @@ export interface SeoMetaTags {
   hreflangs?: Array<{ lang: string; url: string; hreflang: string }>;
 }
 
+// The provider's state field may be a region, city, placeholder or a URL.
+// Only expose a short place label, never infer a location from the visitor.
+function stationPlace(station: any, language: string) {
+  const country = getStationCountryName(station, language);
+  const local = typeof station.state === 'string' ? station.state.trim().replace(/\s+/g,' ') : '';
+  if (!country || !/^[\p{L}][\p{L}\p{M} .’'-]{1,34}$/u.test(local)
+      || /^(unknown|worldwide|global|national|none|null|undefined|online|internet|n\.?a\.?|xx|zz)$/i.test(local)
+      || /\.\S/.test(local) || [country, station.country, station.countryCode, station.name]
+        .some(value => String(value).trim().toLowerCase() === local.toLowerCase())) return country;
+  return local + ', ' + country;
+}
+
 // Helper function to generate localized station title with unique formatting per language
 export function generateLocalizedStationTitle(station: any, language: string, translations: Record<string, string>): string {
   if (isStationInformationPage(station)) return getStationInformationCopy(language, station.name).title;
-  const stationName = station.name;
-  
+  const stationName = String(station.name || '').trim().replace(/\s+/g, ' ');
+
   // Use native country name based on language
-  const nativeCountry = getStationCountryName(station, language) || null;
+  const nativeCountry = stationPlace(station, language);
   
   // Catalogue country is a qualifier, not a claim about broadcast origin.
-  const countryPart = nativeCountry ? ` — ${nativeCountry}` : '';
+  const countryPart = nativeCountry ? ` (${nativeCountry})` : '';
   
   // Use DB key 'seo_listen_live_online' for "Listen Live" text, with a
   // per-language hardcoded fallback. The DB keys are not guaranteed-seeded, so without this map the
@@ -1640,88 +1647,23 @@ export function generateLocalizedStationTitle(station: any, language: string, tr
   // Use database translation for the page title format, fallback to default
   const pageTitle = translations['radio_playing_page.title'] || '{station_name}{country_part} — {listen_live}';
   
-  // Replace placeholders with actual values (handle both lowercase and uppercase)
-  let title = pageTitle
-    .replace(/{STATION_NAME}|{station_name}/g, stationName)
-    .replace(/{COUNTRY_PART}|{country_part}/g, countryPart)
-    .replace(/{LISTEN_LIVE}|{listen_live}/g, listenLiveText);
-  
-  return title;
+  // Substitute once. Names may contain dollar signs or literal braces.
+  const values: Record<string, string> = { station_name: stationName, country_part: countryPart, listen_live: listenLiveText };
+  return pageTitle.replace(/{(station_name|country_part|listen_live)}/gi, (_, key) => values[key.toLowerCase()]);
 }
 
-// ENHANCED Helper function to generate language-specific station description (FULL version for frontend)
-// Priority: (1) AI-generated custom description, (2) Fallback to template
-// 2-sentence structure for fallback: (1) Hook with station + location + format, (2) Amplify with details
+// Preserve the full local editorial description for social cards. Never
+// synthesize a sentence out of translated fragments with English defaults.
 export function getLocalizedStationDescription(station: any, language: string, translations: Record<string, string>): string {
-  // PRIORITY 1: Use AI-generated custom description if available
-  if (station.descriptions && station.descriptions[language]) {
-    const desc = station.descriptions[language];
-    // Handle new object format {full, meta}
-    if (typeof desc === 'object' && typeof desc.full === 'string' && desc.full.trim()) {
-      // Strip placeholder text if present
-      let fullDesc = desc.full.replace(/^\[FULL DESCRIPTION - 200-300 words\]\s*/i, '').trim();
-      return fullDesc;
-    }
-    // Handle old string format
-    if (typeof desc === 'string' && desc.trim()) {
-      // Strip placeholder text if present
-      let strDesc = desc.replace(/^\[FULL DESCRIPTION - 200-300 words\]\s*/i, '').replace(/^\[SEO META - 155-160 characters\]\s*/i, '').trim();
-      return strDesc;
-    }
-  }
-  
   if (isStationInformationPage(station)) return getStationInformationCopy(language, station.name).description;
-  if (language === 'en') return buildTemplateDescription({ ...station, country: getStationCountryName(station, language) }).full;
-
-  // FALLBACK: Generate template-based description
-  const parts: string[] = [];
-  
-  // Sentence 1: Hook - Station + Location + Primary Action
-  const listenLive = translations['listen_live'] || 'Listen live';
-  const freeStream = translations['free_stream'] || 'free online';
-  
-  let sentence1 = `${listenLive} ${station.name}`;
-  
-  const nativeCountry = getStationCountryName(station, language);
-  if (nativeCountry) sentence1 += ` — ${nativeCountry}`;
-  
-  // Add language if available
-  if (station.language && station.language !== 'unknown') {
-    const inLanguage = translations['in_language'] || 'in';
-    sentence1 += ` ${inLanguage} ${station.language}`;
+  const entry = station.descriptions?.[language];
+  const full = cleanStoredStationFullDescription(typeof entry === 'string'
+    ? cleanStoredStationMetaDescription(entry) : entry?.full);
+  if (full && !hasImportDebris(full) && !englishCopy(station, language, full)) return full;
+  if (language === 'en' && !cleanStoredStationMetaDescription(entry?.meta)) {
+    return buildTemplateDescription({ ...station, country: getStationCountryName(station, language) }).full;
   }
-  
-  sentence1 += ` ${freeStream}.`;
-  parts.push(sentence1);
-  
-  // Sentence 2: Amplification - Genres + Quality + Engagement
-  const sentence2Parts: string[] = [];
-  
-  // Add genres
-  if (station.tags) {
-    const genres = station.tags.split(',').slice(0, 3).join(', ');
-    sentence2Parts.push(genres);
-  }
-  
-  // Add quality indicator
-  if (station.bitrate && station.bitrate >= 128) {
-    const highQuality = translations['high_quality_stream'] || 'high quality audio';
-    sentence2Parts.push(highQuality);
-  }
-  
-  // Add popularity if votes exist
-  if (station.votes && station.votes > 1000) {
-    const topRated = translations['top_rated'] || 'top rated';
-    sentence2Parts.push(topRated);
-  }
-  
-  if (sentence2Parts.length > 0) {
-    const featuring = translations['featuring'] || 'Featuring';
-    const internetRadio = translations['internet_radio'] || 'internet radio station';
-    parts.push(`${featuring} ${sentence2Parts.join(', ')} ${internetRadio}.`);
-  }
-  
-  return parts.join(' ');
+  return getStationMetaDescription(station, language, translations);
 }
 
 function cleanStoredStationMetaDescription(value: unknown): string {
@@ -1739,6 +1681,20 @@ function cleanStoredStationFullDescription(value: unknown): string {
     .trim() : '';
 }
 
+// Suppress import instructions, technical stream labels and known sales
+// boilerplate in head tags only. Never edit the catalogue or a reviewed page.
+function hasImportDebris(text: string) {
+  return /(?:^\[[^\]]{0,85}(?:DESCRIPTION|TRANSLATED|SEO META|chars|characters)[^\]]*\]|<[^>]+>|\{\{|https?:\/\/|\|\s*(?:mp3|aac|ogg|flac)\b|yüksek ses kalitesi için doğru adres|çeşitliliği ve ses kalitesini yaşayın|en iyi radyo istasyonu[.!]|high-quality sound and exciting content)/iu.test(text);
+}
+
+function englishCopy(station: any, language: string, value: string) {
+  if (language === 'en' || !value || isStationIdentityOnly(value,station.name)) return false;
+  const en = station.descriptions?.en;
+  const same = (v: string) => v.replace(/\s+/g,' ').toLowerCase();
+  return [cleanStoredStationMetaDescription(en?.meta), cleanStoredStationFullDescription(typeof en === 'string' ? en : en?.full)]
+    .some(source => !!source && same(source) === same(value));
+}
+
 // A name/brand can legitimately be identical in every language. Do not
 // interpret those identity-only values as an untranslated English sentence.
 function isStationIdentityOnly(value: string, stationName: unknown): boolean {
@@ -1749,105 +1705,58 @@ function isStationIdentityOnly(value: string, stationName: unknown): boolean {
   return Boolean(normalized) && [name, brand, name + brand, brand + name].includes(normalized);
 }
 
-// NEW: Helper function to extract META description specifically for SEO meta tags
-// Returns 155-160 character meta description from AI-generated content
-// PRIORITY: AI description > database translation (trending_no_stations_message) > generic fallback
 export function getStationMetaDescription(station: any, language: string, translations: Record<string, string>): string {
-  if (isStationInformationPage(station)) return getStationInformationCopy(language, station.name).description;
-  // PRIORITY 1: Use AI-generated meta description if available
-  if (station.descriptions && station.descriptions[language]) {
-    const desc = station.descriptions[language];
-    // Handle new object format {full, meta}
-    if (typeof desc === 'object') {
-      const metaDesc = cleanStoredStationMetaDescription(desc.meta);
-      const fullDesc = cleanStoredStationFullDescription(desc.full);
-      if (metaDesc) {
-        const english = station.descriptions.en;
-        const englishMeta = cleanStoredStationMetaDescription(english?.meta);
-        const englishFull = cleanStoredStationFullDescription(typeof english === 'string' ? english : english?.full);
-        const comparableFull = (value: string) => value.replace(/\s+/g, ' ').toLowerCase();
-        // Some imported translations contain localized full copy but retain
-        // the English meta verbatim. Use the existing localized full fallback
-        // only for that exact match, never rewrite stored/admin SEO metadata.
-        // Full-copy language quality remains a separate editorial concern.
-        if (language !== 'en' && metaDesc === englishMeta && fullDesc &&
-            comparableFull(fullDesc) !== comparableFull(englishFull) &&
-            !isStationIdentityOnly(metaDesc, station.name) &&
-            !isStationIdentityOnly(fullDesc, station.name)) {
-          return truncateAtWordBoundary(fullDesc, 145);
-        }
-        return metaDesc;
-      }
-      // Empty or malformed meta must not hide an available full description.
-      if (fullDesc) return truncateAtWordBoundary(fullDesc, 145);
-    }
-    // Handle old string format - truncate to meta description length
-    if (typeof desc === 'string') {
-      const strDesc = cleanStoredStationFullDescription(cleanStoredStationMetaDescription(desc));
-      if (strDesc) return truncateAtWordBoundary(strDesc, 145);
-    }
-  }
-  
-  if (language === 'en') return buildTemplateDescription({ ...station, country: getStationCountryName(station, language) }).meta;
+  return resolveStationMetaDescription(station, language, translations).text;
+}
 
-  // PRIORITY 2: Use database translation (default_station_about) with station name
-  // This key contains the localized "currently listening to" template for each language
-  // Falls back to trending_no_stations_message if default_station_about not found
-  let dbFallbackTemplate = translations['default_station_about'] || translations['trending_no_stations_message'];
-  if (dbFallbackTemplate) {
-    // Replace placeholder patterns with actual station name
-    let metaDesc = dbFallbackTemplate
-      .replace('{station_name}', station.name)
-      .replace('${station.name}', station.name)
-      .replace('{STATION_NAME}', station.name)
-      .replace('{station}', station.name);
-    return truncateAtWordBoundary(metaDesc, 145);
+// The editor reports the exact branch used by SSR without writing computed text back to the catalogue.
+export function resolveStationMetaDescription(station: any, language: string, translations: Record<string, string>) {
+  if (isStationInformationPage(station)) return {
+    text: getStationInformationCopy(language, station.name).description, source: 'information',
+  };
+  const entry = station.descriptions?.[language];
+  const meta = cleanStoredStationMetaDescription(entry?.meta);
+  const full = cleanStoredStationFullDescription(typeof entry === 'string'
+    ? cleanStoredStationMetaDescription(entry) : entry?.full);
+  if (meta && !hasImportDebris(meta) && !englishCopy(station, language, meta)) {
+    return { text: meta, source: 'meta' };
   }
-  
-  // FALLBACK 3: Generic template-based description (Bing SEO: target 130-145 chars).
-  // Adds genre tags + free streaming + multi-device language so even AI-less stations
-  // produce a Bing-acceptable description length.
-  const stationName = station.name;
-  const nativeCountry = getStationCountryName(station, language) || null;
-  const listenLive = translations['listen_live'] || 'Listen live';
-  const onlineWord = translations['online'] || 'online';
-  const freeStreaming = translations['free_streaming'] || 'Free live streaming';
-  const onMegaRadio = translations['on_mega_radio'] || 'on Mega Radio';
-  const desktopMobile = translations['desktop_and_mobile'] || 'desktop and mobile';
-
-  // Genre fragment from station tags
-  let genreFragment = '';
-  if (station.tags && typeof station.tags === 'string') {
-    const topTags = station.tags.split(',').map((t: string) => t.trim()).filter(Boolean).slice(0, 3);
-    if (topTags.length > 0) {
-      genreFragment = ` — ${topTags.join(', ')}`;
+  if (full && !hasImportDebris(full) && !englishCopy(station, language, full) &&
+      !isStationIdentityOnly(full, station.name)) {
+    return { text: truncateAtWordBoundary(full, 145), source: 'full' };
+  }
+  if (meta || full) {
+    const place = stationPlace(station, language);
+    const identity = String(station.name || '').trim() + (place ? ' (' + place + ')' : '');
+    const intro = getStationPageCopy(language).intro.replace('{station_name}', () => identity);
+    const labels = new Set<string>();
+    for (const raw of String(station.tags || '').split(',').slice(0, 8)) {
+      const slug = raw.trim().toLowerCase();
+      if (!/^[a-z0-9-]{2,28}$/.test(slug)) continue;
+      const label = genreDisplayName({slug}, language);
+      if (label && label !== slug) labels.add(label);
+      if (labels.size >= 2) break;
     }
+    const genres = [...labels].join(' · ');
+    return { text: genres ? intro + ' ' + genres : intro, source: 'fallback' };
+  }
+  const country = getStationCountryName(station, language);
+  if (language === 'en') {
+    const meta = buildTemplateDescription({ ...station, country }).meta;
+    if (meta) return { text: meta, source: 'fallback' };
   }
 
-  let metaDesc = `${listenLive} ${stationName}${genreFragment}`;
-  if (nativeCountry) {
-    metaDesc += ` — ${nativeCountry}`;
-  }
-  metaDesc += ` ${onlineWord}. ${freeStreaming} ${onMegaRadio} — ${desktopMobile}.`;
-
-  // Bing SEO: enforce 130–145 char window (≤1000 px ≈ Sebility / Yandex limit).
-  // Pad with localized brand-safe clauses when short station name + missing
-  // country/tags leave us under the floor. Padding clauses pull from the same
-  // language's translation map so we never mix English padding into a non-English
-  // description (the previous "Listen free on Mega Radio — 60" bug).
-  const MIN_LEN = 130;
-  const MAX_LEN = 145;
-  if (metaDesc.length < MIN_LEN) {
-    const padClauses = [
-      ` 60,000+ ${translations['stations'] || 'stations'} ${translations['from'] || 'from'} 120+ ${translations['countries'] || 'countries'}.`,
-      ` ${translations['twenty_four_seven'] || '24/7 live streaming'}.`,
-    ];
-    for (const clause of padClauses) {
-      if (metaDesc.length >= MIN_LEN) break;
-      metaDesc += clause;
-    }
-  }
-  return truncateAtWordBoundary(metaDesc, MAX_LEN);
+  // Never reuse an empty trending-list message or pad a missing description
+  // with unrelated English marketing copy. Only a station template fits here.
+  const nameToken = /\{station_name\}|\$\{station\.name\}|\{station\}/gi;
+  const localTemplate = translations.default_station_about?.trim();
+  // Older auto-seeded copy ends with a network-wide '120+ countries'
+  // claim. Use the localized station intro with its country instead.
+  const useTemplate = localTemplate && !/120\s*\+/.test(localTemplate) && localTemplate.match(nameToken);
+  const template = useTemplate ? localTemplate : getStationPageCopy(language).intro;
+  const name = String(station.name || '').trim();
+  const identity = country && !useTemplate ? name + ' (' + country + ')' : name;
+  return { text: truncateAtWordBoundary(template.replace(nameToken, () => identity), 145), source: 'fallback' };
 }
 
 // Helper function to check if a language has complete SEO translations for stations
@@ -2219,10 +2128,6 @@ export function generateSeoTags(
     contact_page_description: 'Contact the Mega Radio team for support, feedback, partnership inquiries, or station submissions. We are here to help with your free radio streaming experience.',
     privacy_page_description: 'Read the Mega Radio privacy policy to learn how we collect, use, and protect your personal data while you stream 60,000+ free radio stations from 120+ countries.',
     terms_page_description: 'Read the Mega Radio Terms and Conditions covering service usage, account rules, intellectual property, and listener responsibilities for free online radio streaming.',
-    search_page_title: 'Search Radio Stations — Find Live Radio by Name, Genre or Country | Mega Radio',
-    search_page_description: 'Search 60,000+ live radio stations from 120+ countries on Mega Radio. Find your favourite station by name, genre, language, or country and listen free online.',
-    faq_page_title: 'Radio Streaming FAQ — Common Questions about Online Radio | Mega Radio',
-    faq_page_description: 'Frequently asked questions about Mega Radio: how to listen to online radio, supported devices, free streaming, mobile apps, station coverage, and account help.',
   };
   const getTranslation = (key: string): string => {
     const val = translations[key]?.trim();
@@ -2274,24 +2179,6 @@ export function generateSeoTags(
       ogDescription: regionIndexSeo.description,
       twitterTitle: regionIndexSeo.title,
       twitterDescription: regionIndexSeo.description
-    },
-    search: {
-      title: getTranslation('search_page_title'),
-      description: getTranslation('search_page_description'),
-      keywords: 'radio search, find radio stations, search live radio, online radio search',
-      ogType: 'website',
-      twitterTitle: getTranslation('search_page_title'),
-      twitterDescription: getTranslation('search_page_description'),
-      // Search result pages should not be indexed (Google guidance) but should be crawlable
-      robots: 'noindex, follow'
-    },
-    faq: {
-      title: resolveFaqPageText(language, translations).title,
-      description: resolveFaqPageText(language, translations).description,
-      keywords: 'mega radio faq, online radio help, internet radio questions, free radio streaming faq',
-      ogType: 'website',
-      twitterTitle: resolveFaqPageText(language, translations).title,
-      twitterDescription: resolveFaqPageText(language, translations).description
     },
     station: {
       // Dynamic station page SEO with language-specific content for uniqueness

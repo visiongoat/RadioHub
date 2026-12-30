@@ -89,26 +89,19 @@ for (const language of ACTIVE_SITEMAP_LANGUAGES) {
     assert.equal(publicPoolReads, 0, 'personal pages do not substitute a public list');
   });
 
-  test(`${language}: anonymous public recommendations are indexable with localized canonical content and alternates`, async () => {
+  test(`${language}: retired routes never load discovery or advertise a canonical`, async () => {
     metadata = { noIndex: false };
-    const path = buildLocalizedUrl('/recommendations', language, undefined, urlMap);
-    for (let pass = 0; pass < 2; pass++) {
+    for (const root of ['/recommendations', '/search']) {
+      const path = buildLocalizedUrl(root, language, undefined, urlMap);
       const page = await renderer.renderStaticPage(path, origin);
-      assert.equal(page.pageData.pageType, 'recommendations');
-      assert.notEqual(page.seoTags.noIndex, true);
-      assert.equal(page.seoTags.robots, 'index, follow');
-      assert.equal(page.seoTags.canonical, origin + path);
-      assert.ok(page.seoTags.hreflangs.some((entry: any) => entry.lang === language && entry.url === origin + path));
-      assert.equal(page.pageData.stationDbError, undefined);
-      assert.match(renderBody(page), /Public Radio/);
-      assert.ok(renderBody(page).includes(buildLocalizedUrl('/station/public-radio', language, undefined, urlMap)));
-      const head = renderer.generateHtmlHead(page.seoTags, language, page.translations,
-        page.cleanPath, undefined, page.urlTranslations, page.pageData);
-      assert.match(head, /<meta name="robots" content="index, follow">/);
-      assert.match(head, /<link rel="alternate" hreflang=/);
+      assert.equal(page.pageData.pageType, 'retired');
+      assert.equal(page.pageData.notFound, true);
+      assert.equal(page.seoTags.noIndex, true);
+      assert.equal(page.seoTags.canonical, undefined);
+      assert.deepEqual(page.seoTags.hreflangs, []);
     }
     assert.equal(unexpectedReads, 0);
-    assert.equal(publicPoolReads, 1, 'cache hits reuse the public list, without real database fallback');
+    assert.equal(publicPoolReads, 0);
   });
 }
 

@@ -1,3 +1,4 @@
+import { stationAddress } from '@workspace/seo-shared/station-address';
 import { genreDisplayName } from '@workspace/seo-shared/genre-localization';
 import { generateSeoTags, getLanguageFromPath, getRetiredLocaleFromPath, isSafeStationDetailSlug, DEFAULT_LANGUAGE, generateLanguageUrls, COUNTRY_TO_LANGUAGE, CODE_TO_COUNTRY, SEO_LANGUAGES, MAX_GENRE_DIRECTORY_PAGE, generateLocalizedStationTitle, truncateAtWordBoundary, normalizeSeoTitle, LOCALIZED_FLAG_WORD, getStationCountryName, getStationCountryQuery } from '@workspace/seo-shared/seo-config';
 import { buildDirectoryIndexSeo } from '@workspace/seo-shared/directory-index-seo';
@@ -85,6 +86,7 @@ const PRIVATE_PAGE_ROOTS = new Set([
 ]);
 
 type LeanSeoMetadataDoc = Record<string, any>;
+import { type PageCopy, type PageId, matchManagedPage, pageKey, renderPageCopy, validatePageCopy } from '@workspace/seo-shared/page-editor';
 import { performanceCache } from './performance-cache';
 import { logger } from './utils/logger';
 import { URL_TRANSLATIONS } from '@workspace/seo-shared/url-translations';
@@ -93,12 +95,12 @@ import { trackOperation } from './utils/operation-tracker';
 import { isJunkStation } from './seo/junk-station-rules';
 import { buildGenreSeo } from '@workspace/seo-shared/genre-seo-templates';
 import { buildCountrySeo, buildRegionSeo } from '@workspace/seo-shared/region-seo-templates';
-import { buildSearchSeo } from '@workspace/seo-shared/search-seo-templates';
+import { renderHomeFaqBody } from './seo/home-faq-body';
+import { renderHomeStationGuideBody } from './seo/home-station-guide-body';
+import { isRetiredDiscoveryPage } from '@workspace/seo-shared/retired-pages';
 import { buildLegalSeo } from '@workspace/seo-shared/legal-seo-templates';
 import { buildStaticPageSeo } from '@workspace/seo-shared/static-page-seo-templates';
 import { renderStaticInformationBody } from './seo/static-information-body';
-import { renderHomeFaqBody } from './seo/home-faq-body';
-import { renderHomeStationGuideBody } from './seo/home-station-guide-body';
 import { buildHomeSeo } from '@workspace/seo-shared/home-seo-templates';
 import { getHomeHeroCopy } from '@workspace/seo-shared/home-hero-copy';
 import { buildCommunityPageSeo } from '@workspace/seo-shared/community-page-seo-templates';
@@ -244,6 +246,8 @@ import {
   isExactCountryPagePath,
 } from './seo/url-helpers';
 
+type TemplatePreview = { id: PageId; copy?: PageCopy };
+
 export class SeoRenderer {
   
   async getTranslationsForLanguage(language: string, signal?: AbortSignal): Promise<Record<string, string>> {
@@ -272,12 +276,12 @@ export class SeoRenderer {
    * Fetch custom SEO metadata from database for a specific page
    * Returns null if no published metadata exists
    */
-  async getCustomSeoMetadata(pageType: string, routeKey: string, language: string, signal?: AbortSignal): Promise<any | null> {
+  async getCustomSeoMetadata(pageType: string, routeKey: string, language: string, signal?: AbortSignal, templateKeys: string[] = []): Promise<any | null> {
     try {
       const metadata = await withSignal<LeanSeoMetadataDoc | null>(
         pgSeoMetadata({
           pageType,routeKey: routeKey || '',language,status:'published',
-        }, SSR_METADATA_READER),
+        }, SSR_METADATA_READER, templateKeys),
         signal,
       );
       
@@ -300,10 +304,16 @@ export class SeoRenderer {
     if (customMetadata.description) baseSeoTags.description = customMetadata.description;
     if (customMetadata.ogTitle) baseSeoTags.ogTitle = customMetadata.ogTitle;
     if (customMetadata.ogDescription) baseSeoTags.ogDescription = customMetadata.ogDescription;
-    if (customMetadata.ogImageUrl) baseSeoTags.ogImage = customMetadata.ogImageUrl;
+    if (customMetadata.ogImageUrl) {
+      baseSeoTags.ogImage = customMetadata.ogImageUrl;
+      baseSeoTags.customOgImage = true;
+    }
     if (customMetadata.twitterTitle) baseSeoTags.twitterTitle = customMetadata.twitterTitle;
     if (customMetadata.twitterDescription) baseSeoTags.twitterDescription = customMetadata.twitterDescription;
-    if (customMetadata.twitterImageUrl) baseSeoTags.twitterImage = customMetadata.twitterImageUrl;
+    if (customMetadata.twitterImageUrl) {
+      baseSeoTags.twitterImage = customMetadata.twitterImageUrl;
+      baseSeoTags.customTwitterImage = true;
+    }
     if (customMetadata.canonicalUrl) {
       // S11 FIX (2026-05-08): admin-supplied canonical can be relative
       // ("/en/about"), absolute on a different host, or missing scheme.
@@ -349,7 +359,7 @@ export class SeoRenderer {
     };
   }
   
-  async renderStaticPage(url: string, domain: string = '', preferredLanguage?: string): Promise<StaticPageData> {
+  async renderStaticPage(url: string, domain: string = '', preferredLanguage?: string, preview?: TemplatePreview): Promise<StaticPageData> {
     if (seoRenderActive >= SEO_RENDER_MAX_CONCURRENT || eventLoopLagMs > EVENT_LOOP_LAG_THRESHOLD_MS) {
       seoRenderRejected++;
       logger.log(`⚠️ SEO render rejected (active=${seoRenderActive}, lag=${eventLoopLagMs}ms, rejected=${seoRenderRejected}): ${url}`);
@@ -364,7 +374,7 @@ export class SeoRenderer {
     try {
       const result = await Promise.race([
         withSeoReadDeadline({ expiresAt: Date.now() + SEO_RENDER_TIMEOUT_MS, signal: abortController.signal },
-          () => withPublicStationDeadline(() => this._doRenderStaticPage(url, domain, preferredLanguage, abortController.signal))),
+          () => withPublicStationDeadline(() => this._doRenderStaticPage(url, domain, preferredLanguage, abortController.signal, preview))),
         new Promise<never>((_, reject) => {
           timerId = setTimeout(() => {
             abortController.abort();
@@ -386,7 +396,8 @@ export class SeoRenderer {
     }
   }
 
-  private async _doRenderStaticPage(url: string, domain: string = '', preferredLanguage?: string, signal?: AbortSignal): Promise<StaticPageData> {
+  private async _doRenderStaticPage(url: string, domain: string = '', preferredLanguage?: string, signal?: AbortSignal, preview?: TemplatePreview): Promise<StaticPageData> {
+    const generation = performanceCache.seoCacheGeneration;
     return trackOperation('seo-render', async () => {
     if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
     const cleanUrl = url.split('?')[0].split('#')[0];
@@ -395,6 +406,11 @@ export class SeoRenderer {
 
     // Get language from URL path, but prefer user's stored preference if available
     let { language, cleanPath } = resolveBareDiscoveryPath(cleanUrl) || getLanguageFromPath(cleanUrl);
+    if (isRetiredDiscoveryPage(cleanUrl)) {
+      return { language, cleanPath, translations: {}, urlTranslations: new Map(),
+        seoTags: { title: '410 | MegaRadio', robots: 'noindex, follow', noIndex: true, hreflangs: [] },
+        pageData: { pageType: 'retired', notFound: true, httpNotFound: true } };
+    }
     // Editorial URLs own their locale. A preference cookie must not substitute
     // another language at a crawlable, self-canonical article URL. No DB reads
     // are needed to render these versioned articles.
@@ -421,10 +437,10 @@ export class SeoRenderer {
         pageData: { pageType: 'stations', notFound: true, httpNotFound: true } };
     }
     
-    // CRITICAL: Language/Country separation
-    // If user has a stored language preference (from cookie), use that instead of country-derived language
-    // This ensures a Turkish user viewing /de/ sees Turkish UI, not German
-    if (!retiredLocale && !legacyGuideCandidate && preferredLanguage && preferredLanguage.toLowerCase() !== language.toLowerCase()) {
+    // Explicit language prefixes own their public content, including when
+    // the same two letters also identify a country.
+    const explicitLocale = SEO_LANGUAGES.some(l => l.enabled && l.code === cleanUrl.split('/')[1]?.toLowerCase());
+    if (!explicitLocale && !retiredLocale && !legacyGuideCandidate && preferredLanguage && preferredLanguage.toLowerCase() !== language.toLowerCase()) {
       // Validate the preferred language is enabled (case-insensitive comparison for hyphenated codes like pt-BR)
       const normalizedPref = preferredLanguage.toLowerCase();
       const matchedLang = SEO_LANGUAGES.find(l => l.code.toLowerCase() === normalizedPref && l.enabled);
@@ -459,7 +475,7 @@ export class SeoRenderer {
     
     // Check cache for complete page data first
     // A published guide must never mask a newly assigned native or alias owner.
-    const cachedPageData = legacyGuideCandidate ? undefined : performanceCache.getPageData(cacheKey);
+    const cachedPageData = preview || legacyGuideCandidate ? undefined : performanceCache.getPageData(cacheKey);
     if (cachedPageData) {
       return cachedPageData;
     }
@@ -480,7 +496,7 @@ export class SeoRenderer {
     if (urlParts.length > 0) {
       const firstSegment = urlParts[0].toLowerCase();
       // Check if first segment is a country code
-      if (!retiredLocale && COUNTRY_TO_LANGUAGE[firstSegment]) {
+      if (!explicitLocale && !retiredLocale && COUNTRY_TO_LANGUAGE[firstSegment]) {
         countryCode = firstSegment;
         // DO NOT override actualLanguage here - language was already determined above
         // (either from path translation or preferredLanguage cookie)
@@ -1070,11 +1086,11 @@ export class SeoRenderer {
       // and fell through to the home bucket, producing duplicate-title
       // audit errors (every locale's /users page reused meta_title).
       pageType = 'users';
-    } else if (cleanPath === '/recommendations' || cleanPath === '/trending') {
+    } else if (cleanPath === '/trending') {
       pageType = cleanPath.slice(1);
       try {
         additionalData.popularStations = await withSignal(
-          loadPublicDiscoveryStations(pageType as 'trending' | 'recommendations'), signal);
+          loadPublicDiscoveryStations('trending'), signal);
       } catch (error: any) {
         if (error?.name === 'AbortError' || signal?.aborted) throw error;
         additionalData.hubReadFailed = true;
@@ -1351,10 +1367,6 @@ export class SeoRenderer {
       pageType = 'terms';
     } else if (cleanPath.startsWith('/privacy-policy') || cleanPath.startsWith('/pages/privacy-policy')) {
       pageType = 'privacy';
-    } else if (cleanPath.startsWith('/search')) {
-      pageType = 'search';
-    } else if (cleanPath.startsWith('/faq')) {
-      pageType = 'faq';
     } else if (cleanPath === '/' || cleanPath === '') {
       pageType = 'home';
       // Independent reads: taxonomy must not wait behind the station query.
@@ -1723,7 +1735,6 @@ export class SeoRenderer {
       'privacy': 'static',
       'applications': 'static',
       'tv': 'static',
-      'search': 'static',
       'faq': 'static'
     };
     
@@ -1749,15 +1760,49 @@ export class SeoRenderer {
       routeKey = pageType;
     }
     
-    const customMetadata = await this.getCustomSeoMetadata(dbPageType, routeKey, language, signal);
+    const managedId = matchManagedPage(cleanPath, pageType);
+    const broadcasterCode = String(stationData?.countryCode || '').trim().toUpperCase();
+    const keys = managedId ? [pageKey(managedId, language)] : [];
+    if (managedId === 'station' && /^[A-Z]{2}$/.test(broadcasterCode)) {
+      keys.unshift(pageKey(managedId, language, broadcasterCode));
+    }
+    const customMetadata = await this.getCustomSeoMetadata(dbPageType, routeKey, language, signal, keys);
     if (customMetadata) {
       logger.log(`🎯 Using custom SEO metadata for ${dbPageType}/${routeKey}/${language}`);
-      seoTags = this.applyCustomSeoMetadata(seoTags, customMetadata);
+      // Preserve approved editorial text and restrictive flags. A legacy
+      // canonical cannot move one station to another station or locale.
+      seoTags = this.applyCustomSeoMetadata(seoTags, managedId === 'station'
+        ? { ...customMetadata, canonicalUrl: undefined } : customMetadata);
     }
     if (pageType === 'station' && !isStationInformationPage(stationData)) {
       const editorial = getStationEditorial(stationData, language, cleanUrl);
       if (editorial?.kind === 'reviewed') {
         seoTags = applyReviewedStationMetadata(seoTags, editorial, customMetadata);
+      }
+    }
+    // No draft supplied means inspect the actual published result. In
+    // particular, country overrides must win in the global sample picker.
+    const template = (managedId === preview?.id ? preview?.copy : undefined) ?? customMetadata?.pageTemplate;
+    if (managedId && template && !stationNotFound && !additionalData.httpNotFound) {
+      try {
+        const copy = renderPageCopy(validatePageCopy(template, managedId), {
+          title: seoTags.title, description: seoTags.description, language,
+          station_name: stationData?.name || '', slug: stationData?.slug || '',
+          country_code: broadcasterCode || String(additionalData.countryCode || '').toUpperCase(),
+          country: stationData ? getStationCountryName(stationData, language) :
+            additionalData.countryName ? getLocalizedCountryName(additionalData.countryName,language) : broadcasterCode,
+          city: additionalData.cityName || '', genre: additionalData.genreName || '',
+          region: additionalData.regionName ? getLocalizedRegionName(additionalData.regionName,language) : '',
+        });
+        Object.assign(seoTags, {
+          title: copy.title, description: copy.description, keywords: copy.keywords.join(', '),
+          ogTitle: copy.openGraph.title, ogDescription: copy.openGraph.description,
+          twitterTitle: copy.twitter.title, twitterDescription: copy.twitter.description,
+          ...(copy.openGraph.image && {ogImage: copy.openGraph.image, customOgImage: true}),
+          ...(copy.twitter.image && {twitterImage: copy.twitter.image, customTwitterImage: true}),
+        });
+      } catch {
+        logger.error('Ignoring invalid page template for ' + managedId + '/' + language);
       }
     }
     // Legacy admin titles must not promise playback on explicit information pages.
@@ -1804,6 +1849,24 @@ export class SeoRenderer {
       }
     }
 
+    if (managedId === 'station' && stationData?.slug) {
+      // Share the final card across SSR, the SPA metadata endpoint and admin.
+      if (!seoTags.customOgImage) {
+        seoTags.ogImage = (domain || 'https://themegaradio.com') + '/api/og-image/' + encodeURIComponent(stationData.slug);
+      }
+      if (!customMetadata?.twitterImageUrl && !template?.twitter?.image) seoTags.twitterImage = seoTags.ogImage;
+      if (langRedirectUrl) {
+        // A redirected language is not a separate page. Never leak the
+        // initial all-language cluster through a cached SPA response.
+        seoTags.hreflangs = [];
+        seoTags.canonical = new URL(langRedirectUrl, domain || 'https://themegaradio.com').href;
+      }
+      const locales = new Set((seoTags.hreflangs || []).map((entry: {lang: string}) => entry.lang));
+      seoTags.ogLocaleAlternates = (seoTags.ogLocaleAlternates || []).filter(
+        (locale: string) => locales.has(locale.split('_')[0].toLowerCase()));
+    }
+    if (seoTags.canonical) seoTags.ogUrl = seoTags.canonical;
+
     // Only directory links propagate the same href into the React DTO. Other
     // grids retain their existing locale until they have an equivalent contract.
     const stationLinkTargets = pageType === 'stations' && isStationDirectoryPath(cleanPath)
@@ -1834,6 +1897,10 @@ export class SeoRenderer {
       pageData: {
         pageType,
         station: stationData,
+        ...(preview && stationData && { stationOverrides: {
+          title: Boolean(customMetadata?.title),
+          description: Boolean(customMetadata?.description),
+        } }),
         seoTags,
         ...additionalData,
         additionalData,
@@ -1854,7 +1921,10 @@ export class SeoRenderer {
     
     // A failed lookup must be retried on the very next request. Caching its
     // synthetic data kept healthy station URLs unavailable after PG recovered.
-    if (!legacyGuideCandidate && !stationDbErrorFlag && !additionalData.hubReadFailed && !additionalData.httpNotFound) performanceCache.setPageData(cacheKey, pageData);
+    if (generation === performanceCache.seoCacheGeneration && !preview && !legacyGuideCandidate &&
+        !stationDbErrorFlag && !additionalData.hubReadFailed && !additionalData.httpNotFound) {
+      performanceCache.setPageData(cacheKey, pageData);
+    }
     
     return pageData;
     }, url);
@@ -1988,7 +2058,7 @@ export class SeoRenderer {
       baseSeoTags.ogType = 'website';
     }
 
-    if (pageType === 'users' || pageType === 'recommendations' || pageType === 'stations') {
+    if (pageType === 'users' || pageType === 'stations') {
       // 2026-05-12 SEO audit fix: every locale must ship a distinct,
       // localized title + description for these three surfaces.
       // Without this override, /tr/kullanicilar and /tr/tavsiyeler
@@ -2023,7 +2093,7 @@ export class SeoRenderer {
       baseSeoTags.description = copy.description;
       baseSeoTags.ogType = 'website';
     }
-    if (pageType === 'trending' || pageType === 'recommendations') {
+    if (pageType === 'trending') {
       baseSeoTags.ogTitle = baseSeoTags.twitterTitle = baseSeoTags.title;
       baseSeoTags.ogDescription = baseSeoTags.twitterDescription = baseSeoTags.description;
       // Genuine empty lists have no public catalog content to index. Failures
@@ -2065,41 +2135,6 @@ export class SeoRenderer {
       const legalSeo = buildLegalSeo(pageType, language, translations);
       baseSeoTags.title = legalSeo.title;
       baseSeoTags.description = legalSeo.description;
-      baseSeoTags.ogType = 'website';
-    }
-
-    if (pageType === 'search') {
-      // Use multilingual SEO templates (shared/search-seo-templates.ts).
-      // DB translation keys (search_page_title/_description) win when present in
-      // the requested language; otherwise we fall back to the natural per-language
-      // template so non-top-15 languages don't all serve the SAME English title and
-      // description (which Google previously collapsed as duplicates the same way
-      // it did for regions and genres before those were localised).
-      const searchSeo = buildSearchSeo(language, translations);
-      baseSeoTags.title = searchSeo.title;
-      baseSeoTags.description = searchSeo.description;
-      baseSeoTags.keywords = searchSeo.keywords;
-      baseSeoTags.ogType = 'website';
-      // Search result pages should not be indexed (Google guidance) but should be crawlable for links
-      baseSeoTags.robots = 'noindex, follow';
-      // AUDIT FIX (2026-07-02): the meta said noindex but the noIndex FLAG was
-      // never set, so (a) index-web's forceNoIndex didn't fire and the default
-      // `X-Robots-Tag: index, follow` header contradicted the meta on cache
-      // MISS, and (b) the hreflang block below still advertised all qualified
-      // alternates on a noindex page (Google: don't emit alternates for
-      // noindex). Set the flag AND suppress alternates, mirroring the utility-
-      // page branch. The hreflang generation below is skipped via noIndex.
-      baseSeoTags.noIndex = true;
-    }
-
-    if (pageType === 'faq') {
-      const faq = resolveFaqPageText(language, translations);
-      baseSeoTags.title = faq.title;
-      baseSeoTags.description = faq.description;
-      baseSeoTags.ogTitle = faq.title;
-      baseSeoTags.ogDescription = faq.description;
-      baseSeoTags.twitterTitle = faq.title;
-      baseSeoTags.twitterDescription = faq.description;
       baseSeoTags.ogType = 'website';
     }
 
@@ -2435,7 +2470,6 @@ export class SeoRenderer {
       
       case 'users':
       case 'stations':
-      case 'recommendations':
         return deriveH1FromTitle(buildCommunityPageSeo(pageType, language, translations).title);
 
       case 'trending':
@@ -2455,12 +2489,6 @@ export class SeoRenderer {
 
       case 'privacy':
         return deriveH1FromTitle(buildLegalSeo('privacy', language, translations).title);
-
-      case 'search':
-        return buildSearchSeo(language, translations).h1;
-
-      case 'faq':
-        return resolveFaqPageText(language, translations).h1;
 
       default:
         return getLocalizedText('hero_worlds_best_radio') || FALLBACK_TEXTS.hero_worlds_best_radio;
@@ -2590,7 +2618,6 @@ export class SeoRenderer {
                 <li><a href="/${language}/${urlTranslations?.get(`${language}:genres`) || 'genres'}">${this.escapeHtml(getLocalizedText('nav_genres', 'Radio Genres'))}</a></li>
                 <li><a href="/${language}/${urlTranslations?.get(`${language}:regions`) || 'regions'}">${this.escapeHtml(getLocalizedText('nav_regions', 'Radio by Country'))}</a></li>
                 <li><a href="/${language}/${urlTranslations?.get(`${language}:stations`) || 'stations'}">${this.escapeHtml(getLocalizedText('nav_stations', 'All Stations'))}</a></li>
-                <li><a href="/${language}/${urlTranslations?.get(`${language}:recommendations`) || 'recommendations'}">${this.escapeHtml(getLocalizedText('nav_for_you', 'For You'))}</a></li>
                 <li><a href="/${language}/${urlTranslations?.get(`${language}:users`) || 'users'}">${this.escapeHtml(getLocalizedText('nav_users', 'Community'))}</a></li>
               </ul>
             </nav>
@@ -2601,7 +2628,7 @@ export class SeoRenderer {
               <h2>${this.escapeHtml(getLocalizedText('popular_stations', 'Popular Radio Stations'))}</h2>
               <ul class="popular-stations-list">
                 ${additionalData.popularStations.map((station: any) => {
-                  const slug = station.slug || station._id;
+                  const slug = stationAddress(station.slug, station._id);
                   // Prefix-all canonical: /<lang>/<localized-station>/<slug> for ALL languages including English
                   const stationSegment = urlTranslations?.get(`${language}:station`) || 'station';
                   const stationUrl = `/${language}/${stationSegment}/${slug}`;
@@ -2832,7 +2859,7 @@ export class SeoRenderer {
                   const stationSegment =
                     urlTranslations?.get(`${language}:station`) || 'station';
                   const renderItem = (s: any) => {
-                    const slug = s?.slug || s?._id;
+                    const slug = stationAddress(s?.slug, s?._id);
                     if (!slug) return '';
                     const url = `/${language}/${stationSegment}/${slug}`;
                     const name = this.escapeHtml(s?.name || 'Radio Station');
@@ -2936,7 +2963,7 @@ export class SeoRenderer {
               <h2>${this.escapeHtml(getLocalizedText('popular_stations', 'Popular Radio Stations'))}</h2>
               <ul class="popular-stations-list">
                 ${additionalData.popularStations.map((station: any) => {
-                  const slug = station.slug || station._id;
+                  const slug = stationAddress(station.slug, station._id);
                   const stationUrl = buildLocalizedUrl(`/station/${slug}`, language, undefined, urlTranslations);
                   const logo = this.pickLogoUrl(station);
                   const stationName = this.escapeHtml(station.name || 'Radio Station');
@@ -3110,7 +3137,7 @@ export class SeoRenderer {
               <h2>${this.escapeHtml(getLocalizedText('popular_stations', 'Popular Radio Stations'))}</h2>
               <ul class="popular-stations-list">
                 ${additionalData.popularStations.map((station: any) => {
-                  const slug = station.slug || station._id;
+                  const slug = stationAddress(station.slug, station._id);
                   const stationSegment = urlTranslations?.get(`${language}:station`) || 'station';
                   const stationUrl = `/${language}/${stationSegment}/${slug}`;
                   const logo = this.pickLogoUrl(station);
@@ -3157,7 +3184,7 @@ export class SeoRenderer {
               <h2>${this.escapeHtml(getLocalizedText('all_stations', LOCALIZED_RADIO_STATIONS[language] || 'Radio Stations'))}</h2>
               <ul class="popular-stations-list">
                 ${cats.map((station: any) => {
-                  const slug = station.slug || station._id;
+                  const slug = stationAddress(station.slug, station._id);
                   const stationUrl = buildLocalizedUrl(`/station/${slug}`, language, undefined, urlTranslations);
                   const logo = this.pickLogoUrl(station);
                   const stationName = this.escapeHtml(station.name || 'Radio Station');
@@ -3254,83 +3281,6 @@ export class SeoRenderer {
         content = renderLegalPageHtml(pageType, language);
         break;
 
-      case 'search':
-        {
-          const langPrefix = `/${language}`;
-          const searchSeo = buildSearchSeo(language, translations);
-          content = `
-          <main>
-            <h1>${this.escapeHtml(h1Text)}</h1>
-            <section class="search-intro">
-              <p>${this.escapeHtml(searchSeo.bodyIntro)}</p>
-              <p>${this.escapeHtml(getLocalizedText('search_how_to', 'Type a station name, genre, city, or country into the search box to find matching radio stations from our library of 60,000+ stations worldwide. Results update instantly as you type.'))}</p>
-            </section>
-            <section class="search-tips">
-              <h2>${this.escapeHtml(getLocalizedText('search_tips_title', 'Search Tips'))}</h2>
-              <ul>
-                <li>${this.escapeHtml(getLocalizedText('search_tip_name', 'Search by station name — for example "BBC Radio 1" or "RFI".'))}</li>
-                <li>${this.escapeHtml(getLocalizedText('search_tip_genre', 'Search by genre — for example "jazz", "classical", or "hip-hop".'))}</li>
-                <li>${this.escapeHtml(getLocalizedText('search_tip_country', 'Search by country or city — for example "Germany" or "Istanbul".'))}</li>
-                <li>${this.escapeHtml(getLocalizedText('search_tip_language', 'Search in your own language — station names and genres are available in dozens of languages.'))}</li>
-              </ul>
-            </section>
-            <section class="search-browse">
-              <h2>${this.escapeHtml(getLocalizedText('search_browse_title', 'Browse Without Searching'))}</h2>
-              <p>${this.escapeHtml(getLocalizedText('search_browse_intro', 'Not sure what to search for? Browse our curated categories to discover great radio stations.'))}</p>
-              <nav>
-                <ul>
-                  <li><a href="${langPrefix}/${urlTranslations?.get(`${language}:genres`) || 'genres'}">${this.escapeHtml(getLocalizedText('nav_genres', 'Browse Radio Genres'))}</a></li>
-                  <li><a href="${langPrefix}/${urlTranslations?.get(`${language}:regions`) || 'regions'}">${this.escapeHtml(getLocalizedText('nav_regions', 'Radio by Country'))}</a></li>
-                  <li><a href="${langPrefix}/${urlTranslations?.get(`${language}:stations`) || 'stations'}">${this.escapeHtml(getLocalizedText('nav_stations', 'All Stations'))}</a></li>
-                  <li><a href="${langPrefix}">${this.escapeHtml(getLocalizedText('nav_home', 'Home'))}</a></li>
-                </ul>
-              </nav>
-            </section>
-          </main>
-        `;
-        }
-        break;
-
-      case 'faq':
-        {
-          const langPrefix = `/${language}`;
-          const copy = resolveFaqPageText(language, translations);
-          const localizedPath = (segment: string) => `${langPrefix}/${urlTranslations?.get(`${language}:${segment}`) || URL_TRANSLATIONS[language]?.[segment] || segment}`;
-          // Task #129: render every FAQ Q&A server-side as <h2>+<p> so
-          // Googlebot sees the exact text referenced by the FAQPage JSON-LD
-          // on first fetch (no schema/visible-content mismatch).
-          const faqBlocks = resolveFaqPageItems(language, getLocalizedText).map((item) => `
-              <section id="${item.id}">
-                <h2>${this.escapeHtml(item.question)}</h2>
-                <p>${this.escapeHtml(item.answer)}</p>
-              </section>`).join('');
-          content = `
-          <main>
-            <h1>${this.escapeHtml(h1Text)}</h1>
-            <section>
-              <p>${this.escapeHtml(copy.intro)}</p>
-            </section>${faqBlocks}
-            <section>
-              <h2>${this.escapeHtml(copy.helpTitle)}</h2>
-              <p>${this.escapeHtml(copy.helpText)}</p>
-            </section>
-            <nav>
-              <ul>
-                <li><a href="${langPrefix}">${this.escapeHtml(getLocalizedText('nav_home', 'Home'))}</a></li>
-                <li><a href="${localizedPath('about')}">${this.escapeHtml(getLocalizedText('nav_about', copy.about))}</a></li>
-                <li><a href="${localizedPath('contact')}">${this.escapeHtml(getLocalizedText('nav_contact', copy.contact))}</a></li>
-                <li><a href="${localizedPath('search')}">${this.escapeHtml(getLocalizedText('nav_search', copy.search))}</a></li>
-                <li><a href="${localizedPath('stations')}">${this.escapeHtml(copy.stations)}</a></li>
-                <li><a href="${localizedPath('genres')}">${this.escapeHtml(copy.genres)}</a></li>
-                <li><a href="${localizedPath('regions')}">${this.escapeHtml(copy.regions)}</a></li>
-                <li><a href="${localizedPath('applications')}">${this.escapeHtml(copy.applications)}</a></li>
-              </ul>
-            </nav>
-          </main>
-        `;
-        }
-        break;
-
       case 'about':
       case 'contact':
       case 'applications':
@@ -3351,7 +3301,6 @@ export class SeoRenderer {
               <ul>
                 <li><a href="${langPrefix}/${urlTranslations?.get(`${language}:stations`) || 'stations'}">${this.escapeHtml(getLocalizedText('nav_stations', 'Browse Stations'))}</a></li>
                 <li><a href="${langPrefix}/${urlTranslations?.get(`${language}:genres`) || 'genres'}">${this.escapeHtml(getLocalizedText('nav_genres', 'Radio Genres'))}</a></li>
-                <li><a href="${langPrefix}/recommendations">${this.escapeHtml(getLocalizedText('nav_for_you', 'For You'))}</a></li>
                 <li><a href="${langPrefix}">${this.escapeHtml(getLocalizedText('nav_home', 'Home'))}</a></li>
               </ul>
             </nav>
@@ -3361,7 +3310,6 @@ export class SeoRenderer {
         break;
 
       case 'trending':
-      case 'recommendations':
         content = `
           <main>
             <h1>${this.escapeHtml(h1Text)}</h1>
@@ -3561,7 +3509,7 @@ export class SeoRenderer {
       const stationItems = additionalData.popularStations.map((station: any, index: number) => {
         const stationUrl = additionalData.pageType === 'stations' && isStationDirectoryPath(cleanPath)
           ? `${baseDomain}${buildStationLinkUrl(station, language, additionalData?.stationLinkLanguages, urlTranslations)}`
-          : `${baseDomain}/${language}/${stationSegmentForJsonLd}/${station.slug || station._id}`;
+          : `${baseDomain}/${language}/${stationSegmentForJsonLd}/${stationAddress(station.slug, station._id)}`;
         // SEO audit 2026-06, Finding C1: only emit a verified absolute image;
         // omit `image` rather than ship the shared `default-station.png`
         // placeholder (or a relative local-disk filename) to Google.
@@ -3684,7 +3632,7 @@ export class SeoRenderer {
       const stationSegmentForRadioJsonLd = urlTranslations?.get(`${language}:station`) || 'station';
       const stationUrl = cleanPath === `/station/${stationData._id}` && seoTags.canonical
         ? seoTags.canonical
-        : `${baseDomain}/${language}/${stationSegmentForRadioJsonLd}/${stationData.slug || stationData._id}`;
+        : `${baseDomain}/${language}/${stationSegmentForRadioJsonLd}/${stationAddress(stationData.slug, stationData._id)}`;
       // SEO audit 2026-06, Finding C1: only treat an absolute (http) asset as a
       // real station image. Previously this fell back to a shared
       // `default-station.png` placeholder for the ~53.5% of stations with no
@@ -3852,7 +3800,7 @@ export class SeoRenderer {
     let ogDomain = 'themegaradio.com';
     if (seoTags.domain) ogDomain = seoTags.domain.replace(/^https?:\/\//, '');
     let ogImage = seoTags.ogImage || `https://${ogDomain}/api/og-image`;
-    if (stationData?.slug) ogImage = `https://${ogDomain}/api/og-image/${stationData.slug}`;
+    if (stationData?.slug && !seoTags.customOgImage) ogImage = `https://${ogDomain}/api/og-image/${encodeURIComponent(stationData.slug)}`;
     const ogImageDimensions = getKnownOgImageDimensions(ogImage, `https://${ogDomain}`);
     const twitterImage = seoTags.twitterImage || ogImage;
 
@@ -3909,6 +3857,7 @@ export class SeoRenderer {
     ${additionalData?.legacyGuide ? `<meta name="megaradio-legacy-guide" content="${esc(additionalData.legacyGuide.id)}">` : ''}
     ${additionalData?.blog || additionalData?.legacyGuide ? '<link rel="stylesheet" href="/blog.css?v=20261111">' : ''}
     <meta name="description" content="${safeDescription}">
+    ${seoTags.keywords ? `<meta name="keywords" content="${esc(String(seoTags.keywords))}">` : ''}
     <meta name="author" content="MegaRadio">
     
     <!-- Enhanced Open Graph tags -->

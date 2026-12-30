@@ -128,7 +128,7 @@ for (const language of ACTIVE_SITEMAP_LANGUAGES) {
     const path = `/${language}/station/${iranInternational.slug}`;
     const country = getStationCountryName(iranInternational, language);
     const withoutCountry = generateLocalizedStationTitle({ name: iranInternational.name }, language, {});
-    const expected = withoutCountry.replace(iranInternational.name, `${iranInternational.name} — ${country}`);
+    const expected = withoutCountry.replace(iranInternational.name, `${iranInternational.name} (${country})`);
     const tags = generateSeoTags('station', language, { seo_from: 'ORIGIN_MUST_NOT_APPEAR' }, path,
       'https://themegaradio.com', iranInternational, path, path);
     for (const title of [tags.title, tags.ogTitle, tags.twitterTitle]) {
@@ -161,7 +161,7 @@ for (const language of ACTIVE_SITEMAP_LANGUAGES) {
     for (const description of [full, meta, fallbackSchema.description]) {
       assert.ok(description.includes(country));
       assert.doesNotMatch(description, /broadcasting from|from Iran|aus Iran|UNSAFE_ORIGIN/i);
-      if (language !== 'en') assert.ok(description.includes(` — ${country}`));
+      if (language !== 'en') assert.ok(description.includes(description === meta ? ` (${country})` : ` — ${country}`));
     }
     assert.equal(fallbackSchema.areaServed['@type'], 'Country');
     assert.equal(fallbackSchema.broadcaster.address, undefined);
@@ -197,6 +197,15 @@ for (const language of ACTIVE_SITEMAP_LANGUAGES) {
 }
 
 test('English and German default titles qualify Iran without claiming an origin', () => {
-  assert.equal(generateLocalizedStationTitle(iranInternational, 'en', {}), 'Iran International — Iran — Listen Live');
-  assert.equal(generateLocalizedStationTitle(iranInternational, 'de', {}), 'Iran International — Iran — Live Hören');
+  assert.equal(generateLocalizedStationTitle(iranInternational, 'en', {}), 'Iran International (Iran) — Listen Live');
+  assert.equal(generateLocalizedStationTitle(iranInternational, 'de', {}), 'Iran International (Iran) — Live Hören');
+});
+
+test('network boilerplate is replaced by a specific localized summary for same-name stations', () => {
+  const translations = { default_station_about: '{station_name} online, 120+ countries' };
+  const broadcasts = ['DE', 'AT'].map(countryCode => ({ name: 'Radio Alpen', countryCode }));
+  const [german, austrian] = broadcasts.map(s => getStationMetaDescription(s,'tr',translations));
+  assert.match(german,/Radio Alpen \(Almanya\)/);
+  assert.match(austrian,/Radio Alpen \(Avusturya\)/);
+  assert.doesNotMatch(german + austrian,/120\+/);
 });

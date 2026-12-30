@@ -6,7 +6,7 @@ import type { AddressInfo } from 'node:net';
 
 const calls: unknown[][] = [];
 mock.module('../src/data/postgres-slug-store', { namedExports: {
-  pgSlugStatistics: async () => ({}), pgClearAllSlugs: async () => ({}),
+  pgSlugStatistics: async () => ({}),
   pgStartSlugGeneration: async (...args: unknown[]) => {
     calls.push(['start', ...args]);
     return { job: { jobId: 'missing-station-slugs', progress: { total: 85 } }, token: 'test-token' };
@@ -39,6 +39,11 @@ for (const [body, regenerateAll] of [[{ regenerateAll: false }, false], [{ regen
   test(`station slug endpoint keeps scope stations-only with regenerateAll=${regenerateAll} body=${JSON.stringify(body)}`, async () => {
     const response = await fetch(`${base}/api/admin/stations/generate-slugs`, { method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-admin': 'yes' }, body: JSON.stringify(body) });
+    if (regenerateAll) {
+      assert.equal(response.status, 400);
+      assert.deepEqual(calls, []);
+      return;
+    }
     assert.equal(response.status, 200);
     assert.equal((await response.json() as any).totalStations, 85);
     await new Promise<void>(resolve => setImmediate(resolve));
@@ -55,3 +60,11 @@ test('missing-only station repair is protected by the existing admin gate', asyn
   assert.equal(response.status, 401);
   assert.deepEqual(calls, []);
 });
+
+for (const path of ['/api/clear-all-slugs', '/api/generate-all-slugs']) {
+  test(path + ' is retired even for an authenticated admin', async () => {
+    assert.equal((await fetch(base + path, { method: 'POST' })).status, 401);
+    assert.equal((await fetch(base + path, { method: 'POST', headers: {'x-admin':'yes'} })).status, 410);
+    assert.deepEqual(calls, []);
+  });
+}

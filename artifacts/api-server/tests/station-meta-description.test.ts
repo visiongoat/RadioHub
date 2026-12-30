@@ -41,8 +41,9 @@ for (const language of SITEMAP_PRIORITY_LANGUAGES.universal14) {
   });
 }
 
-test('genuine stored locale meta and non-exact English matches keep their priority', () => {
-  for (const meta of ['Fixture Radio: Musik und lokale Nachrichten.', englishMeta.toUpperCase(), 'Custom editorial summary.']) {
+test('genuine stored locale meta stays intact while English copies ignore case and whitespace', () => {
+  assert.equal(getStationMetaDescription(stationWith({ full:fullByLanguage.de,meta:englishMeta.toUpperCase() }), 'de', {}),fullByLanguage.de);
+  for (const meta of ['Fixture Radio: Musik und lokale Nachrichten.', 'Custom editorial summary.']) {
     assert.equal(getStationMetaDescription(stationWith({ full: fullByLanguage.de, meta }), 'de', {}), meta);
   }
 });
@@ -56,9 +57,12 @@ test('marker-cleaned English copies use a word-boundary excerpt of the existing 
   assert.ok(result.length <= 145);
 });
 
-test('missing, invalid, identity-only or still-English full descriptions do not mask the stored meta', () => {
+test('a known English duplicate without usable local text falls back to station facts', () => {
   for (const full of [undefined, '', '   ', 123, {}, fullByLanguage.en, fullByLanguage.en.toUpperCase(), fullByLanguage.en.replaceAll(' ', '  '), 'Fixture Radio', 'Mega Radio']) {
-    assert.equal(getStationMetaDescription(stationWith({ full, meta: englishMeta }), 'de', {}), englishMeta);
+    const text = getStationMetaDescription(stationWith({ full, meta: englishMeta }), 'de', {});
+    assert.match(text, /Fixture Radio/);
+    assert.match(text, /Deutschland/);
+    assert.notEqual(text, englishMeta);
   }
   const station = stationWith({ full: fullByLanguage.de, meta: englishMeta });
   delete (station.descriptions as Record<string, unknown>).en;
@@ -88,4 +92,54 @@ test('legacy full strings retain compatibility without writing new metadata', ()
   const station: any = stationWith({ full: fullByLanguage.en, meta: englishMeta });
   station.descriptions.en = `[FULL DESCRIPTION - 200-300 words] ${fullByLanguage.en}`;
   assert.equal(getStationMetaDescription(station, 'de', {}), englishMeta);
+});
+
+test('language fallbacks never use an empty results message or English padding', () => {
+  for (const language of Object.keys(fullByLanguage)) {
+    const name = 'FM $&';
+    const result = getStationMetaDescription({ name, countryCode: 'AT' }, language, {
+      trending_no_stations_message: 'Nothing here', default_station_about: 'No station',
+    });
+    assert.ok(result.includes(name), result);
+    assert.doesNotMatch(result, /Nothing here|No station|60,000|24\/7|desktop and mobile|\{station/);
+    if (language !== 'en') assert.doesNotMatch(result, /Listen live|Free live streaming/);
+  }
+});
+
+for (const language of Object.keys(fullByLanguage)) {
+  test(language + ': missing social copy never falls back to English fragments', () => {
+    const station = { name:'Radio Alpen', countryCode:'DE', tags:'music', votes:7500, bitrate:128 };
+    const path = '/' + language + '/station/radio-alpen-de';
+    const tags = generateSeoTags('station',language,{},'/station/radio-alpen-de',
+      'https://themegaradio.com',station,path,path);
+    if (language !== 'en') assert.equal(tags.ogDescription,tags.description);
+    assert.equal(tags.twitterDescription,tags.description);
+    assert.doesNotMatch(tags.ogDescription!, /Featuring|top rated|high quality audio|free online/);
+    const saved = {...station,descriptions:{[language]:{meta:fullByLanguage[language]}}};
+    const card = generateSeoTags('station',language,{},'/station/radio-alpen-de',
+      'https://themegaradio.com',saved,path,path);
+    assert.equal(card.ogDescription,fullByLanguage[language]);
+  });
+}
+
+test('real place labels distinguish stations without exposing import debris or changing URLs', () => {
+  const row = { ...stationWith({}), name:'Radio Alpen', countryCode:'DE', state:'Berlin', tags:'news,rock',
+    descriptions: { tr:{ meta:'Radio Alpen | MP3 128k', full:'[SEO META] {{name}}' } } };
+  const path = '/tr/istasyon/radio-alpen-de';
+  const tags = generateSeoTags('station','tr',{},'/station/radio-alpen-de','https://themegaradio.com',row,path,path);
+  assert.match(tags.title, /Radio Alpen \(Berlin, Almanya\)/);
+  assert.match(tags.description, /Berlin, Almanya/);
+  assert.match(tags.description, /Haberler/);
+  assert.doesNotMatch(tags.description, /MP3|SEO META|\{\{/);
+  assert.equal(tags.canonical, 'https://themegaradio.com' + path);
+  for (const state of ['Germany','DE','Unknown','https://example.org','global']) {
+    assert.equal(generateSeoTags('station','tr',{},'/station/radio-alpen-de','https://themegaradio.com',
+      {...row,state},path,path).title, 'Radio Alpen (Almanya) — Canlı Dinle');
+  }
+});
+
+test('directory keys never replace an exact station identity', async () => {
+  const { stationAddress } = await import('@workspace/seo-shared/station-address');
+  for (const slug of ['a','o','m','k','r','0-9','',null,'..']) assert.equal(stationAddress(slug, 'stored-id'),'stored-id');
+  for (const slug of ['kral-fm','1','radio-a']) assert.equal(stationAddress(slug, 'stored-id'),slug);
 });

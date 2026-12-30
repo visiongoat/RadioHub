@@ -30,7 +30,7 @@ declare module "express-session" {
   }
 }
 import { registerRoutes } from "./routes";
-import { seedPostgresDefaultLanguages, cleanupPostgresDescriptionPrefixes } from './services/postgres-bootstrap';
+import { seedPostgresDefaultLanguages } from './services/postgres-bootstrap';
 import { pgGenres } from './data/postgres-taxonomy-store';
 import {
   closePostgres,
@@ -657,23 +657,17 @@ app.use(sessionMiddleware);
     void (async () => {
       if (process.env.NODE_ENV === 'development' || !backgroundJobsEnabled) return;
       try {
+        // No automatic URL rewrites, merges, SEO cleanup or search submissions.
         const inits: Array<[string, () => Promise<void>]> = [
           ['scheduled cache clear', async () => { (await import('./services/scheduled-cache-clear')).scheduledCacheClearService.initialize(); }],
           ['scheduled logo processor', async () => { (await import('./services/scheduled-logo-processor')).scheduledLogoProcessor.initialize(); }],
-          ['scheduled junk cleanup', async () => { (await import('./services/scheduled-junk-cleanup')).scheduledJunkCleanup.initialize(); }],
           ['scheduled admin-setting-history prune', async () => { (await import('./services/scheduled-admin-setting-history-prune')).scheduledAdminSettingHistoryPrune.initialize(); }],
           ['scheduled backfill', async () => { (await import('./services/scheduled-backfill')).scheduledBackfill.initialize(); }],
           ['scheduled station sync', async () => { (await import('./services/scheduled-station-sync')).scheduledStationSync.initialize(); }],
           ['scheduled stream health', async () => { (await import('./services/scheduled-stream-health')).scheduledStreamHealth.initialize(); }],
-          ['scheduled duplicate merge', async () => { (await import('./services/scheduled-duplicate-merge')).scheduledDuplicateMerge.initialize(); }],
           ['scheduled coverage snapshot', async () => { (await import('./services/scheduled-coverage-snapshot')).scheduledCoverageSnapshot.initialize(); }],
-          ['scheduled genre-slug cleanup', async () => { (await import('./services/scheduled-genre-slug-cleanup')).scheduledGenreSlugCleanup.initialize(); }],
           ['scheduled genre station-counts', async () => { (await import('./services/scheduled-genre-station-counts')).scheduledGenreStationCounts.initialize(); }],
-          ['scheduled sitemap-diff', async () => { (await import('./services/scheduled-sitemap-diff')).scheduledSitemapDiff.initialize(); }],
-          ['GSC inspection cron', async () => { (await import('./services/gsc-inspection')).gscInspectionService.initialize(); }],
           ['scheduled mapping-audit digest', async () => { (await import('./services/scheduled-mapping-audit-digest')).scheduledMappingAuditDigest.initialize(); }],
-          ['scheduled stuck/resubmit digest', async () => { (await import('./services/scheduled-stuck-resubmit-digest')).scheduledStuckResubmitDigest.initialize(); }],
-          ['scheduled description fill', async () => { (await import('./services/scheduled-description-fill')).scheduledDescriptionFill.initialize(); }],
           ['scheduled logo enrichment', async () => { (await import('./services/scheduled-logo-enrichment')).scheduledLogoEnrichment.initialize(); }],
         ];
         for (const [name, fn] of inits) {
@@ -831,14 +825,6 @@ app.use(sessionMiddleware);
       await loadDatabaseCountryLanguageMappings();
       await loadDatabaseUrlTranslations();
 
-      if (process.env.NODE_ENV !== 'development' && backgroundJobsEnabled) {
-        try {
-          await cleanupPostgresDescriptionPrefixes();
-        } catch (error: any) {
-          logger.warn(`⚠️ Automatic cleanup failed:`, error.message);
-        }
-      }
-
       logger.log('✅ BACKGROUND: All cache warmup operations completed');
 
       if (process.env.NODE_ENV !== 'development' && backgroundJobsEnabled) {
@@ -851,15 +837,7 @@ app.use(sessionMiddleware);
           logger.warn('⚠️ Failed to evaluate coverage boot backfill:', error.message);
         }
 
-        // Task #368: idempotent duplicate Genre.slug scrub on boot.
-        try {
-          const { maybeRunDuplicateGenreSlugCleanupOnBoot } = await import(
-            './services/duplicate-genre-slug-cleanup-on-boot'
-          );
-          await maybeRunDuplicateGenreSlugCleanupOnBoot();
-        } catch (error: any) {
-          logger.warn('⚠️ Failed to run boot duplicate-genre-slug cleanup:', error.message);
-        }
+
       }
 
       if (process.env.NODE_ENV !== 'development' && backgroundJobsEnabled) {
