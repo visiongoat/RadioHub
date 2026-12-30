@@ -1,4 +1,4 @@
-import { getHomeSeoTemplate } from './home-seo-templates';
+import { firstCatalogDescription } from './home-seo-templates';
 
 const COPY: Record<string, readonly [string, string, string, string]> = {
   en: ['About the station', 'Station information', 'Official website', 'Listen to {station_name} live on Mega Radio.'],
@@ -139,6 +139,14 @@ export function getStationStreamUnavailableNotice(language: string, station?: un
   return copy[language.trim().toLowerCase().split(/[-_]/)[0]] || copy.en;
 }
 
+// A station page should never inherit a network promotion or the homepage
+// summary. Keep only station-specific copy and fall back to the local intro.
+function stationSentence(...values: (string | undefined)[]) {
+  return values.map(value => firstCatalogDescription(value)).find(value =>
+    value && /\{station(?:_name)?\}/i.test(value) &&
+    !/(?:120|١٢٠|१२०)\s*\+|\bHD\b|24\/7/iu.test(value));
+}
+
 export function getStationPageCopy(language: string, translations: Record<string, string> = {}, station?: unknown) {
   const [about, information, website, intro] = COPY[language] || COPY.en;
   const locale = language.toLowerCase().split(/[-_]/)[0];
@@ -151,9 +159,9 @@ export function getStationPageCopy(language: string, translations: Record<string
     information: translations.station_information || information,
     website: translations.website || website,
     intro: isStationInformationPage(station) ? (INFORMATION_INTRO[locale] || INFORMATION_INTRO.en)
-      : translations.seo_station_intro_sentence || translations.default_station_about || intro,
+      : stationSentence(translations.seo_station_intro_sentence, translations.default_station_about) || intro,
     outro: isStationInformationPage(station) ? ''
-      : translations.seo_station_outro_sentence || translations.station_additional_info || getHomeSeoTemplate(language).description,
+      : stationSentence(translations.seo_station_outro_sentence, translations.station_additional_info) || '',
     listenerRating: localizedRatingOverride ? ratingOverride : LISTENER_RATING[locale] || LISTENER_RATING.en,
   };
 }

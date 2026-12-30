@@ -103,7 +103,8 @@ import { buildStaticPageSeo } from '@workspace/seo-shared/static-page-seo-templa
 import { renderStaticInformationBody } from './seo/static-information-body';
 import { buildHomeSeo } from '@workspace/seo-shared/home-seo-templates';
 import { getHomeHeroCopy } from '@workspace/seo-shared/home-hero-copy';
-import { buildCommunityPageSeo } from '@workspace/seo-shared/community-page-seo-templates';
+import { gamesLabel } from '@workspace/seo-shared/seo-config';
+import { buildCommunityPageSeo, buildGamesSeo, gameLobbyCopy, gameLobbyKinds } from '@workspace/seo-shared/community-page-seo-templates';
 import { getLocalizedCountryName, getLocalizedRegionName } from '@workspace/seo-shared/country-name-translations';
 import {
   getCanonicalGenreSlug,
@@ -1082,6 +1083,8 @@ export class SeoRenderer {
       // /users/ so the more general utility match wins for the
       // non-public surfaces.
       pageType = 'utility';
+    } else if (cleanPath === '/games') {
+      pageType = 'games';
     } else if (cleanPath === '/users') {
       // 2026-05-12 SEO audit: previously /users had no pageType branch
       // and fell through to the home bucket, producing duplicate-title
@@ -1096,7 +1099,7 @@ export class SeoRenderer {
         if (error?.name === 'AbortError' || signal?.aborted) throw error;
         additionalData.hubReadFailed = true;
       }
-    } else if (cleanPath.startsWith('/recommendations/') || cleanPath.startsWith('/trending/')) {
+    } else if (cleanPath.startsWith('/games/') || cleanPath.startsWith('/recommendations/') || cleanPath.startsWith('/trending/')) {
       pageType = 'utility';
     } else if (cleanPath.startsWith('/regions') || cleanPath.startsWith('/country')) {
       pageType = 'regions';
@@ -1824,7 +1827,7 @@ export class SeoRenderer {
     // Hydration must receive the same descriptions the HTML head emits.
     // Keep admin metadata precedence and all stored/full body text intact;
     // only apply the existing presentation limit to the returned head fields.
-    seoTags = this.normalizeDescriptionTags(seoTags);
+    seoTags = this.normalizeDescriptionTags(seoTags, language);
 
     // For the /stations hub AND the /regions|/country country hubs, each
     // paginated variant serves a different slice of stations (60/page) — the
@@ -1949,36 +1952,6 @@ export class SeoRenderer {
     // Also pass urlTranslations map for generating hreflang tags with translated paths
     const baseSeoTags = generateSeoTags(pageType, language, translations, cleanPath, domain, stationData, originalPath, translatedPath, urlTranslations);
     
-    // Helper to get translations from database — with English fallbacks for critical SEO keys
-    // These keys are often empty in non-English DB → without fallbacks titles become "Pop  -  | Mega Radio"
-    const SEO_KEY_FALLBACKS: Record<string, string> = {
-      seo_radio_stations: 'Radio Stations',
-      seo_listen_live_online: 'Listen Live Online',
-      seo_listen_to_live_radio_from: 'Listen to live radio from',
-      seo_discover_local: 'Discover local',
-      seo_music_and_shows: 'music and shows',
-      seo_radio_broadcasting_free: 'radio broadcasting for free',
-      seo_regional_broadcasting: 'Regional Broadcasting',
-      seo_explore_radio_stations_from: 'Explore radio stations from',
-      seo_listen_to_regional_broadcasting: 'Listen to regional broadcasting',
-      about_mega_radio: 'About Mega Radio - Free Online Radio Platform',
-      about_mega_radio_description: 'Learn about Mega Radio, the free online radio platform with 60,000+ stations from 120+ countries. Stream music, news, sports, and talk radio worldwide.',
-      contact_page_title: 'Contact Mega Radio - Get in Touch',
-      contact_page_description: 'Contact the Mega Radio team for support, feedback, or partnership inquiries. We are here to help you with your free radio streaming experience worldwide.',
-      search_page_title: 'Search Radio Stations — Find Live Radio by Name, Genre or Country | Mega Radio',
-      search_page_description: 'Search 60,000+ live radio stations from 120+ countries on Mega Radio. Find your favourite station by name, genre, language, or country and listen free online.',
-      search_page_h1: 'Search Live Radio Stations',
-      faq_page_title: 'Radio Streaming FAQ — Common Questions about Online Radio | Mega Radio',
-      faq_page_description: 'Frequently asked questions about Mega Radio: how to listen to online radio, supported devices, free streaming, mobile apps, station coverage, and account help.',
-      faq_page_h1: 'Mega Radio Frequently Asked Questions',
-    };
-    const getTranslation = (key: string): string => {
-      const val = translations[key]?.trim();
-      return val ? val : (SEO_KEY_FALLBACKS[key] || '');
-    };
-
-    // Enhance with more specific content based on page type and additional data
-    // Same logic as before, but using database translations
     if (pageType === 'regions' && additionalData) {
       // Use multilingual SEO templates (shared/region-seo-templates.ts).
       // Without this, every non-English language served the SAME English title
@@ -2029,20 +2002,10 @@ export class SeoRenderer {
       baseSeoTags.twitterDescription = genreSeo.description;
     }
     
-    if (pageType === 'home') {
-      // Item 2 (re-audit 2026-06-20): per-language home title/description.
-      // Previously the home <title>/<meta> came only from DB keys and fell
-      // back to ENGLISH for any language whose Translation rows were missing —
-      // duplicate English meta across all 14 locales on the most important
-      // page. buildHomeSeo applies dbTitle || per-lang template BEFORE the
-      // English FINAL_TITLE_FALLBACK at the foot of generateHtmlHead.
-      const homeSeo = buildHomeSeo(language, translations);
-      baseSeoTags.title = homeSeo.title;
-      baseSeoTags.description = homeSeo.description;
-      baseSeoTags.ogTitle = homeSeo.title;
-      baseSeoTags.ogDescription = homeSeo.description;
-      baseSeoTags.twitterTitle = homeSeo.title;
-      baseSeoTags.twitterDescription = homeSeo.description;
+    if (pageType === 'games') {
+      // The public lobby has useful content without a session. Respect any stricter
+      // site-wide or editorial directives, without exposing transient game data.
+      Object.assign(baseSeoTags, buildGamesSeo(language, translations), { ogType: 'website' });
     }
 
     if (pageType === 'utility') {
@@ -2107,12 +2070,6 @@ export class SeoRenderer {
 
     if (pageType === 'about' || pageType === 'contact' || pageType === 'applications') {
       // Use multilingual SEO templates (lib/seo-shared/static-page-seo-templates.ts).
-      // DB translation keys (about_mega_radio/_description, contact_page_title/_description,
-      // applications_page_seo_title/_description) win when present in the requested
-      // language; otherwise we fall back to the natural per-language template so non-top-15
-      // languages don't all serve the SAME English title and description across
-      // /xx/about, /xx/contact and /xx/applications (the same duplicate-content trap
-      // regions, genres, search and legal had before they were localised).
       const staticSeo = buildStaticPageSeo(pageType, language, translations);
       baseSeoTags.title = staticSeo.title;
       baseSeoTags.description = staticSeo.description;
@@ -2120,23 +2077,24 @@ export class SeoRenderer {
     }
     
     if (pageType === 'tv') {
-      baseSeoTags.title = `${getTranslation('tv_login_title') || 'Connect Your TV'} | Mega Radio`;
-      baseSeoTags.description = getTranslation('tv_enter_code_description') || 'Open Mega Radio on your TV and enter the 6-digit code displayed on the screen.';
+      baseSeoTags.title = `${translations.tv_login_title?.trim() || 'Connect Your TV'} | Mega Radio`;
+      baseSeoTags.description = translations.tv_enter_code_description?.trim() || 'Open Mega Radio on your TV and enter the 6-digit code displayed on the screen.';
       baseSeoTags.ogType = 'website';
     }
     
     if (pageType === 'terms' || pageType === 'privacy') {
       // Use multilingual SEO templates (lib/seo-shared/legal-seo-templates.ts).
-      // DB translation keys (terms_page_title/_description, privacy_page_title/_description)
-      // win when present in the requested language; otherwise we fall back to the
-      // natural per-language template so non-top-15 languages don't all serve the SAME
-      // English title and description across /xx/terms-and-conditions and
-      // /xx/privacy-policy (the same duplicate-content trap regions, genres and
-      // search had before they were localised).
       const legalSeo = buildLegalSeo(pageType, language, translations);
       baseSeoTags.title = legalSeo.title;
       baseSeoTags.description = legalSeo.description;
       baseSeoTags.ogType = 'website';
+    }
+
+    // Keep HTML, SPA page data and admin previews aligned after page-specific
+    // localization. The editor can still override each social field separately.
+    if (['games', 'users', 'stations', 'about', 'applications', 'contact', 'privacy', 'terms'].includes(pageType)) {
+      baseSeoTags.ogTitle = baseSeoTags.twitterTitle = baseSeoTags.title;
+      baseSeoTags.ogDescription = baseSeoTags.twitterDescription = baseSeoTags.description;
     }
 
     // Station pages use the Open Graph `music.radio_station` object type.
@@ -2353,22 +2311,6 @@ export class SeoRenderer {
 
   private getH1Text(pageType: string, language: string, translations: Record<string, string>, seoTags?: any, stationData?: any, additionalData?: any): string {
     // Return plain text: generateHtmlBody escapes every H1 exactly once.
-    // Helper function to get localized text from DATABASE ONLY (no hardcoded translations)
-    const FALLBACK_TEXTS: Record<string, string> = {
-      genres_page_title: 'Radio Genres — Browse All Music Genres | Mega Radio',
-      stations_page_title: 'Radio Stations — Browse All Stations | Mega Radio',
-      regions_page_title: 'Radio by Region — Browse Stations by Region | Mega Radio',
-      hero_worlds_best_radio: 'Mega Radio: Listen to Free Live Radio & Music',
-      about_mega_radio: 'About Mega Radio - Free Online Radio Platform',
-      contact_page_title: 'Contact Mega Radio - Get in Touch',
-      search_page_h1: 'Search Live Radio Stations',
-      faq_page_h1: 'Mega Radio Frequently Asked Questions',
-    };
-    const getLocalizedText = (key: string): string => {
-      const val = translations[key]?.trim();
-      return val ? val : (FALLBACK_TEXTS[key] || '');
-    };
-
     // Semrush 2026-05-13 audit: 2,039 pages had identical <title> and <h1>
     // because both used the same template strings (architect's investigation
     // confirmed). Google explicitly warns this looks "over-optimized". The
@@ -2429,7 +2371,7 @@ export class SeoRenderer {
           const h1Source = dashIdx > 0 ? fullTitle.slice(0, dashIdx) : fullTitle;
           return h1Source;
         }
-        return deriveH1FromTitle(getLocalizedText('stations_page_title'));
+        return deriveH1FromTitle(buildCommunityPageSeo('stations', language, translations).title);
       
       case 'genres':
         if (additionalData?.genreName) {
@@ -2468,6 +2410,8 @@ export class SeoRenderer {
         }
         return buildDirectoryIndexSeo('regions', language, translations).h1;
       
+      case 'games':
+        return translations.nav_games?.trim() || gamesLabel(language);
       case 'users':
       case 'stations':
         return deriveH1FromTitle(buildCommunityPageSeo(pageType, language, translations).title);
@@ -2491,7 +2435,7 @@ export class SeoRenderer {
         return deriveH1FromTitle(buildLegalSeo('privacy', language, translations).title);
 
       default:
-        return getLocalizedText('hero_worlds_best_radio') || FALLBACK_TEXTS.hero_worlds_best_radio;
+        return getHomeHeroCopy(language).headline;
     }
   }
 
@@ -2794,6 +2738,7 @@ export class SeoRenderer {
                 ${(() => {
                   if (getStationEditorial(stationData, language, additionalData?.stationEditorialPath) || isStationInformationPage(stationData)) return '';
                   const outroTemplate = getStationPageCopy(language, translations).outro;
+                  if (!outroTemplate) return '';
                   const stationName = stationData.name || 'Radio Station';
                   const country = getStationCountryName(stationData, language);
                   const tagList = (stationData.tags || '')
@@ -2804,7 +2749,7 @@ export class SeoRenderer {
                     .join(', ');
                   const genres = tagList || getLocalizedText('seo_live_radio', 'live radio');
                   const outroText = outroTemplate
-                    .replace(/\{STATION\}/g, () => stationName)
+                    .replace(/\{STATION(?:_NAME)?\}/gi, () => stationName)
                     .replace(/\{COUNTRY\}/g, () => country)
                     .replace(/\{GENRES\}/g, () => genres);
                   return `<p class="station-outro">${this.escapeHtml(outroText)}</p>`;
@@ -3296,6 +3241,17 @@ export class SeoRenderer {
         content = renderStaticInformationBody(pageType, language, translations, urlTranslations);
         break;
 
+      case 'games': {
+        const lobby = gameLobbyCopy(language);
+        const rules = gameLobbyKinds.map(kind =>
+          `<li><h2>${this.escapeHtml(lobby.names[kind])}</h2><p>${this.escapeHtml(lobby.rules[kind])}</p></li>`
+        ).join('');
+        content = `<main><h1>${this.escapeHtml(h1Text)}</h1>
+          <p>${this.escapeHtml(buildGamesSeo(language, translations).description)}</p>
+          <ul>${rules}</ul></main>`;
+        break;
+      }
+
       case 'users':
         {
           const langPrefix = `/${language}`;
@@ -3303,8 +3259,7 @@ export class SeoRenderer {
           <main>
             <h1>${this.escapeHtml(h1Text)}</h1>
             <section class="users-intro">
-              <p>${this.escapeHtml(getLocalizedText('users_page_intro', 'Join the Mega Radio community. Discover what other listeners are tuning in to, share your favourite radio stations, and explore personalised recommendations from 60,000+ live stations worldwide.'))}</p>
-              <p>${this.escapeHtml(getLocalizedText('users_page_features', 'Create a free account to save your favourite stations, follow other listeners, and get personalised radio suggestions based on your listening history. All community features are available at no cost.'))}</p>
+              <p>${this.escapeHtml(buildCommunityPageSeo('users', language, translations).description)}</p>
             </section>
             <nav>
               <ul>
@@ -3415,7 +3370,7 @@ export class SeoRenderer {
       default:
         {
           // Safety net: never emit empty <h1>. If h1Text is somehow blank, fall back to brand H1.
-          const safeH1 = (h1Text && h1Text.trim()) ? h1Text : 'Mega Radio: Free Live Radio from 120+ Countries';
+          const safeH1 = (h1Text && h1Text.trim()) ? h1Text : buildHomeSeo(language, translations).title;
           content = `
           <main>
             <h1>${this.escapeHtml(safeH1)}</h1>
@@ -3564,7 +3519,7 @@ export class SeoRenderer {
         "@context": "https://schema.org",
         "@type": "ItemList",
         "name": getLocalizedText('popular_stations', 'Popular Radio Stations'),
-        "description": getLocalizedText('faq_seo_intro', 'Discover the most popular radio stations on Mega Radio'),
+        "description": buildCommunityPageSeo('stations', language, translations).description,
         "numberOfItems": stationItems.length,
         "itemListElement": stationItems
       };
@@ -3622,7 +3577,7 @@ export class SeoRenderer {
         "name": seoTags?.title || 'Mega Radio',
         "description":
           seoTags?.description ||
-          getLocalizedText('faq_seo_intro', 'Discover radio stations on Mega Radio'),
+          buildCommunityPageSeo('stations', language, translations).description,
         "inLanguage": language,
         "isPartOf": { "@id": `${baseDomain}/#website` },
         "mainEntity": popularStationsSchema,
@@ -3784,8 +3739,8 @@ export class SeoRenderer {
     };
   }
 
-  private normalizeDescriptionTags(seoTags: any): any {
-    const fallback = 'Mega Radio is your free online radio platform with 60,000+ live stations from 120+ countries.';
+  private normalizeDescriptionTags(seoTags: any, language: string): any {
+    const fallback = buildHomeSeo(language).description;
     const normalize = (raw: any): string => truncateAtWordBoundary(String(raw || '').trim() || fallback, 160);
     return {
       ...seoTags,
@@ -3810,7 +3765,7 @@ export class SeoRenderer {
     // it bled English copy into non-English descriptions. Per-language
     // padding (when needed) is now done inside getStationMetaDescription
     // using that language's own translation map.
-    const FINAL_TITLE_FALLBACK = 'Mega Radio: Free Live Radio from 120+ Countries';
+    const FINAL_TITLE_FALLBACK = buildHomeSeo(language, translations).title;
     // Semrush 2026-05-13 audit: 444+ pages had <title> > 70 chars (mostly
     // station-detail pages whose country part renders as the verbose UN
     // long-form, e.g. "The United Kingdom Of Great Britain And Northern
@@ -3820,7 +3775,7 @@ export class SeoRenderer {
     // <h1> derivation (which uses the FULL untruncated title) is
     // unaffected — only the HTML emission is capped.
     const ensureTitleLength = normalizeSeoTitle;
-    const descriptions = this.normalizeDescriptionTags(seoTags);
+    const descriptions = this.normalizeDescriptionTags(seoTags, language);
     // CRITICAL: every dynamic value below MUST go through escapeHtml() before
     // being interpolated into the HTML head — station names, descriptions,
     // OG image URLs, canonical/hreflang URLs and any other DB-sourced string

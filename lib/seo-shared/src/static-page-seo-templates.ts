@@ -1,36 +1,6 @@
-/**
- * Multilingual SEO templates for the static informational pages — About
- * (`/xx/about`), Contact (`/xx/contact`) and Applications
- * (`/xx/applications`).
- *
- * Each language entry returns an idiomatic title/description for all three
- * pages. Falls back to English when the language is not yet covered.
- *
- * NOTE: Used by api-server/src/seo-renderer.ts in the
- * `pageType === 'about' | 'contact' | 'applications'` branches AND by
- * SeoHead.tsx on the client to keep React hydration aligned with the
- * SSR-localized meta tags (otherwise the client would overwrite the
- * per-language title with hard-coded English on mount, the same trap
- * regions/genres/search/legal had before they were localised).
- *
- * Database translation keys take precedence when present in the requested
- * language — otherwise we'd serve a Turkish page with an English `<title>`.
- *   - about:        `about_mega_radio`, `about_mega_radio_description`
- *   - contact:      `contact_page_title`, `contact_page_description`
- *   - applications: `applications_page_title`, `applications_page_description`
- *
- * Background: before this template existed, the About + Contact pages relied
- * on those DB keys with hard-coded English fallbacks (`about_mega_radio:
- * 'About Mega Radio - Free Online Radio Platform'` etc. in seo-renderer.ts'
- * `SEO_KEY_FALLBACKS` map), and the Applications page was hard-coded English
- * with no override path at all. Every language without a complete set of DB
- * strings served the SAME English `<title>` and `<meta description>` across
- * /xx/about, /xx/contact and /xx/applications — the same duplicate-content
- * trap that prompted the region/genre/search/legal localization passes.
- *
- * Shape mirrors LEGAL_SEO_TEMPLATES (Record<lang, T>), with one entry per
- * page kind (about / contact / applications).
- */
+import { firstCatalogDescription } from './home-seo-templates';
+// Localized titles and summaries for informational pages. DB_KEYS below
+// lists editorial fields, separately from navigation and form labels.
 
 export interface StaticPageSeoEntry {
   title: string;
@@ -52,114 +22,114 @@ export type StaticPageKind = 'about' | 'contact' | 'applications';
 export const STATIC_PAGE_SEO_TEMPLATES: Record<string, StaticPageSeoTemplate> = {
   en: {
     about: {
-      title: 'About Mega Radio — Free Online Radio Platform',
-      description: 'Learn about Mega Radio: the free online radio platform with 60,000+ live stations from 120+ countries. Stream music, news, sports and talk radio worldwide.',
+      title: 'About Mega Radio',
+      description: 'Listen to live radio, chat with other listeners and play Okey with friends. Find out which devices you can use with Mega Radio.',
     },
     contact: {
-      title: 'Contact Mega Radio — Get in Touch',
-      description: 'Contact the Mega Radio team for support, feedback or partnership inquiries. We are here to help with your free online radio streaming experience.',
+      title: 'Contact Mega Radio',
+      description: 'Send the Mega Radio team a question, report a problem with a station or share feedback about the app.',
     },
     applications: {
-      title: 'Mega Radio Apps — iOS, Android, Smart TV & Desktop',
-      description: 'Download free Mega Radio apps for iOS, Android, Smart TV, Apple TV, Roku and desktop. Stream 60,000+ live radio stations from 120+ countries everywhere.',
+      title: 'Radio Apps for Mobile, TV & Car | Mega Radio',
+      description: 'Find the Mega Radio app for your device and learn how to listen on smart TVs, Fire TV, Apple CarPlay and Android Auto.',
     },
   },
   tr: {
     about: {
-      title: 'Mega Radio Hakkında — Ücretsiz Online Radyo Platformu',
-      description: '120+ ülkeden 60.000+ canlı istasyonu sunan ücretsiz online radyo platformu Mega Radio hakkında bilgi alın. Müzik, haber, spor ve sohbet radyosu dinleyin.',
+      title: 'Mega Radio Hakkında',
+      description: 'Mega Radio’da canlı radyo dinle, diğer dinleyicilerle sohbet et ve arkadaşlarınla Okey oyna. Yayınları hangi cihazlarda dinleyebileceğini keşfet.',
     },
     contact: {
-      title: 'Mega Radio İletişim — Bize Ulaşın',
-      description: 'Destek, geri bildirim veya iş birliği için Mega Radio ekibiyle iletişime geçin. Ücretsiz online radyo deneyiminizde size yardımcı olmak için buradayız.',
+      title: 'İletişim | Mega Radio',
+      description: 'Mega Radio ekibine sorunu ilet, bir istasyonda yaşadığın yayın sorununu bildir veya uygulamayla ilgili önerini paylaş.',
     },
     applications: {
-      title: 'Mega Radio Uygulamaları — iOS, Android, Smart TV ve Masaüstü',
-      description: 'Ücretsiz Mega Radio uygulamalarını iOS, Android, Smart TV, Apple TV, Roku ve masaüstü için indirin. 120+ ülkeden 60.000+ canlı radyo istasyonu dinleyin.',
+      title: 'Telefon, TV ve Araç için Radyo Uygulamaları | Mega Radio',
+      description: 'Cihazına uygun Mega Radio uygulamasını bul. Akıllı TV, Fire TV, Apple CarPlay ve Android Auto ile canlı radyo dinle.',
     },
   },
   es: {
     about: {
-      title: 'Acerca de Mega Radio — Plataforma de Radio Online Gratis',
-      description: 'Conoce Mega Radio: la plataforma de radio online gratis con más de 60.000 emisoras en vivo de 120+ países. Escucha música, noticias, deportes y radio hablada.',
+      title: 'Acerca de Mega Radio',
+      description: 'Escucha la radio en vivo, charla con otros oyentes y juega al Okey con amigos. Descubre en qué dispositivos puedes escuchar Mega Radio.',
     },
     contact: {
-      title: 'Contacto Mega Radio — Estamos en Contacto',
-      description: 'Ponte en contacto con el equipo de Mega Radio para soporte, comentarios o propuestas. Estamos aquí para ayudarte con tu experiencia de radio online gratis.',
+      title: 'Contacto | Mega Radio',
+      description: 'Envía una pregunta al equipo de Mega Radio, informa de un problema con una emisora o comparte tus sugerencias sobre la app.',
     },
     applications: {
-      title: 'Apps de Mega Radio — iOS, Android, Smart TV y Escritorio',
-      description: 'Descarga las apps gratuitas de Mega Radio para iOS, Android, Smart TV, Apple TV, Roku y escritorio. Escucha 60.000+ emisoras en vivo de 120+ países.',
+      title: 'Apps de radio para móvil, TV y coche | Mega Radio',
+      description: 'Busca la app de Mega Radio para tu dispositivo y aprende a escuchar la radio con Smart TV, Fire TV, Apple CarPlay y Android Auto.',
     },
   },
   fr: {
     about: {
-      title: 'À propos de Mega Radio — Plateforme Radio Gratuite en Ligne',
-      description: 'Découvrez Mega Radio : la plateforme radio gratuite en ligne avec 60 000+ stations en direct de 120+ pays. Écoutez musique, infos, sport et radios parlées.',
+      title: 'À propos de Mega Radio',
+      description: 'Écoutez la radio, discutez avec les auditeurs et jouez à l’Okey entre amis. Découvrez les appareils compatibles avec Mega Radio.',
     },
     contact: {
-      title: 'Contact Mega Radio — Contactez-nous',
-      description: "Contactez l'équipe Mega Radio pour assistance, retours ou partenariats. Nous sommes là pour vous aider avec votre expérience radio en ligne gratuite.",
+      title: 'Contacter Mega Radio',
+      description: 'Posez une question à l’équipe de Mega Radio, signalez un problème de diffusion ou faites une suggestion sur l’application.',
     },
     applications: {
-      title: 'Applications Mega Radio — iOS, Android, Smart TV et Bureau',
-      description: 'Téléchargez gratuitement les apps Mega Radio pour iOS, Android, Smart TV, Apple TV, Roku et bureau. Écoutez 60 000+ stations en direct de 120+ pays.',
+      title: 'Applis radio pour mobile, TV et voiture | Mega Radio',
+      description: 'Trouvez l’appli Mega Radio adaptée à votre appareil et écoutez la radio sur Smart TV, Fire TV, Apple CarPlay et Android Auto.',
     },
   },
   de: {
     about: {
-      title: 'Über Mega Radio — Kostenlose Online-Radio-Plattform',
-      description: 'Erfahre mehr über Mega Radio: die kostenlose Online-Radio-Plattform mit 60.000+ Live-Sendern aus 120+ Ländern. Höre Musik, Nachrichten, Sport und Talk-Radio.',
+      title: 'Über Mega Radio',
+      description: 'Höre Live-Radio, chatte mit anderen Hörern und spiele Okey mit Freunden. Entdecke, auf welchen Geräten du Mega Radio hören kannst.',
     },
     contact: {
-      title: 'Mega Radio Kontakt — Schreib uns',
-      description: 'Kontaktiere das Mega-Radio-Team für Support, Feedback oder Partnerschaften. Wir helfen dir bei deinem kostenlosen Online-Radio-Streaming-Erlebnis.',
+      title: 'Kontakt | Mega Radio',
+      description: 'Stelle dem Team von Mega Radio eine Frage, melde ein Problem mit einem Sender oder teile uns deine Ideen zur App mit.',
     },
     applications: {
-      title: 'Mega Radio Apps — iOS, Android, Smart TV und Desktop',
-      description: 'Lade kostenlose Mega-Radio-Apps für iOS, Android, Smart TV, Apple TV, Roku und Desktop herunter. Höre 60.000+ Live-Radiosender aus 120+ Ländern überall.',
+      title: 'Radio-Apps für Handy, TV und Auto | Mega Radio',
+      description: 'Finde die passende Mega Radio App und erfahre, wie du mit Smart-TV, Fire TV, Apple CarPlay und Android Auto Radio hörst.',
     },
   },
   ar: {
     about: {
-      title: 'حول Mega Radio — منصة راديو مجانية عبر الإنترنت',
-      description: 'تعرّف على Mega Radio: منصة الراديو المجانية عبر الإنترنت مع أكثر من 60.000 محطة مباشرة من 120+ دولة. استمع للموسيقى والأخبار والرياضة والبرامج الحوارية.',
+      title: 'عن Mega Radio',
+      description: 'استمع إلى الراديو وتحدث مع المستمعين والعب أوكي مع أصدقائك. تعرّف على الأجهزة التي يمكنك استخدامها للاستماع إلى Mega Radio.',
     },
     contact: {
-      title: 'تواصل مع Mega Radio — themegaradio.com',
-      description: 'تواصل مع فريق Mega Radio للدعم أو الملاحظات أو الشراكات. نحن هنا لمساعدتك في تجربة بث الراديو المجاني عبر الإنترنت.',
+      title: 'تواصل معنا | Mega Radio',
+      description: 'أرسل سؤالك إلى فريق Mega Radio أو أبلغ عن مشكلة في بث محطة إذاعية أو شاركنا اقتراحاتك لتحسين التطبيق.',
     },
     applications: {
-      title: 'تطبيقات Mega Radio — iOS و Android و Smart TV وسطح المكتب',
-      description: 'حمّل تطبيقات Mega Radio المجانية لـ iOS و Android و Smart TV و Apple TV و Roku وسطح المكتب. استمع لأكثر من 60.000 محطة راديو مباشرة من 120+ دولة.',
+      title: 'تطبيقات الراديو للهاتف والتلفزيون والسيارة | Mega Radio',
+      description: 'اختر تطبيق Mega Radio المناسب لجهازك واستمع إلى الراديو على التلفزيون الذكي وFire TV وعبر Apple CarPlay وAndroid Auto.',
     },
   },
   it: {
     about: {
-      title: 'Chi siamo — Mega Radio, Radio Online Gratis',
-      description: 'Scopri Mega Radio: la piattaforma di radio online gratis con oltre 60.000 stazioni live da 120+ paesi. Ascolta musica, notizie, sport e radio parlata.',
+      title: 'Cos’è Mega Radio',
+      description: 'Ascolta la radio, chatta con gli altri ascoltatori e gioca a Okey con gli amici. Scopri su quali dispositivi puoi ascoltare Mega Radio.',
     },
     contact: {
-      title: 'Contatti Mega Radio — Mettiti in Contatto',
-      description: 'Contatta il team di Mega Radio per supporto, feedback o collaborazioni. Siamo qui per aiutarti con la tua esperienza di radio online gratuita.',
+      title: 'Contatti | Mega Radio',
+      description: 'Scrivi al team di Mega Radio per fare una domanda, segnalare un problema con una stazione o suggerire migliorie per l’app.',
     },
     applications: {
-      title: 'App di Mega Radio — iOS, Android, Smart TV e Desktop',
-      description: 'Scarica le app gratuite di Mega Radio per iOS, Android, Smart TV, Apple TV, Roku e desktop. Ascolta 60.000+ stazioni radio live da 120+ paesi ovunque.',
+      title: 'App radio per smartphone, TV e auto | Mega Radio',
+      description: 'Trova l’app Mega Radio per il tuo dispositivo e ascolta la radio su Smart TV, Fire TV, Apple CarPlay e Android Auto.',
     },
   },
   pt: {
     about: {
-      title: 'Sobre a Mega Radio — Plataforma de Rádio Online Grátis',
-      description: 'Conheça a Mega Radio: a plataforma de rádio online grátis com mais de 60.000 estações ao vivo de 120+ países. Ouça música, notícias, desporto e talk-show.',
+      title: 'Sobre a Mega Radio',
+      description: 'Ouça rádio, converse com outros ouvintes e jogue Okey com amigos. Descubra em quais dispositivos você pode ouvir a Mega Radio.',
     },
     contact: {
-      title: 'Contacto Mega Radio — Fale Connosco',
-      description: 'Contacte a equipa Mega Radio para suporte, feedback ou parcerias. Estamos aqui para ajudar com a sua experiência de rádio online grátis em todo o mundo.',
+      title: 'Contato | Mega Radio',
+      description: 'Fale com a equipe da Mega Radio para tirar dúvidas, informar um problema com uma estação ou enviar sugestões sobre o app.',
     },
     applications: {
-      title: 'Apps Mega Radio — iOS, Android, Smart TV e Desktop',
-      description: 'Descarregue as apps gratuitas Mega Radio para iOS, Android, Smart TV, Apple TV, Roku e desktop. Ouça 60.000+ estações de rádio ao vivo de 120+ países.',
+      title: 'Apps de rádio para celular, TV e carro | Mega Radio',
+      description: 'Encontre o app da Mega Radio para seu dispositivo e ouça rádio na Smart TV, no Fire TV, no Apple CarPlay e no Android Auto.',
     },
   },
   nl: {
@@ -178,16 +148,16 @@ export const STATIC_PAGE_SEO_TEMPLATES: Record<string, StaticPageSeoTemplate> = 
   },
   ru: {
     about: {
-      title: 'О Mega Radio — бесплатная онлайн-радио платформа',
-      description: 'Узнайте о Mega Radio: бесплатной онлайн-платформе с 60 000+ живых станций из 120+ стран. Слушайте музыку, новости, спорт и разговорное радио.',
+      title: 'О Mega Radio',
+      description: 'Слушайте радио, общайтесь и играйте в Okey с друзьями. Узнайте, на каких устройствах можно слушать Mega Radio.',
     },
     contact: {
-      title: 'Контакты Mega Radio — свяжитесь с нами',
-      description: 'Свяжитесь с командой Mega Radio для поддержки, обратной связи или сотрудничества. Мы поможем с вашим опытом бесплатного онлайн-радио.',
+      title: 'Связаться с нами | Mega Radio',
+      description: 'Задайте вопрос команде Mega Radio, сообщите о проблеме с трансляцией или поделитесь предложениями по работе приложения.',
     },
     applications: {
-      title: 'Приложения Mega Radio — iOS, Android, Smart TV и десктоп',
-      description: 'Скачайте бесплатные приложения Mega Radio для iOS, Android, Smart TV, Apple TV, Roku и компьютера. Слушайте 60 000+ живых станций из 120+ стран.',
+      title: 'Приложения для телефона, ТВ и авто | Mega Radio',
+      description: 'Выберите приложение Mega Radio для своего устройства. Узнайте, как слушать радио на Smart TV, Fire TV, Apple CarPlay и Android Auto.',
     },
   },
   pl: {
@@ -430,58 +400,58 @@ export const STATIC_PAGE_SEO_TEMPLATES: Record<string, StaticPageSeoTemplate> = 
   },
   zh: {
     about: {
-      title: '关于 Mega Radio — 免费在线广播平台',
-      description: '了解 Mega Radio：免费在线广播平台，覆盖 120 多个国家、60,000+ 直播电台。畅听音乐、新闻、体育和谈话广播。',
+      title: '关于 Mega Radio',
+      description: '在 Mega Radio 听电台直播、和听众聊天、与朋友玩 Okey，了解哪些设备可以收听你喜欢的电台。',
     },
     contact: {
-      title: '联系 Mega Radio — 与我们联系 — themegaradio.com',
-      description: '联系 Mega Radio 团队，获取支持、反馈或合作机会。我们随时为您的免费在线广播体验提供帮助。',
+      title: '联系我们 | Mega Radio',
+      description: '向 Mega Radio 团队提问、报告电台播放问题，或分享你对应用的改进建议。',
     },
     applications: {
-      title: 'Mega Radio 应用 — iOS、Android、智能电视与桌面',
-      description: '免费下载 Mega Radio 应用，支持 iOS、Android、智能电视、Apple TV、Roku 和桌面。畅听来自 120+ 国家的 60,000+ 直播电台。',
+      title: '手机、电视和车载电台应用 | Mega Radio',
+      description: '查找适合你设备的 Mega Radio 应用，了解如何通过智能电视、Fire TV、Apple CarPlay 和 Android Auto 收听直播。',
     },
   },
   ja: {
     about: {
-      title: 'Mega Radio について — 無料オンラインラジオ',
-      description: 'Mega Radio をご紹介します：120 以上の国・60,000 以上のライブ局を備えた無料オンラインラジオ。音楽、ニュース、スポーツ、トーク番組をお楽しみください。',
+      title: 'Mega Radio について',
+      description: 'ラジオの生放送を聴きながら、リスナーとのチャットや友達との Okey を楽しめる Mega Radio。対応デバイスをご紹介します。',
     },
     contact: {
-      title: 'Mega Radio お問い合わせ — themegaradio.com',
-      description: 'サポート、フィードバック、提携のご相談は Mega Radio チームへお気軽にどうぞ。無料オンラインラジオ体験をサポートします。',
+      title: 'お問い合わせ | Mega Radio',
+      description: 'Mega Radio へのご質問、ラジオの再生に関する不具合のご報告、アプリへのご要望はこちらからお送りください。',
     },
     applications: {
-      title: 'Mega Radio アプリ — iOS、Android、スマート TV、デスクトップ',
-      description: 'iOS、Android、スマート TV、Apple TV、Roku、デスクトップ向けの無料 Mega Radio アプリをダウンロード。120 以上の国の 60,000+ 局をどこでも。',
+      title: 'スマホ・テレビ・車向けラジオアプリ | Mega Radio',
+      description: 'お使いの端末に合った Mega Radio アプリを探して、スマートテレビ、Fire TV、Apple CarPlay、Android Auto でラジオを聴きましょう。',
     },
   },
   ko: {
     about: {
-      title: 'Mega Radio 소개 — 무료 온라인 라디오 플랫폼',
-      description: 'Mega Radio를 소개합니다: 120개 이상의 국가에서 60,000개 이상의 라이브 방송국을 제공하는 무료 온라인 라디오 플랫폼. 음악, 뉴스, 스포츠, 토크 라디오.',
+      title: 'Mega Radio 소개',
+      description: 'Mega Radio에서 라디오를 듣고 청취자들과 채팅하거나 친구들과 Okey를 즐겨 보세요. 라디오를 들을 수 있는 기기도 알아보세요.',
     },
     contact: {
-      title: 'Mega Radio 문의 — 연락하기 — themegaradio.com',
-      description: '지원, 피드백 또는 파트너십 문의는 Mega Radio 팀에 연락해 주세요. 무료 온라인 라디오 청취 경험을 도와드립니다.',
+      title: '문의하기 | Mega Radio',
+      description: 'Mega Radio 팀에 질문이나 앱 개선 의견을 보내거나 라디오 재생 문제를 알려 주세요.',
     },
     applications: {
-      title: 'Mega Radio 앱 — iOS, Android, 스마트 TV 및 데스크톱',
-      description: 'iOS, Android, 스마트 TV, Apple TV, Roku, 데스크톱용 무료 Mega Radio 앱을 다운로드하세요. 120+ 국가의 60,000+ 라이브 방송국을 어디서나.',
+      title: '모바일, TV 및 차량용 라디오 앱 | Mega Radio',
+      description: '기기에 맞는 Mega Radio 앱을 찾고 스마트 TV, Fire TV, Apple CarPlay, Android Auto에서 라디오를 듣는 방법을 알아보세요.',
     },
   },
   hi: {
     about: {
-      title: 'Mega Radio के बारे में — मुफ़्त ऑनलाइन रेडियो',
-      description: 'Mega Radio के बारे में जानें: 120+ देशों के 60,000+ लाइव स्टेशनों वाला मुफ़्त ऑनलाइन रेडियो प्लेटफ़ॉर्म। संगीत, समाचार, खेल और टॉक रेडियो सुनें।',
+      title: 'Mega Radio के बारे में',
+      description: 'लाइव रेडियो सुनें, दूसरे श्रोताओं से चैट करें और दोस्तों के साथ Okey खेलें। जानें कि आप किन डिवाइस पर Mega Radio सुन सकते हैं।',
     },
     contact: {
-      title: 'Mega Radio संपर्क — हमसे जुड़ें',
-      description: 'सहायता, प्रतिक्रिया या साझेदारी के लिए Mega Radio टीम से संपर्क करें। मुफ़्त ऑनलाइन रेडियो अनुभव में आपकी मदद के लिए हम मौजूद हैं।',
+      title: 'संपर्क करें | Mega Radio',
+      description: 'Mega Radio की टीम से सवाल पूछें, किसी स्टेशन के प्रसारण में दिक्कत की सूचना दें या ऐप के लिए सुझाव भेजें।',
     },
     applications: {
-      title: 'Mega Radio ऐप्स — iOS, Android, Smart TV और डेस्कटॉप',
-      description: 'iOS, Android, Smart TV, Apple TV, Roku और डेस्कटॉप के लिए मुफ़्त Mega Radio ऐप्स डाउनलोड करें। 120+ देशों से 60,000+ लाइव स्टेशन हर जगह सुनें।',
+      title: 'फ़ोन, टीवी और कार के लिए रेडियो ऐप | Mega Radio',
+      description: 'अपने डिवाइस के लिए Mega Radio ऐप चुनें और जानें कि स्मार्ट टीवी, Fire TV, Apple CarPlay और Android Auto पर रेडियो कैसे सुनें।',
     },
   },
   th: {
@@ -556,16 +526,16 @@ export const STATIC_PAGE_SEO_TEMPLATES: Record<string, StaticPageSeoTemplate> = 
   },
   he: {
     about: {
-      title: 'אודות Mega Radio — פלטפורמת רדיו אינטרנטי חינם',
-      description: 'הכירו את Mega Radio: פלטפורמת רדיו אינטרנטי חינם עם 60,000+ תחנות חיות מ-120+ מדינות. האזינו למוזיקה, חדשות, ספורט ורדיו דיבור.',
+      title: 'על Mega Radio',
+      description: 'האזינו לרדיו, שוחחו עם מאזינים אחרים ושחקו Okey עם חברים. גלו באילו מכשירים אפשר להאזין ל־Mega Radio.',
     },
     contact: {
-      title: 'יצירת קשר עם Mega Radio — themegaradio.com',
-      description: 'צרו קשר עם צוות Mega Radio לתמיכה, משוב או שותפויות. אנחנו כאן כדי לעזור לכם בחוויית הרדיו האינטרנטי החינם שלכם.',
+      title: 'יצירת קשר | Mega Radio',
+      description: 'שלחו שאלה לצוות Mega Radio, דווחו על בעיה בשידור של תחנה או שתפו אותנו בהצעות לשיפור האפליקציה.',
     },
     applications: {
-      title: 'אפליקציות Mega Radio — iOS, Android, Smart TV ומחשב',
-      description: 'הורידו את אפליקציות Mega Radio בחינם ל-iOS, Android, Smart TV, Apple TV, Roku ומחשב. האזינו ל-60,000+ תחנות חיות מ-120+ מדינות בכל מקום.',
+      title: 'אפליקציות רדיו לטלפון, לטלוויזיה ולרכב | Mega Radio',
+      description: 'מצאו את אפליקציית Mega Radio למכשיר שלכם והאזינו לרדיו בטלוויזיה חכמה, ב־Fire TV, ב־Apple CarPlay וב־Android Auto.',
     },
   },
   fa: {
@@ -876,14 +846,15 @@ function clampGraphemes(text: string, maxChars: number): string {
   return out;
 }
 
+// UI heading keys and the old padded contact summary are separate from SEO.
 const DB_KEYS: Record<StaticPageKind, { title: string; description: string }> = {
   about: {
-    title: 'about_mega_radio',
+    title: 'about_page_seo_title',
     description: 'about_mega_radio_description',
   },
   contact: {
-    title: 'contact_page_title',
-    description: 'contact_page_description',
+    title: 'contact_page_seo_title',
+    description: 'contact_page_seo_description',
   },
   applications: {
     title: 'applications_page_seo_title',
@@ -912,7 +883,7 @@ export function buildStaticPageSeo(
 
   const keys = DB_KEYS[pageType];
   const dbTitle = dbTranslations?.[keys.title]?.trim();
-  const dbDescription = dbTranslations?.[keys.description]?.trim();
+  const dbDescription = firstCatalogDescription(dbTranslations?.[keys.description]);
 
   const title = dbTitle || tpl.title;
   let description = dbDescription || tpl.description;
