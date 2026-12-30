@@ -175,3 +175,15 @@ test('a long opening without a complete sentence uses facts instead of a fragmen
   assert.equal(tags.ogDescription, tags.description);
   assert.equal(station.descriptions.en.full, full);
 });
+
+test('short unfinished tails in imported summaries stay out of public cards and leave source data intact', () => {
+  const opening = 'Örnek FM, İstanbul’dan Türkçe pop ve akustik şarkılar yayınlar.';
+  const stored = opening + ' Eğlence için';
+  const station = { name:'Örnek FM', descriptions:{ tr:{ meta:stored, full:stored } } };
+  const tags = generateSeoTags('station', 'tr', {}, '/station/ornek-fm', 'https://themegaradio.com', station);
+  for (const text of [tags.description, tags.ogDescription, tags.twitterDescription]) assert.equal(text, opening);
+  assert.equal(station.descriptions.tr.meta, stored);
+  for (const meta of [opening + ' Canlı dinle!', opening + ' FM 99.1', opening + ' Pop · Rock', 'Radyo FM']) {
+    assert.equal(getStationMetaDescription({ ...station, descriptions:{tr:{meta}} }, 'tr', {}), meta);
+  }
+});
