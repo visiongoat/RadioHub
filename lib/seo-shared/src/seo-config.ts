@@ -1749,6 +1749,15 @@ function isStationIdentityOnly(value: string, stationName: unknown): boolean {
   return Boolean(normalized) && [name, brand, name + brand, brand + name].includes(normalized);
 }
 
+/** Preserve a complete stored summary. The former 160-character cut could
+ * remove the end of a sentence. Keep existing limits for generated cards,
+ * templates, unrelated pages and malformed imports beyond the editor limit. */
+export function formatPageDescription(value: string, storedMeta?: unknown): string {
+  const text = value.trim();
+  return typeof storedMeta === 'string' && text === cleanStoredStationMetaDescription(storedMeta)
+    && text.length <= 1000 ? text : truncateAtWordBoundary(text, 160);
+}
+
 export function getStationMetaDescription(station: any, language: string, translations: Record<string, string>): string {
   return resolveStationMetaDescription(station, language, translations).text;
 }
@@ -1763,7 +1772,7 @@ export function resolveStationMetaDescription(station: any, language: string, tr
   const full = cleanStoredStationFullDescription(typeof entry === 'string'
     ? cleanStoredStationMetaDescription(entry) : entry?.full);
   if (meta && !hasImportDebris(meta) && !englishCopy(station, language, meta)) {
-    return { text: cleanStationSummaryTail(meta), source: 'meta' };
+    return { text: meta, source: 'meta' };
   }
   if (full && !hasImportDebris(full) && !englishCopy(station, language, full) &&
       !isStationIdentityOnly(full, station.name)) {

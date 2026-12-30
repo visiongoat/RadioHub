@@ -1,3 +1,4 @@
+import { aboutStateSql, stationAboutFilterSql } from './station-about-sql';
 import { getPostgresPool } from '../postgres-runtime';
 import { catalogShape, compileCatalogFilter, type CatalogFilter } from './postgres-catalog-store';
 import { stationListVisibleSql, stationAvailabilityStatusSql } from '../utils/station-visibility';
@@ -63,10 +64,15 @@ export async function pgDuplicateCityGroups(): Promise<any[]> {
     sum(count)::integer AS "totalStations",jsonb_agg(countries) AS "allCountries"
     FROM variations GROUP BY city_key HAVING count(*)>1 ORDER BY sum(count) DESC,city_key LIMIT 10000`)).rows;
 }
-export async function pgAdminCatalogPage(filter: CatalogFilter, options: { descriptionState?: string; healthStatus?: string; sortBy: string; direction: number; limit: number; offset: number }): Promise<{ stations: any[]; total: number }> {
+export async function pgAdminCatalogPage(filter: CatalogFilter, options: { aboutEn?: string; descriptionState?: string; healthStatus?: string; sortBy: string; direction: number; limit: number; offset: number }): Promise<{ stations: any[]; total: number }> {
   const { sql,values } = compileCatalogFilter(filter);
   const descriptionFilter = adminDescriptionFilterSql(options.descriptionState);
-  const from = `stations s${descriptionFilter === 'TRUE' ? '' : ' JOIN station_description_summary d ON d.station_id=s.id'}`;
+  const about = options.aboutEn ?? 'all';
+  const aboutFilter = stationAboutFilterSql(about);
+  if (!aboutFilter) throw new Error('Invalid English content filter');
+  const needsMasks = descriptionFilter !== 'TRUE' || ['present', 'missing', 'missing-meta'].includes(about);
+  const from = 'stations s LEFT JOIN station_about_drafts a ON a.station_id=s.id'
+    + (needsMasks ? ' JOIN station_description_summary d ON d.station_id=s.id' : '');
   const availability = stationAvailabilityStatusSql('s');
   const healthFilters: Record<string,string> = {
     working: `(${availability})='working'`,
@@ -74,7 +80,7 @@ export async function pgAdminCatalogPage(filter: CatalogFilter, options: { descr
     unverified: `(${availability})='unverified'`,
     'source-offline': "s.last_check_ok IS FALSE AND (s.source->>'healthSource') IS DISTINCT FROM 'manual-unchecked'",
   };
-  const extra = `(${descriptionFilter}) AND (${healthFilters[options.healthStatus || ''] || 'TRUE'})`;
+  const extra = `(${descriptionFilter}) AND (${aboutFilter}) AND (${healthFilters[options.healthStatus || ''] || 'TRUE'})`;
   const orderFields: Record<string,string> = { name:'s.name',country:'s.country',countryCode:'s.country_code',votes:'s.votes',clickCount:'s.click_count',bitrate:'s.bitrate',codec:'s.codec',language:'s.language',tags:'s.tags_raw',createdAt:'s.created_at',updatedAt:'s.updated_at',noIndex:'s.no_index',hasLogo:'s.has_logo',lastCheckOk:'s.last_check_ok',favicon:"(char_length(COALESCE(s.favicon,''))>5)" };
   // Ascending health puts confirmed unavailable first, then unverified, then
   // locally working. Raw provider flags remain separately filterable.
@@ -87,9 +93,12 @@ export async function pgAdminCatalogPage(filter: CatalogFilter, options: { descr
   try {
     await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
     const count = (await client.query(`SELECT count(*)::integer AS total FROM ${from} WHERE ${sql} AND (${extra})`,values)).rows[0].total;
-    const rows = await client.query(`SELECT s.* FROM ${from} WHERE ${sql} AND (${extra}) ORDER BY ${order} ${direction<0?'DESC':'ASC'} NULLS LAST,s.name,s.id LIMIT $${values.length+1} OFFSET $${values.length+2}`,[...values,options.limit,options.offset]);
+    const rows = await client.query(`SELECT s.*, CASE WHEN a.station_id IS NOT NULL THEN jsonb_build_object(
+      'state', ${aboutStateSql}, 'full', a.full_text, 'meta', a.meta_text, 'baseline', a.baseline, 'web', a.web_snapshot,
+      'sources', a.sources, 'checkedOn', to_char(a.checked_on,'YYYY-MM-DD')) END AS about_draft
+      FROM ${from} WHERE ${sql} AND (${extra}) ORDER BY ${order} ${direction<0?'DESC':'ASC'} NULLS LAST,s.name,s.id LIMIT $${values.length+1} OFFSET $${values.length+2}`,[...values,options.limit,options.offset]);
     await client.query('COMMIT');
-    return { total: count,stations: rows.rows.map(catalogShape) };
+    return { total: count,stations: rows.rows.map(row => ({ ...catalogShape(row), aboutDraft: row.about_draft })) };
   } catch(error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }
 }
 /** Lock in a stable order and apply the entire edit only if membership is still as reviewed. */

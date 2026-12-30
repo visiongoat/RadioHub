@@ -67,7 +67,9 @@ export function registerPublicStationRoutes(app: Express, deps: any) {
       }
 
       // GET must never allocate URLs or change index eligibility.
-      const result = withPilotEditorial(stripPlaceholders(station));
+      // The client uses the same locale and import-marker selectors as SSR.
+      // A second cleanup here would change the article after hydration.
+      const result = withPilotEditorial(station);
       const { manualEditFields: _manualEditFields, ...publicResult } = result;
       await CacheManager.set(cacheKey, publicResult, { ttl: 60 });
       res.json(publicResult);

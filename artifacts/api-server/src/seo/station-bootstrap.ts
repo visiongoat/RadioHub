@@ -19,11 +19,14 @@ export function renderStationBootstrap(station: any, language: string, requested
     data.logoAssets = Object.fromEntries(['folder','status','webp48','webp96','webp256']
       .filter(key => typeof station.logoAssets[key] === 'string').map(key => [key, station.logoAssets[key]]));
   }
-  const descriptions: Record<string, string> = {};
+  const descriptions: Record<string, string | { full?: string; meta: string }> = {};
   for (const lang of new Set([language,'en'])) {
     const entry = station.descriptions?.[lang];
     const full = typeof entry === 'string' ? entry : entry?.full;
-    if (typeof full === 'string') descriptions[lang] = full;
+    if (typeof entry?.meta === 'string' && entry.meta.trim()) {
+      // Only the two public fields, never review history or admin annotations.
+      descriptions[lang] = { ...(typeof full === 'string' && { full }), meta: entry.meta };
+    } else if (typeof full === 'string') descriptions[lang] = full;
   }
   data.descriptions = descriptions;
   const json = JSON.stringify({language,station:data,requestedIdentifier}).replace(/</g,'\\u003c').replace(/\u2028/g,'\\u2028').replace(/\u2029/g,'\\u2029');

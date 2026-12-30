@@ -1,3 +1,4 @@
+import { stationAboutFilterSql } from '../data/station-about-sql';
 import { pgCoverage } from '../data/postgres-coverage-store';
 import { getAdminSetting } from '../data/postgres-admin-settings-store';
 import crypto from 'node:crypto';
@@ -553,6 +554,7 @@ export function registerAdminStationRoutes(app: Express, deps: RouteDeps) {
         codec = '',
         healthStatus = 'all',
         hasDescriptions = 'all',
+        aboutEn = 'all',
         tagsStatus = 'all',
         hasLogo = 'all',
         sortBy = 'name',
@@ -562,7 +564,10 @@ export function registerAdminStationRoutes(app: Express, deps: RouteDeps) {
         return void res.status(400).json({ error: 'Invalid station health filter' });
       }
 
-      const cacheKey = `admin_stations:v2:${JSON.stringify({
+      if (typeof aboutEn !== 'string' || !stationAboutFilterSql(aboutEn)) {
+        return void res.status(400).json({ error: 'Invalid English content filter' });
+      }
+      const cacheKey = `admin_stations:v3:${JSON.stringify({
         page: String(page),
         limit: String(limit),
         search: String(search),
@@ -573,21 +578,27 @@ export function registerAdminStationRoutes(app: Express, deps: RouteDeps) {
         codec: String(codec),
         healthStatus: String(healthStatus),
         hasDescriptions: String(hasDescriptions),
+        aboutEn,
         tagsStatus: String(tagsStatus),
         hasLogo: String(hasLogo),
         sortBy: String(sortBy),
         sortOrder: String(sortOrder)
       })}`;
       
-      const cachedResult = await CacheManager.get(cacheKey);
+      // Requests are linked to a single immutable catalog ID. Do not mix in
+      // name/URL matches or show a cached station after it has been removed.
+      const exactId = typeof search === 'string' && /^id:[a-zA-Z0-9_-]{1,128}$/.test(search) ? search.slice(3) : null;
+      const cachedResult = exactId ? null : await CacheManager.get(cacheKey);
       if (cachedResult) {
         return void res.json(cachedResult);
       }
       
       const filter: any = {};
-      
       if (mediaGroupId) filter.mediaGroupId = mediaGroupId;
-      if (search && search !== '') {
+
+      if (exactId) {
+        filter._id = exactId;
+      } else if (search && search !== '') {
         const pattern = literalListPattern(search);
         filter.$or = [
           { name: { $regex: pattern } },
@@ -668,18 +679,19 @@ export function registerAdminStationRoutes(app: Express, deps: RouteDeps) {
       const pageNumber = Math.max(1,Math.min(1_000_000,Number.parseInt(String(page),10) || 1));
       const pageSize = Math.max(1,Math.min(500,Number.parseInt(String(limit),10) || 50));
       const { total,stations } = await pgAdminCatalogPage(filter,{
-        descriptionState:String(hasDescriptions),healthStatus:String(healthStatus),sortBy:String(sortBy),direction:sortOrder==='asc' ? 1 : -1,
+        aboutEn,descriptionState:String(hasDescriptions),healthStatus:String(healthStatus),sortBy:String(sortBy),direction:sortOrder==='asc' ? 1 : -1,
         limit:pageSize,offset:(pageNumber-1)*pageSize,
       });
       
       const result = {
-        stations: stripPlaceholders(stations),
+        // Optimistic edits must compare against the exact stored locale, including whitespace.
+        stations: stations.map(station => ({ ...stripPlaceholders(station), descriptions: station.descriptions })),
         total,
         page: pageNumber,
         totalPages: Math.ceil(total / pageSize)
       };
       
-      await CacheManager.set(cacheKey, result, { ttl: 15 });
+      if (!exactId) await CacheManager.set(cacheKey, result, { ttl: 15 });
       res.json(result);
     } catch (error: any) {
       logger.error(`Error in /api/admin/stations: ${error?.message || error}`);

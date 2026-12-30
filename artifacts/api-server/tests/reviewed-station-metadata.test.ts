@@ -163,11 +163,6 @@ function expectedMetadata(editorial: ReviewedStationEditorial | null) {
     expected.ogTitle = metadata?.ogTitle || expected.title;
     expected.twitterTitle = metadata?.twitterTitle || expected.title;
   }
-  if (editorial?.metaDescription) {
-    expected.description = metadata?.description || editorial.metaDescription;
-    expected.ogDescription = metadata?.ogDescription || expected.description;
-    expected.twitterDescription = metadata?.twitterDescription || expected.description;
-  }
   return expected;
 }
 
@@ -204,7 +199,7 @@ function assertSurfaces(page: StaticPageData, editorial: ReviewedStationEditoria
   assert.equal(spa.seoTags.robots, page.seoTags.robots);
   assert.ok(head.includes(`<meta name="robots" content="${escapeHtml(page.seoTags.robots)}">`));
   assert.ok(head.includes(`<link rel="canonical" href="${escapeHtml(page.seoTags.canonical)}"`));
-  const visible = editorial?.summary ?? selectStationVisibleDescription(data.station, page.language,
+  const visible = selectStationVisibleDescription(data.station, page.language,
     seoConfig.getStationCountryName(data.station, 'en'));
   const joinedParagraphs = body.replace(/<\/?p(?:\s[^>]*)?>/g, ' ').replace(/\s+/g, ' ');
   assert.ok(joinedParagraphs.includes(escapeHtml(visible).replace(/\s+/g, ' ').trim()), 'the source HTML contains the chosen visible summary');
@@ -334,9 +329,9 @@ for (const slug of ['radyonne', '90-1-kpft']) {
       assert.notEqual(baseTags?.title, editorial.title, 'the reviewed title must differ from the station fallback');
       assert.notEqual(baseTags?.description, editorial.metaDescription, 'the reviewed description must differ from the station fallback');
       const title = metadata?.title || editorial.title;
-      const description = metadata?.description || editorial.metaDescription;
+      const description = metadata?.description || baseTags?.description;
       assert.equal(page.seoTags.title, title, 'a description-only override retains the reviewed title');
-      assert.equal(page.seoTags.description, description, 'a title-only override retains the reviewed description');
+      assert.equal(page.seoTags.description, description, 'a title-only override retains the catalogue description');
       assert.equal(page.pageData.seoTags.title, title);
       assert.equal(page.pageData.seoTags.description, description);
       assert.equal(page.seoTags.canonical, origin + editorial.path);

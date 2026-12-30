@@ -48,6 +48,34 @@ describe('Native PostgreSQL admin catalog HTTP contracts',{ skip:!connectionStri
     return fetch(base+route,{method,headers:{...(actor?{'x-admin':actor}:{}),...(body===undefined?{}:{'content-type':'application/json'})},body:body===undefined?undefined:JSON.stringify(body)});
   }
   const ids=['a'.repeat(24),'b'.repeat(24),'c'.repeat(24)];
+  it('matches an approved removal to the real catalog deletion audit without granting the claimant access',async()=>{
+    const {confirmStationRemoval} = await import('../src/data/postgres-station-requests');
+    const stationId='d094'.repeat(6), caseId='00000000-0000-4000-8000-000000000094';
+    await catalog.insertMany([{_id:stationId,stationuuid:'request-removed',name:'Removal test',url:'https://example.invalid/removal-proof'}]);
+    await pool.query(`INSERT INTO station_requests (id,station_id,station_name,kind,name,email,details,email_verified_at,status)
+      VALUES ($1,$2,'Removal test','remove','Test','test@example.test','Remove this station',now(),'approved')`,[caseId,stationId]);
+    assert.equal(await confirmStationRemoval(caseId,'alice'),'unconfirmed');
+    assert.equal((await request('/api/stations/'+stationId,'DELETE',undefined,null)).status,401);
+    assert.equal((await request('/api/stations/'+stationId,'DELETE')).status,200);
+    assert.equal(await confirmStationRemoval(caseId,'alice'),'saved');
+    assert.equal((await pool.query(`SELECT b.id FROM station_requests r
+      JOIN station_blacklist b ON b.id=r.removal_record->>'blacklistId'
+      WHERE r.id=$1 AND b.source->>'_id'=$2`,[caseId,stationId])).rowCount,1);
+  });
+  it('resolves station request links by exact ID even with duplicate names and misleading URLs',async()=>{
+    const id='123456789012345678901234';
+    await catalog.insertMany([
+      {_id:id,stationuuid:'request-main',name:'Same name',url:'https://example.invalid/main'},
+      {_id:'123456789012345678901235',stationuuid:'request-other',name:'Same name',url:'https://example.invalid/id:'+id},
+    ]);
+    try {
+      const page = await (await request('/api/admin/stations?search=id%3A'+id)).json();
+      assert.deepEqual(page.stations.map((station:any)=>station._id),[id]);
+      assert.equal((await (await request('/api/admin/stations?search=id%3Aremoved-id')).json()).total,0);
+    } finally {
+      await pool.query("DELETE FROM stations WHERE station_uuid IN ('request-main','request-other')");
+    }
+  });
   it('keeps data queries available with a one-client pool while session coordination is held',async()=>{
     const leader=await runtime.getPostgresCoordinationPool().connect();
     try {
@@ -314,7 +342,8 @@ describe('Native PostgreSQL admin catalog HTTP contracts',{ skip:!connectionStri
     assert.equal(observed.length,1);assert.equal(response!.status,201);assert.equal(response!.headers.get('cache-control'),'no-store');
     const body:any=await response!.json();assert.equal(body.success,true);
     const saved=body.station;assert.match(saved._id,/^[a-f0-9]{24}$/);assert.match(saved.stationuuid,/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/);
-    assert.match(saved.slug,new RegExp('^created-manual-radio-'+saved._id+'$'));
+    // New stations take the clean name when it is available.
+    assert.equal(saved.slug, 'created-manual-radio');
     assert.equal(saved.countryCode,'AT');assert.equal(saved.state,'Vienna');assert.equal(saved.bitrate,0);
     assert.equal(saved.urlResolved,payload.urlResolved);assert.equal(saved.isFeatured,true);assert.equal(saved.showInGlobalPopular,true);
     assert.equal(saved.lastCheckOk,false);assert.equal(saved.lastCheckTime,null);assert.equal(saved.availabilityOutcome,'inconclusive');
@@ -354,4 +383,49 @@ describe('Native PostgreSQL admin catalog HTTP contracts',{ skip:!connectionStri
       assert.equal((await catalog.findById(body.station._id))?.name,'Cache Safe Manual Radio');
     }finally{failing.mock.restore();}
   });
+  it('filters English drafts before pagination, keeping the catalogue and other languages intact', async () => {
+    const id = 'c0ffee00000000000000a987';
+    const old = { full: 'First paragraph.\n\nSecond paragraph.', meta: 'Original.' };
+    const station = { _id: id, stationuuid: 'about-fixture', slug: 'review-fixture', countryCode: 'NL',
+      name: 'Review fixture', url: 'https://example.invalid/about', descriptions: { en: old, tr: { full: 'Türkiye' } } };
+    await catalog.insertMany([station]);
+    try {
+      await pool.query(`INSERT INTO station_about_drafts
+        (station_id,station_name,station_slug,country_code,baseline,full_text,meta_text,sources,checked_on)
+        VALUES ($1,$2,$3,$4,$5,'English proposal','New meta',ARRAY['https://example.org/'],CURRENT_DATE)`,
+        [id, station.name, station.slug, station.countryCode, old]);
+      const list = async (about: string) => {
+        const res = await request('/api/admin/stations?limit=1&search=id:' + id + '&aboutEn=' + about);
+        assert.equal(res.status, 200);
+        return res.json() as Promise<any>;
+      };
+      assert.equal((await request('/api/admin/stations?aboutEn=no-such-filter')).status, 400);
+      assert.equal((await request('/api/admin/stations?aboutEn=pilot', 'GET', undefined, null)).status, 401);
+      assert.equal((await list('pilot')).total, 1);
+      assert.equal((await list('snapshot-diff')).total, 0);
+      await pool.query('UPDATE station_about_drafts SET web_snapshot=$2 WHERE station_id=$1', [id, { meta: 'Earlier web summary' }]);
+      assert.equal((await list('snapshot-diff')).stations[0].aboutDraft.web.meta, 'Earlier web summary');
+      assert.equal((await list('present')).total, 1);
+      assert.equal((await list('missing')).total, 0);
+      assert.equal((await list('missing-meta')).total, 0);
+      const item = (await list('draft')).stations[0];
+      assert.deepEqual(item.descriptions.en, old);
+      assert.equal(item.aboutDraft.full, 'English proposal');
+      assert.equal((await list('applied')).total, 0);
+      assert.equal(Object.hasOwn((await catalog.findById(id))!, 'aboutDraft'), false);
+      const changes = (['full','meta'] as const).map(field => ({ locale: 'en', field,
+        value: item.aboutDraft[field], expectedCurrentValue: old[field], expectedLocaleObject: old }));
+      const patch = () => request('/api/admin/stations/' + id + '/descriptions', 'PATCH', { slug: station.slug, changes });
+      assert.equal((await patch()).status, 200);
+      assert.equal((await patch()).status, 409);
+      assert.equal((await list('draft')).total, 0);
+      assert.deepEqual((await list('applied')).stations[0].descriptions.tr, station.descriptions.tr);
+      await pool.query('UPDATE stations SET name=$2 WHERE id=$1', [id, 'Different identity']);
+      assert.equal((await list('changed')).total, 1);
+      assert.equal((await list('applied')).total, 0);
+    } finally {
+      await pool.query('DELETE FROM stations WHERE id=$1', [id]);
+    }
+  });
+
 });
