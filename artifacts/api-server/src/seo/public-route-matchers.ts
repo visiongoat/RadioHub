@@ -1,3 +1,4 @@
+import { gamePaths } from '@workspace/seo-shared/game-paths';
 import { GLOBAL_REVERSE_URL_TRANSLATIONS, URL_TRANSLATIONS } from '@workspace/seo-shared/url-translations';
 import { ACTIVE_SITEMAP_LANGUAGES, COUNTRY_TO_LANGUAGE, SEO_LANGUAGES } from '@workspace/seo-shared/seo-config';
 
@@ -48,6 +49,7 @@ export function collectSeoTranslations(key: string): string[] {
 }
 
 export function buildPublicSeoRouteMatchers() {
+  const gameSlugs = Object.values(gamePaths).map(path => path.slice('/games/'.length)).join('|');
   const alternatives = (key: string) => collectSeoTranslations(key).join('|');
   const stations = [...new Set([...collectSeoTranslations('stations'), ...collectSeoTranslations('station')])].join('|');
   // A locale is a complete path segment, never the first two letters of a slug.
@@ -68,7 +70,7 @@ export function buildPublicSeoRouteMatchers() {
     termsPage: new RegExp(`${prefix}(?:${alternatives('terms-and-conditions')})\\/?$`, 'u'),
     applicationsPage: new RegExp(`${prefix}(?:${alternatives('applications')})\\/?$`, 'u'),
     usersPage: new RegExp(`${prefix}(?:${alternatives('users')})\\/?$`, 'u'),
-    gamesPage: new RegExp(`${prefix}(?:${alternatives('games')})\\/?$`, 'u'),
+    gamesPage: new RegExp(`${prefix}(?:${alternatives('games')})(?:/(?:${gameSlugs}))?\\/?$`, 'u'),
     discoveryPage: new RegExp(`${prefix}(?:${alternatives('trending')}|${alternatives('recommendations')})\\/?$`, 'u'),
     blogPage: new RegExp(`${prefix}blog(?:\\/|$)`, 'u'),
   };

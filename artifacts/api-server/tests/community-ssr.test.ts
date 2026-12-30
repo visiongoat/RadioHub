@@ -203,3 +203,79 @@ test('public platform metadata is distinct across pages and languages, including
   assert.equal(titles.size, ACTIVE_SITEMAP_LANGUAGES.length * 8);
   assert.doesNotMatch(renderBody(await renderer.renderStaticPage('/tr/kullanicilar', origin)), /60,000/);
 });
+
+test('each game has a public page, reciprocal alternates and independent editorial metadata', async () => {
+  const { buildPublicSeoRouteMatchers } = await import('../src/seo/public-route-matchers');
+  const { gamesPage } = buildPublicSeoRouteMatchers();
+  const { gamePaths, gameKindFromPath } = await import('@workspace/seo-shared/game-paths');
+  const { initialCopy, matchManagedPage } = await import('@workspace/seo-shared/page-editor');
+  const { gameDetailCopy, gameLobbyKinds } = await import('@workspace/seo-shared/community-page-seo-templates');
+  for (const language of ACTIVE_SITEMAP_LANGUAGES) {
+    const root = buildLocalizedUrl('/games', language, undefined, urlMap);
+    const lobby = await renderer.renderStaticPage(root, origin);
+    const titles = new Set([lobby.seoTags.title]);
+    const descriptions = new Set([lobby.seoTags.description]);
+    for (const kind of gameLobbyKinds) {
+      const slug = gamePaths[kind];
+      const path = buildLocalizedUrl(slug, language, undefined, urlMap);
+      const copy = gameDetailCopy(language, kind);
+      assert.ok(gamesPage.test(path), path);
+      assert.ok(renderBody(lobby).includes('href="' + path + '"'), path);
+      const page = await renderer.renderStaticPage(path, origin);
+      const tags = page.seoTags;
+      assert.equal(gameKindFromPath(page.cleanPath), kind);
+      assert.equal(matchManagedPage(page.cleanPath, page.pageData.pageType), 'game-' + kind);
+      assert.equal(tags.title, copy.title);
+      assert.equal(tags.description, copy.description);
+      assert.ok(tags.title.includes(copy.name) && tags.description.includes(copy.name), path);
+      assert.ok(tags.description.length <= 160, language + ' ' + tags.description);
+      assert.equal(tags.ogTitle, tags.title);
+      assert.equal(tags.twitterTitle, tags.title);
+      assert.equal(tags.ogDescription, tags.description);
+      assert.equal(tags.twitterDescription, tags.description);
+      assert.equal(tags.robots, 'index, follow');
+      assert.equal(tags.canonical, origin + path);
+      assert.equal(tags.ogUrl, tags.canonical);
+      assert.equal(tags.hreflangs.length, ACTIVE_SITEMAP_LANGUAGES.length + 1);
+      for (const locale of [...ACTIVE_SITEMAP_LANGUAGES, 'x-default']) {
+        const target = buildLocalizedUrl(slug, locale === 'x-default' ? 'en' : locale, undefined, urlMap);
+        assert.equal(tags.hreflangs.find((link: any) => link.lang === locale)?.url, origin + target, path);
+      }
+      const html = decode(renderBody(page));
+      assert.ok(html.includes('<h1>' + copy.name + '</h1>') && html.includes(copy.tip) && html.includes(copy.rule), path);
+      assert.ok(html.includes('href="' + root + '"'));
+      titles.add(tags.title);
+      descriptions.add(tags.description);
+      for (const child of ['/table/123', '/invitation/abc']) {
+        assert.ok(!gamesPage.test(path + child));
+        const unknown = await renderer.renderStaticPage(path + child, origin);
+        assert.equal(unknown.seoTags.noIndex, true);
+      }
+      const privatePage = await renderer.renderStaticPage(path + '?invite=private-secret', origin);
+      assert.equal(privatePage.seoTags.robots, 'noindex, follow');
+      assert.equal(privatePage.pageData.seoTags.noIndex, true);
+      assert.deepEqual(privatePage.seoTags.hreflangs, []);
+      assert.ok(!JSON.stringify(privatePage).includes('private-secret'));
+      assert.equal((await renderer.renderStaticPage(path, origin)).seoTags.robots, 'index, follow');
+    }
+    assert.equal(titles.size, 5);
+    assert.equal(descriptions.size, 5);
+  }
+  const preview = await renderer.renderStaticPage('/tr/oyunlar/101-okey', origin, undefined, {
+    id: 'game-101', copy: { ...initialCopy, title: '101 Okey masası' },
+  });
+  assert.equal(preview.seoTags.title, '101 Okey masası');
+  assert.equal((await renderer.renderStaticPage('/tr/oyunlar/101-okey', origin)).seoTags.title, '101 Okey Oyna | Mega Radio');
+});
+
+test('a session URL cannot seed public head caches or leak invitation identifiers', async () => {
+  for (const root of ['/en/games', '/tr/oyunlar/mega-frekans']) {
+    for (const query of ['?tableId=secret42', '?utm_source=social&invitation=secret42', '?room=secret42']) {
+      const page = await renderer.renderStaticPage(root + query, origin);
+      assert.ok(!JSON.stringify(page).includes('secret42'));
+      assert.equal(page.seoTags.noIndex, true);
+    }
+    assert.equal((await renderer.renderStaticPage(root + '?utm_source=social', origin)).seoTags.robots, 'index, follow');
+    assert.equal((await renderer.renderStaticPage(root, origin)).seoTags.robots, 'index, follow');
+  }
+});

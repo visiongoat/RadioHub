@@ -533,6 +533,9 @@ export async function registerSeoSitemapRoutes(app: Express, deps: any, options?
       const fullDomain = getProductionDomain(req.get('host'));
 
       const seoData = await seoRenderer.renderStaticPage(url, fullDomain);
+      if (seoData.pageData?.pageType === 'games' && seoData.seoTags.noIndex) {
+        res.set({ 'Cache-Control': 'private, no-store', 'X-Robots-Tag': 'noindex, follow' });
+      }
       if (seoData.pageData?.stationDbError || seoData.pageData?.hubReadFailed) {
         markSeoTemporarilyUnavailable(res);
         res.json({ error: 'SEO metadata temporarily unavailable' });

@@ -469,3 +469,151 @@ const gameCopy = {
 export function gameLobbyCopy(language: string): typeof gameCopy.en {
   return Object.hasOwn(gameCopy, language) ? gameCopy[language as keyof typeof gameCopy] : gameCopy.en;
 }
+
+type Game = typeof gameLobbyKinds[number];
+type GameText = {
+  title: string;
+  tip: Record<Game, string>;
+};
+
+// Examples describe actual moves in the Okey and Frekans engines. They are
+// part of the public instructions even when no tables are currently open.
+const gameDetails = {
+  tr: {
+    title: '%s Oyna',
+    tip: {
+      classic: 'Gösterge kırmızı 5 ise okey kırmızı 6’dır. Eksik taşı tamamlamak için bu taşı kullanabilirsin.',
+      '101': 'Örneğin aynı renkteki 10, 11 ve 12 toplam 33 puan eder. Açmak için diğer perlerinle en az 68 puan daha topla.',
+      canak: 'Her elde çanağa 4 puan eklenir. Çanak kırılmazsa biriken puanlar sonraki ele kalır.',
+      frekans: 'DJ kartıyla bir frekansın rengini değiştirebilirsin. Kartın sayısı aynı kalır.',
+    },
+  },
+  en: {
+    title: 'Play %s',
+    tip: {
+      classic: 'If the indicator is a red 5, the red 6 is wild. Use it to replace a missing tile.',
+      '101': 'A run of 10, 11 and 12 in one color is worth 33 points. You need at least 68 more points in other melds to open.',
+      canak: 'Each hand adds 4 points to the pot. If nobody breaks it, the points carry over to the next hand.',
+      frekans: 'Use a DJ card to change the color of one frequency without changing its number.',
+    },
+  },
+  de: {
+    title: '%s spielen',
+    tip: {
+      classic: 'Zeigt der Anzeigestein eine rote 5, ist die rote 6 der Joker. Sie kann einen fehlenden Stein ersetzen.',
+      '101': 'Eine Reihe aus 10, 11 und 12 derselben Farbe zählt 33 Punkte. Zum Auslegen fehlen noch mindestens 68 Punkte.',
+      canak: 'Pro Runde kommen 4 Punkte in den Topf. Gewinnt ihn niemand, bleiben die Punkte für die nächste Runde erhalten.',
+      frekans: 'Mit der DJ-Karte änderst du die Farbe einer Frequenz. Die Zahl bleibt gleich.',
+    },
+  },
+  fr: {
+    title: 'Jouer à %s',
+    tip: {
+      classic: 'Si la tuile indicatrice est un 5 rouge, le 6 rouge est le joker. Il remplace une tuile manquante.',
+      '101': 'Une suite de 10, 11 et 12 de même couleur vaut 33 points. Il faut encore au moins 68 points pour ouvrir.',
+      canak: 'Chaque manche ajoute 4 points à la cagnotte. Si personne ne la remporte, elle passe à la manche suivante.',
+      frekans: 'La carte DJ change la couleur d’une fréquence sans en modifier le numéro.',
+    },
+  },
+  es: {
+    title: 'Jugar a %s',
+    tip: {
+      classic: 'Si la ficha indicadora es el 5 rojo, el 6 rojo es el comodín. Úsalo para sustituir una ficha que te falte.',
+      '101': 'Una escalera de 10, 11 y 12 del mismo color suma 33 puntos. Necesitas al menos 68 puntos más para abrir.',
+      canak: 'Cada mano añade 4 puntos al bote. Si nadie se lo lleva, se acumula para la siguiente mano.',
+      frekans: 'Con la carta DJ puedes cambiar el color de una frecuencia sin cambiar su número.',
+    },
+  },
+  it: {
+    title: 'Gioca a %s',
+    tip: {
+      classic: 'Se la tessera indicatrice è il 5 rosso, il 6 rosso è il jolly. Usalo per sostituire una tessera mancante.',
+      '101': 'Una scala di 10, 11 e 12 dello stesso colore vale 33 punti. Per aprire servono almeno altri 68 punti.',
+      canak: 'Ogni mano aggiunge 4 punti al piatto. Se nessuno lo vince, i punti passano alla mano successiva.',
+      frekans: 'Con la carta DJ puoi cambiare il colore di una frequenza lasciando invariato il numero.',
+    },
+  },
+  pt: {
+    title: 'Jogar %s',
+    tip: {
+      classic: 'Se a peça indicadora for o 5 vermelho, o 6 vermelho será o coringa. Use-o no lugar de uma peça que falta.',
+      '101': 'Uma sequência de 10, 11 e 12 da mesma cor vale 33 pontos. Para abrir, faltam pelo menos 68 pontos.',
+      canak: 'Cada rodada soma 4 pontos ao pote. Se ninguém ganhar o pote, os pontos passam para a rodada seguinte.',
+      frekans: 'A carta DJ permite mudar a cor de uma frequência sem alterar o número.',
+    },
+  },
+  ru: {
+    title: 'Играть в %s',
+    tip: {
+      classic: 'Если индикатор — красная пятёрка, красная шестёрка становится джокером и заменяет недостающую фишку.',
+      '101': 'Ряд из 10, 11 и 12 одного цвета даёт 33 очка. Для первого хода нужно ещё минимум 68 очков в других комбинациях.',
+      canak: 'В каждой раздаче в банк добавляется 4 очка. Если никто не забрал банк, он переходит в следующую раздачу.',
+      frekans: 'Карта DJ меняет цвет одной частоты. Число остаётся прежним.',
+    },
+  },
+  ar: {
+    title: 'العب %s',
+    tip: {
+      classic: 'إذا كان المؤشر هو الرقم 5 الأحمر، تصبح القطعة الحمراء رقم 6 هي الجوكر ويمكنك استخدامها بدلًا من قطعة ناقصة.',
+      '101': 'مجموع 10 و11 و12 من اللون نفسه هو 33 نقطة. تحتاج إلى 68 نقطة أخرى على الأقل لبدء النزول.',
+      canak: 'تضاف 4 نقاط إلى الجائزة في كل جولة. إذا لم يفز بها أحد، تنتقل النقاط إلى الجولة التالية.',
+      frekans: 'يمكنك استخدام بطاقة DJ لتغيير لون أحد الترددين مع إبقاء الرقم كما هو.',
+    },
+  },
+  zh: {
+    title: '在线玩%s',
+    tip: {
+      classic: '如果指示牌是红色 5，红色 6 就是万能牌，可以代替缺少的牌。',
+      '101': '同色的 10、11、12 组成的顺子共计 33 分。首次亮牌还需要其他组合至少凑出 68 分。',
+      canak: '每局奖池增加 4 分。若无人赢得奖池，积分会累积到下一局。',
+      frekans: '打出 DJ 牌可以改变一个频率的颜色，数字保持不变。',
+    },
+  },
+  ja: {
+    title: '%sをプレイ',
+    tip: {
+      classic: '表示牌が赤の5なら、赤の6がジョーカーになります。足りない牌の代わりに使えます。',
+      '101': '同じ色の10、11、12の並びは合計33点です。最初に牌を出すには、ほかの組み合わせであと68点以上必要です。',
+      canak: '毎回ポットに4点が加わります。誰も獲得しなければ、次のラウンドに繰り越されます。',
+      frekans: 'DJカードを使うと、数字はそのままで片方の周波数の色を変えられます。',
+    },
+  },
+  ko: {
+    title: '%s 플레이',
+    tip: {
+      classic: '표시 타일이 빨간색 5라면 빨간색 6이 조커가 돼요. 부족한 타일 대신 사용할 수 있어요.',
+      '101': '같은 색의 10, 11, 12를 이으면 33점이에요. 처음 패를 내려놓으려면 다른 조합으로 최소 68점이 더 필요해요.',
+      canak: '매 판마다 팟에 4점이 쌓여요. 아무도 팟을 가져가지 못하면 다음 판으로 넘어가요.',
+      frekans: 'DJ 카드로 한 주파수의 숫자는 유지하면서 색깔만 바꿀 수 있어요.',
+    },
+  },
+  hi: {
+    title: '%s खेलें',
+    tip: {
+      classic: 'अगर संकेतक लाल 5 है, तो लाल 6 जोकर है। इसे किसी भी गायब टाइल की जगह इस्तेमाल करें।',
+      '101': 'एक ही रंग के 10, 11 और 12 से 33 अंक मिलते हैं। पहली बार टाइलें रखने के लिए कम से कम 68 अंक और चाहिए।',
+      canak: 'हर बाज़ी में पॉट में 4 अंक जुड़ते हैं। अगर कोई पॉट नहीं जीतता तो अंक अगली बाज़ी में चले जाते हैं।',
+      frekans: 'DJ कार्ड से किसी एक फ़्रीक्वेंसी का रंग बदलें। उसका नंबर वही रहेगा।',
+    },
+  },
+  he: {
+    title: 'שחקו ב־%s',
+    tip: {
+      classic: 'אם האריח הפתוח הוא 5 אדום, ה־6 האדום הוא הג׳וקר. אפשר להניח אותו במקום אריח חסר.',
+      '101': 'רצף של 10, 11 ו־12 באותו צבע שווה 33 נקודות. כדי לפתוח צריך עוד 68 נקודות לפחות בצירופים אחרים.',
+      canak: 'בכל סיבוב מתווספות 4 נקודות לקופה. אם אף אחד לא זוכה בה, הנקודות עוברות לסיבוב הבא.',
+      frekans: 'קלף DJ מאפשר לשנות את הצבע של אחד התדרים בלי לשנות את המספר שלו.',
+    },
+  },
+} satisfies Record<keyof typeof gameCopy, GameText>;
+
+export function gameDetailCopy(language: string, kind: Game) {
+  const lobby = gameLobbyCopy(language);
+  const local = Object.hasOwn(gameDetails, language)
+    ? gameDetails[language as keyof typeof gameDetails] : gameDetails.en;
+  const name = lobby.names[kind];
+  const rule = lobby.rules[kind];
+  const title = local.title.replace('%s', name) + ' | Mega Radio';
+  const description = name + (language === 'zh' || language === 'ja' ? '。' : '. ') + rule;
+  return { name, title, description, rule, tip: local.tip[kind] };
+}
