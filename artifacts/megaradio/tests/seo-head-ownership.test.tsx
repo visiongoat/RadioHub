@@ -6,7 +6,7 @@ import path from 'node:path';
 
 const state = vi.hoisted(() => ({
   location: '/tr/istasyon/test-radio', search: '', language: 'tr',
-  data: new Map<string, unknown>(), options: [] as any[],
+  englishPath: '', data: new Map<string, unknown>(), options: [] as any[],
 }));
 let initialGuard: (url: string) => boolean;
 vi.mock('wouter', () => ({
@@ -14,7 +14,7 @@ vi.mock('wouter', () => ({
   useSearch: () => state.search,
 }));
 vi.mock('@/hooks/useSeoRouting', () => ({
-  useSeoRouting: () => ({ currentLanguage: state.language }),
+  useSeoRouting: () => ({ currentLanguage: state.language, englishPath: state.englishPath }),
 }));
 vi.mock('@/hooks/useTranslation', () => ({
   useTranslation: () => ({ language: state.language, t: (_key: string, fallback?: string) => fallback || _key }),
@@ -60,6 +60,7 @@ beforeEach(() => {
   state.location = '/tr/istasyon/test-radio';
   state.search = '';
   state.language = 'tr';
+  state.englishPath = '';
   state.data.clear();
   state.options = [];
   seedSsr();
@@ -192,6 +193,29 @@ describe('one owner for the initial SSR head and subsequent navigation', () => {
     } });
     render(<SeoPageWrapper><span>Search</span></SeoPageWrapper>);
     expect(document.querySelector('meta[name="robots"]')?.getAttribute('content')).toBe('noindex, follow');
+  });
+
+  it('clears station metadata on a confirmed 410 and keeps read outages retryable', async () => {
+    const view = render(<SeoPageWrapper><audio data-testid="station-player" /></SeoPageWrapper>);
+    const player = view.getByTestId('station-player');
+    state.location = '/tr/istasyon/ambiguous-old';
+    state.englishPath = '/station/ambiguous-old';
+    view.rerender(<SeoPageWrapper><audio data-testid="station-player" /></SeoPageWrapper>);
+    const query = state.options.at(-1);
+    const signal = new AbortController().signal;
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce({ ok:false, status:503 })
+      .mockResolvedValueOnce({ ok:false, status:410, json: async () => ({
+        seoTags: { title:'410 | MegaRadio', description:'', noIndex:true, robots:'noindex, follow', hreflangs:[] },
+      }) }));
+    try {
+      await expect(query.queryFn({signal})).rejects.toThrow('503');
+      state.data.set(query.queryKey.join('|'), await query.queryFn({signal}));
+      view.rerender(<SeoPageWrapper><audio data-testid="station-player" /></SeoPageWrapper>);
+      expect(document.title).toBe('410 | MegaRadio');
+      expect(document.querySelector('meta[name="robots"]')).toHaveAttribute('content', 'noindex, follow');
+      expect(document.querySelectorAll('link[rel="canonical"],link[hreflang],script[data-schema-scope="page"]')).toHaveLength(0);
+      expect(view.getByTestId('station-player')).toBe(player);
+    } finally { vi.unstubAllGlobals(); }
   });
 
   it('accepts only blog 404 metadata, clears the old head, and restores a valid article head', async () => {

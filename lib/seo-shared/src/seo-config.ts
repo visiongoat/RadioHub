@@ -1683,7 +1683,9 @@ function stationExcerpt(full: string) {
     if (match.index < 145) end = match.index + 1;
   }
   if (end >= 35 || (end >= 12 && /[。！？]/u.test(full[end - 1]))) return full.slice(0, end);
-  return truncateAtWordBoundary(full, 145);
+  // A body with no complete opening sentence is unsuitable as a card.
+  // Let the caller use a factual station summary instead.
+  return '';
 }
 
 function cleanStoredStationMetaDescription(value: unknown): string {
@@ -1746,7 +1748,8 @@ export function resolveStationMetaDescription(station: any, language: string, tr
   }
   if (full && !hasImportDebris(full) && !englishCopy(station, language, full) &&
       !isStationIdentityOnly(full, station.name)) {
-    return { text: stationExcerpt(full), source: 'full' };
+    const excerpt = stationExcerpt(full);
+    if (excerpt) return { text: excerpt, source: 'full' };
   }
   if (meta || full) {
     const place = stationPlace(station, language);

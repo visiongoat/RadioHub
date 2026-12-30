@@ -59,6 +59,7 @@ export function SeoPageWrapper({ children, pageType = 'home' }: SeoPageWrapperPr
   const isDirectory = isStationDirectoryPath(routePath, !getRetiredLocaleFromPath(location));
   const isBlog = /^\/[a-z]{2}\/blog(?:\/|$)/.test(location);
   const isLegacyGuideCandidate = !!getLegacyStationGuideRoute(location);
+  const acceptsUnavailable = isLegacyGuideCandidate || (isStationDetail && !isDirectory);
   // Wouter decodes paths/search. Catalog validation and cache identity must
   // retain their original encoding, parameter order and duplicate parameters.
   const fullUrl = (isDirectory || isLegacyGuideCandidate || isStationDetail) && typeof window !== 'undefined'
@@ -89,11 +90,11 @@ export function SeoPageWrapper({ children, pageType = 'home' }: SeoPageWrapperPr
     placeholderData: undefined,
     queryFn: async ({ signal }) => {
       const response = await fetch(`/api/seo/page-data?url=${encodeURIComponent(fullUrl)}&slim=1`, { signal });
-      if (!response.ok && !(((isDirectory || isBlog || isLegacyGuideCandidate) && response.status === 404) || (isLegacyGuideCandidate && response.status === 410))) {
+      if (!response.ok && !(((isDirectory || isBlog || acceptsUnavailable) && response.status === 404) || (acceptsUnavailable && response.status === 410))) {
         throw new Error(`SEO page data unavailable (${response.status})`);
       }
       const payload: SeoPagePayload = await response.json();
-      if (isLegacyGuideCandidate && (response.status === 410 || response.status === 404)) return {
+      if (acceptsUnavailable && (response.status === 410 || response.status === 404)) return {
         ...payload, httpStatus: response.status, legacyGuideId: null,
         seoTags: { ...payload.seoTags, title: payload.seoTags?.title || `${response.status} | MegaRadio`, description: payload.seoTags?.description || '',
           noIndex: true, robots: 'noindex, follow', canonical: undefined, hreflangs: [] },
@@ -124,8 +125,8 @@ export function SeoPageWrapper({ children, pageType = 'home' }: SeoPageWrapperPr
     : !ssrHeadAlreadyCorrect || hasStationOrigin || ((isDirectory || isBlog) && seoData?.httpStatus === 404);
   const structuredData = useMemo(() => isGenrePage && seoData?.structuredData
     ? withoutGenreStationLists(seoData.structuredData) : seoData?.structuredData, [seoData?.structuredData, isGenrePage]);
-  const clearCanonical = ((isDirectory || isBlog || isLegacyGuideCandidate) && seoData?.httpStatus === 404)
-    || (isLegacyGuideCandidate && seoData?.httpStatus === 410);
+  const clearCanonical = ((isDirectory || isBlog || acceptsUnavailable) && seoData?.httpStatus === 404)
+    || (acceptsUnavailable && seoData?.httpStatus === 410);
 
   return (
     <ServerSeoHeadContext.Provider value={true}>
