@@ -133,6 +133,19 @@ describe('one owner for the initial SSR head and subsequent navigation', () => {
     }
   });
 
+  it('keeps the full station summary received during client navigation', async () => {
+    const description = 'On this station, listeners can hear interviews, local news and new music. '.repeat(3).trim();
+    state.location = '/en/station/fixture-radio';
+    state.language = 'en';
+    state.data.set('/api/seo/page-data|/en/station/fixture-radio|en', {
+      seoTags: { title: 'Fixture Radio', description, ogDescription: description, twitterDescription: description },
+    });
+    render(<SeoPageWrapper><div /></SeoPageWrapper>);
+    for (const selector of ['name="description"', 'property="og:description"', 'name="twitter:description"']) {
+      await waitFor(() => expect(document.querySelector('meta[' + selector + ']')?.getAttribute('content')).toBe(description));
+    }
+  });
+
   it('preserves station-specific SSR tags with homepage translations and a loading child', async () => {
     const before = document.head.innerHTML;
     render(<SeoPageWrapper><PageSeoHead pageType="station" stationData={null} /><span>Station page</span></SeoPageWrapper>);

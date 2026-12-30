@@ -46,10 +46,10 @@ beforeEach(() => {
 
 describe('truthful health and content labels', () => {
   it('does not label source false, old true, or missing evidence as a confirmed outage', () => {
-    expect(adminStationHealth({ lastCheckOk: false }).label).toBe('Needs verification');
-    expect(adminStationHealth({ lastCheckOk: true }).label).toBe('Needs verification');
+    expect(adminStationHealth({ lastCheckOk: false }).label).toBe('Not checked');
+    expect(adminStationHealth({ lastCheckOk: true }).label).toBe('Not checked');
     expect(adminStationHealth({ availabilityStatus: 'unavailable', isListVisible: true }).tone).toBe('unverified');
-    expect(adminStationHealth({ availabilityStatus: 'unavailable', isListVisible: false }).label).toBe('Confirmed offline');
+    expect(adminStationHealth({ availabilityStatus: 'unavailable', isListVisible: false }).label).toBe('Hidden');
     expect(adminStationHealth({ availabilityStatus: 'working', lastCheckOk: false }).tone).toBe('working');
   });
   it('counts only supported nonempty full descriptions, not empty objects or metadata keys', () => {
@@ -58,11 +58,19 @@ describe('truthful health and content labels', () => {
   });
   it('renders source warnings with a working preview rather than disabling the station', () => {
     render(<StationTable {...tableProps} />);
-    expect(screen.getAllByText('Needs verification')).toHaveLength(2);
+    expect(screen.getAllByText('Not checked')).toHaveLength(2);
     expect(screen.queryByText(/^Offline$/)).not.toBeInTheDocument();
-    expect(screen.getAllByText('1 / 14 languages')).toHaveLength(2);
+    expect(screen.getAllByTitle('1 of 14 languages have About text')).toHaveLength(2);
     fireEvent.click(screen.getAllByRole('button', { name: 'Play Example Radio' })[0]);
     expect(tableProps.onPlay).toHaveBeenCalledOnce(); expect(tableProps.onPlay).toHaveBeenCalledWith(station);
+  });
+  it('explains the stream result separately from language coverage', () => {
+    render(<StationTable {...tableProps} />);
+    fireEvent.click(screen.getAllByRole('button', { name: /Stream · Not checked/ })[0]);
+    expect(screen.getByText('Offline')).toBeVisible();
+    expect(screen.getByText(/Only a successful MegaRadio check within 24 hours/)).toBeVisible();
+    expect(adminStationHealth({ availabilityCheckedAt: '2021-01-03', availabilityOutcome: 'healthy' }).label).toBe('Check expired');
+    expect(adminStationHealth({ availabilityCheckedAt: '2021-01-03', availabilityOutcome: 'timeout' }).label).toBe('Inconclusive');
   });
   it('does not create a second audio instance and observes global player state', () => {
     const audio = vi.spyOn(window, 'Audio');
@@ -254,5 +262,54 @@ describe('station management integration', () => {
     expect(table).not.toContain('new Audio'); expect(table).toContain('StationLogo');
     expect(page).toContain('No generation has started.'); expect(page).toContain('Review and start generation');
     expect(page).toContain('skipExisting: true'); expect(page).not.toContain('staleTime: 86400000');
+  });
+});
+
+describe('English About review', () => {
+  const pilot = {
+    ...station, slug: 'example',
+    aboutDraft: { state: 'draft', sources: ['https://example.com/', 'javascript:alert(1)'],
+      checkedOn: '2026-12-30', full: 'New article', meta: 'New summary', baseline: station.descriptions.en },
+  };
+  it('compares in the existing list and saves only EN after confirmation', async () => {
+    mocks.request.mockResolvedValueOnce({ json: async () => ({ success: true }) });
+    wrapper(<StationTable {...tableProps} stations={[pilot]} />);
+    fireEvent.click(screen.getAllByRole('button', { name: /English · Draft ready/ })[0]);
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getAllByText('Article').some(node => !node.closest('details'))).toBe(true);
+    expect(dialog.getAllByRole('link')).toHaveLength(1);
+    expect(dialog.getByLabelText('About the station')).toHaveValue('New article');
+    fireEvent.change(dialog.getByLabelText('SEO description'), { target: { value: 'Edited summary' } });
+    fireEvent.click(dialog.getByText('Save English'));
+    expect(mocks.request).not.toHaveBeenCalled();
+    fireEvent.click(dialog.getByText('Confirm save'));
+    await waitFor(() => expect(mocks.request).toHaveBeenCalledTimes(1));
+    expect(mocks.request).toHaveBeenCalledWith('PATCH', '/api/admin/stations/one/descriptions', { body: {
+      slug: 'example', changes: [
+        { locale: 'en', field: 'full', value: 'New article', expectedLocaleObject: { full: 'Article' }, expectedCurrentValue: 'Article' },
+        { locale: 'en', field: 'meta', value: 'Edited summary', expectedLocaleObject: { full: 'Article' }, expectedCurrentValue: null },
+      ],
+    } });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+  it('shows the computed public summary and flags incompatible replacement copy', () => {
+    const row = { ...pilot, descriptions: { en: { full: 'A programme about books.', meta: 'Example | MP3 128k' } } };
+    wrapper(<StationTable {...tableProps} stations={[row]} />);
+    fireEvent.click(screen.getAllByRole('button', { name: /English · Draft ready/ })[0]);
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByText(/contains a technical stream label/)).toBeVisible();
+    expect(dialog.getByText('Stored catalogue text')).toBeVisible();
+    fireEvent.change(dialog.getByLabelText('SEO description'), { target: { value: 'Example | MP3 256k' } });
+    expect(dialog.getByText('Save English')).toBeDisabled();
+    fireEvent.change(dialog.getByLabelText('SEO description'), { target: { value: 'Weekly music news. '.repeat(11) } });
+    expect(dialog.getByText('Save English')).toBeEnabled();
+  });
+  it('never pre-fills a stale draft when the station has changed', () => {
+    wrapper(<StationTable {...tableProps} stations={[{ ...pilot, aboutDraft: { ...pilot.aboutDraft, state: 'changed' } }]} />);
+    fireEvent.click(screen.getAllByRole('button', { name: /English · Changed/ })[0]);
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByLabelText('About the station')).toHaveValue('Article');
+    expect(dialog.getByText('Save English')).toBeDisabled();
+    expect(mocks.request).not.toHaveBeenCalled();
   });
 });

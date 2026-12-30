@@ -666,7 +666,7 @@ for (const lastCheckOk of [true, undefined]) {
 }
 
 const escapeHead = (value: string) => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
-test('page-data and HTML emit identical bounded descriptions without shortening stored body content', async () => {
+test('page-data and HTML emit identical complete station descriptions without shortening stored body content', async () => {
   qualifiedLanguages = [...ACTIVE_SITEMAP_LANGUAGES];
   const full = 'Full station editorial text with a final unpunctuated tail '.repeat(12);
   stationOverrides = { descriptions: Object.fromEntries(qualifiedLanguages.map(lang => [lang, { full, meta: `${lang}: ` + 'Music, news & "special" programming for every listener. '.repeat(5) }])) };
@@ -674,7 +674,7 @@ test('page-data and HTML emit identical bounded descriptions without shortening 
     const entry = generateLanguageUrls('/station/recovery-fm', 'https://themegaradio.com', 'en', undefined, undefined, qualifiedLanguages).find(item => item.lang === language)!;
     const page = await renderer.renderStaticPage(new URL(entry.url).pathname, 'https://themegaradio.com');
     const head = renderer.generateHtmlHead(page.seoTags, language, {}, page.cleanPath, page.pageData?.station);
-    const expected = truncateAtWordBoundary(stationOverrides.descriptions[language].meta, 160);
+    const expected = stationOverrides.descriptions[language].meta.trim();
     assert.equal(page.seoTags.description, expected);
     assert.equal(page.pageData?.seoTags.description, expected);
     assert.ok(head.includes(`<meta name="description" content="${escapeHead(expected)}">`));

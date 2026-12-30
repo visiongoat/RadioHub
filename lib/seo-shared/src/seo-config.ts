@@ -1663,7 +1663,7 @@ export function generateLocalizedStationTitle(station: any, language: string, tr
 // Preserve the full local editorial description for social cards. Never
 // synthesize a sentence out of translated fragments with English defaults.
 export function getLocalizedStationDescription(station: any, language: string, translations: Record<string, string>): string {
-  if (isStationInformationPage(station)) return getStationInformationCopy(language, station.name).description;
+  if (isStationInformationPage(station)) return stationInformationDescription(station, language);
   const entry = station.descriptions?.[language];
   const full = cleanStoredStationFullDescription(typeof entry === 'string'
     ? cleanStoredStationMetaDescription(entry) : entry?.full);
@@ -1749,6 +1749,26 @@ function isStationIdentityOnly(value: string, stationName: unknown): boolean {
   return Boolean(normalized) && [name, brand, name + brand, brand + name].includes(normalized);
 }
 
+/** Preserve a complete stored summary. The former 160-character cut could
+ * remove the end of a sentence. Keep existing limits for generated cards,
+ * templates, unrelated pages and malformed imports beyond the editor limit. */
+export function formatPageDescription(value: string, storedMeta?: unknown): string {
+  const text = value.trim();
+  return typeof storedMeta === 'string' && text === cleanStoredStationMetaDescription(storedMeta)
+    && text.length <= 1000 ? text : truncateAtWordBoundary(text, 160);
+}
+
+// An information-only page may have a reviewed history or programme summary.
+// Keep the unavailable notice and playback restrictions independent of that text.
+function stationInformationDescription(station: any, language: string): string {
+  const saved = cleanStoredStationMetaDescription(station.descriptions?.[language]?.meta);
+  const claimsPlayback = /\b(?:live|listen|tune\s*in|on air|playing now|play now|click to play|stream now|streaming now|(?:stream|streaming|playback)\s+(?:is\s+)?(?:available|online))\b/i;
+  if (language === 'en' && saved && saved.length <= 1000 && !hasImportDebris(saved) && !claimsPlayback.test(saved)) {
+    return saved;
+  }
+  return getStationInformationCopy(language, station.name).description;
+}
+
 export function getStationMetaDescription(station: any, language: string, translations: Record<string, string>): string {
   return resolveStationMetaDescription(station, language, translations).text;
 }
@@ -1756,14 +1776,14 @@ export function getStationMetaDescription(station: any, language: string, transl
 // The editor reports the exact branch used by SSR without writing computed text back to the catalogue.
 export function resolveStationMetaDescription(station: any, language: string, translations: Record<string, string>) {
   if (isStationInformationPage(station)) return {
-    text: getStationInformationCopy(language, station.name).description, source: 'information',
+    text: stationInformationDescription(station, language), source: 'information',
   };
   const entry = station.descriptions?.[language];
   const meta = cleanStoredStationMetaDescription(entry?.meta);
   const full = cleanStoredStationFullDescription(typeof entry === 'string'
     ? cleanStoredStationMetaDescription(entry) : entry?.full);
   if (meta && !hasImportDebris(meta) && !englishCopy(station, language, meta)) {
-    return { text: cleanStationSummaryTail(meta), source: 'meta' };
+    return { text: meta, source: 'meta' };
   }
   if (full && !hasImportDebris(full) && !englishCopy(station, language, full) &&
       !isStationIdentityOnly(full, station.name)) {
@@ -1948,7 +1968,7 @@ export function generateSeoTags(
       ogTitle: stationData ? 
         generateLocalizedStationTitle(stationData, language, translations) :
         'Listen Live Radio Station - Mega Radio',
-      ogDescription: isStationInformationPage(stationData) ? getStationInformationCopy(language, stationData.name).description : stationData ?
+      ogDescription: isStationInformationPage(stationData) ? stationInformationDescription(stationData, language) : stationData ?
         stationCardDescription(stationData, language, translations) :
         'Listen to live radio stations online with Mega Radio.',
       ogImage: stationData?.logoAssets?.webp512 || stationData?.logoAssets?.webp256 || stationData?.favicon || undefined,

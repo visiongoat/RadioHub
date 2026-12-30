@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { SeoMetaTags, truncateAtWordBoundary, normalizeSeoTitle } from '@workspace/seo-shared/seo-config';
+import { SeoMetaTags, normalizeSeoTitle } from '@workspace/seo-shared/seo-config';
 import { applyServerStructuredData, type ServerStructuredData } from '@/utils/server-structured-data';
 import { updateOgImageDimensions } from '@/utils/og-image-dimensions';
 
@@ -58,15 +58,14 @@ export function SeoHead({ seoData, structuredData, clearCanonical = false }: Seo
       link.setAttribute('href', href);
     };
     
-    // Basic meta tags — cap at <=160 chars to match the SSR head's truncation
-    // (Ahrefs "Meta description too long"); word-boundary safe.
-    const cappedDescription = truncateAtWordBoundary(seoData.description || '', 160);
-    updateMetaTag('description', cappedDescription);
+    // Page data already contains the server's final, escaped-on-output copy.
+    // Re-cutting it here changed the station description on client navigation.
+    updateMetaTag('description', seoData.description || '');
     if (seoData.robots) updateMetaTag('robots', seoData.robots);
 
     // Open Graph tags - ALL 4 REQUIRED properties
     updateMetaTag('', normalizeSeoTitle(seoData.ogTitle || seoData.title), 'og:title');
-    updateMetaTag('', truncateAtWordBoundary(seoData.ogDescription || seoData.description || '', 160), 'og:description');
+    updateMetaTag('', seoData.ogDescription || seoData.description || '', 'og:description');
     
     // og:url - REQUIRED (fallback to canonical or current URL)
     const ogUrl = seoData.ogUrl || seoData.canonical || window.location.href;

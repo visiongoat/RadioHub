@@ -39,7 +39,6 @@ import { StationAdBanner } from '@/components/stations/station-ad-banner';
 import { StationAppDownloads, StationAppBanner } from '@/components/stations/station-app-downloads';
 import { StationPlaybackReportButton } from '@/components/stations/station-playback-report';
 import { ChevronRight, PencilLine, RotateCcw, X } from 'lucide-react';
-import { getStationEditorial } from '@workspace/seo-shared/station-editorial';
 import { genreDisplayName } from '@workspace/seo-shared/genre-localization';
 import { StationShareIcon } from "@/components/ui/station-share-icon";
 import { stationVoteLabels } from "@/utils/station-vote-labels";
@@ -324,7 +323,6 @@ export default function StationDetails({ selectedCountry }: { selectedCountry?: 
       || !(station.urlResolved || station.url)) return;
     void playStation(station);
   }, [apiStation, currentStation?._id, isHydrated, playStation, station]);
-  const stationEditorial = getStationEditorial(station, language, window.location.pathname);
   const [chatStationId, setChatStationId] = useState<string | null>(null);
   const chatTrigger = useRef<HTMLButtonElement>(null);
   const [chatCollapsed, setChatCollapsed] = useState(false);
@@ -530,7 +528,7 @@ export default function StationDetails({ selectedCountry }: { selectedCountry?: 
         { name: stationTags[0], slug: stationTags[0] }, language) : undefined} />
   );
 
-  const shownDescription = stationEditorial?.summary ?? selectStationVisibleDescription(station, language, getStationCountryName(station, 'en'));
+  const shownDescription = selectStationVisibleDescription(station, language, getStationCountryName(station, 'en'));
   const requestStation = { ...station, description: shownDescription };
   const stationDetails = (
     <ul className="station-about__details">

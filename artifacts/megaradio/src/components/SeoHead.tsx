@@ -2,7 +2,7 @@ import { useContext, useEffect } from 'react';
 import { useLocation, useSearch } from 'wouter';
 import { preserveInitialSsrHead, ServerSeoHeadContext } from '@/utils/ssr-seo-head';
 import { useTranslation } from '@/hooks/useTranslation';
-import { generateSeoTags, getLanguageFromPath, truncateAtWordBoundary, normalizeSeoTitle } from '@workspace/seo-shared/seo-config';
+import { generateSeoTags, getLanguageFromPath, formatPageDescription, normalizeSeoTitle } from '@workspace/seo-shared/seo-config';
 import { parseGenreDirectoryPage } from '@/hooks/useGenrePageState';
 // PageSpeed 2026-07-03: the four per-language template registries below
 // (genre/search/legal/static) are ~127 KB raw / ~40 KB gz of pure data that
@@ -18,7 +18,7 @@ interface SeoHeadProps {
     name: string;
     slug: string;
     favicon?: string;
-    descriptions?: Record<string, string>;
+    descriptions?: Record<string, string | { full?: string; meta?: string }>;
     country?: string;
     countryCode?: string;
     language?: string;
@@ -155,21 +155,16 @@ export function SeoHead({ stationData, pageType = 'home', genreName }: SeoHeadPr
       document.title = normalizeSeoTitle(seoTags.title);
     }
 
-    // Cap the meta description at <=160 chars (Google truncates ~155-160; Ahrefs
-    // flags "Meta description too long" above 160). The SSR head already truncates
-    // via truncateAtWordBoundary; mirror it here so the hydrated <meta> the crawler
-    // renders in the SPA never exceeds the limit either (word-boundary safe).
-    const cappedDescription = truncateAtWordBoundary(seoTags.description || '', 160);
-
-    // Update or create meta description
-    updateMetaTag('description', cappedDescription);
+    const entry = pageType === 'station' ? stationData?.descriptions?.[language] : undefined;
+    const format = (text: string) => formatPageDescription(text, typeof entry === 'object' ? entry?.meta : undefined);
+    updateMetaTag('description', format(seoTags.description || ''));
 
     // Update or create canonical link
     updateLinkTag('canonical', seoTags.canonical);
 
     // Update Open Graph tags
     updateMetaProperty('og:title', normalizeSeoTitle(seoTags.ogTitle || seoTags.title));
-    updateMetaProperty('og:description', truncateAtWordBoundary(seoTags.ogDescription || seoTags.description || '', 160));
+    updateMetaProperty('og:description', format(seoTags.ogDescription || seoTags.description || ''));
     updateMetaProperty('og:type', 'website');
     updateMetaProperty('og:url', seoTags.canonical);
     if (seoTags.ogImage) {
@@ -180,7 +175,7 @@ export function SeoHead({ stationData, pageType = 'home', genreName }: SeoHeadPr
     // Update Twitter tags
     updateMetaTag('twitter:card', 'summary_large_image');
     updateMetaTag('twitter:title', normalizeSeoTitle(seoTags.twitterTitle || seoTags.title));
-    updateMetaTag('twitter:description', truncateAtWordBoundary(seoTags.twitterDescription || seoTags.description || '', 160));
+    updateMetaTag('twitter:description', format(seoTags.twitterDescription || seoTags.description || ''));
 
     // NOTE (2026-07-01): client-side hreflang + JSON-LD injection REMOVED.
     // The API server (seo-renderer.ts) renders a complete, correct SEO head on
