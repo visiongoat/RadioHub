@@ -25,6 +25,10 @@ describe('durable bounded stream health without station deletion', {skip:!connec
     // The production migration's country/votes index is irrelevant to this narrow fixture.
     await pool.query(`ALTER TABLE stations ADD COLUMN country text; ALTER TABLE stations ADD COLUMN votes integer DEFAULT 0`);
     await pool.query(await readFile(new URL('../../../lib/db/migrations/0029_station_visibility_evidence.sql',import.meta.url),'utf8'));
+    await pool.query(`CREATE FUNCTION set_updated_at() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN NEW.updated_at=now(); RETURN NEW; END; $$;
+      CREATE TRIGGER set_updated_at BEFORE UPDATE ON stations FOR EACH ROW EXECUTE FUNCTION set_updated_at()`);
+    await pool.query(await readFile(new URL('../../../lib/db/migrations/0111_station_health_content_time.sql',import.meta.url),'utf8'));
     store=new PostgresStreamHealthStore(pool);
   });
   beforeEach(async()=>{
@@ -70,11 +74,11 @@ describe('durable bounded stream health without station deletion', {skip:!connec
     assert.equal(await store.complete(candidate,result(later(30),'healthy'),later(30)),true);
     assert.equal((await row()).is_list_visible,true);assert.equal((await row()).last_check_ok,true);assert.equal((await row()).no_index,true);
   });
-  it('shares batch quota between replicas and restarts, excludes active leases, caps12',async()=>{
-    await pool.query(`INSERT INTO stations(id,url,last_check_ok) SELECT 'station-'||n,'https://example.invalid/'||n,true FROM generate_series(1,30) n`);
+  it('shares batch quota between replicas and restarts, excludes active leases, caps at 18',async()=>{
+    await pool.query(`INSERT INTO stations(id,url,last_check_ok) SELECT 'station-'||n,'https://example.invalid/'||n,true FROM generate_series(1,40) n`);
     const [a,b]=await Promise.all([store.claim(start),new PostgresStreamHealthStore(pool).claim(start)]);
-    assert.equal(a.length+b.length,12);assert.equal((await store.claim(later(1))).length,0);
-    const next=await store.claim(later(2));assert.equal(next.length,12);
+    assert.equal(a.length+b.length,18);assert.equal((await store.claim(later(0.1))).length,0);
+    const next=await store.claim(later(1/6));assert.equal(next.length,18);
     assert.equal(next.some(n=>[...a,...b].some(p=>p.id===n.id)),false);
   });
   it('unknown results preserve availability and reset consecutive negatives',async()=>{
@@ -132,7 +136,7 @@ describe('durable bounded stream health without station deletion', {skip:!connec
     assert.equal((await pool.query(`SELECT count(*)::int n FROM stations s WHERE ${stationListVisibleSql()}`)).rows[0].n,1);
     await pool.query("UPDATE stations SET visibility_expires_at=NULL,manual_edit_fields='{\"isListVisible\":true}'");
     assert.equal((await pool.query(`SELECT count(*)::int n FROM stations s WHERE ${stationListVisibleSql()}`)).rows[0].n,0);
-    const candidate=(await store.claim(start))[0];await store.complete(candidate,result(start,'healthy'),start);
+    assert.deepEqual(await store.claim(start),[]);
     assert.equal((await row()).is_list_visible,false);
   });
   for(const change of ['url','health','manual','token']) it(`fences concurrent ${change} edits`,async()=>{
@@ -156,5 +160,47 @@ describe('durable bounded stream health without station deletion', {skip:!connec
     const candidate=(await store.claim(start))[0];
     await assert.rejects(store.complete(candidate,{...result(start,'healthy'),bytesRead:65_537},start));
     await assert.rejects(store.complete(candidate,result(later(10),'healthy'),start));
+  });
+
+  const nextAt=async()=>+(await pool.query("SELECT next_check_at FROM station_stream_health WHERE station_id='one'")).rows[0].next_check_at;
+  it('renews before the 24h deadline and schedules uncertain, first failure and repeated failure separately',async()=>{
+    for (const [minute,outcome,delay] of [[0,'healthy',1430],[1440,'inconclusive',360],[1800,'failed',360],[2160,'failed',720],[2880,'failed',720],[3600,'healthy',1430]] as const) {
+      const now=later(minute);
+      const [candidate]=await store.claim(now);
+      assert.ok(candidate);
+      await store.complete(candidate,result(now,outcome),now);
+      assert.equal(await nextAt(),+later(minute+delay));
+      assert.equal((await row()).is_list_visible,minute<2160||minute===3600);
+    }
+  });
+  it('reschedules outstanding weekly checks once without editing stations',async()=>{
+    const now=new Date();
+    const [c]=await store.claim(now);
+    await store.complete(c,result(now,'healthy'),now);
+    await pool.query("UPDATE station_stream_health SET next_check_at=checked_at+interval '7 days'");
+    const original=await row();
+    const migration=await readFile(new URL('../../../lib/db/migrations/0110_daily_stream_health.sql',import.meta.url),'utf8');
+    await pool.query(migration);
+    const first=await nextAt();
+    assert.ok(first>=+now && first<+now+86400000);
+    await pool.query(migration);
+    assert.equal(await nextAt(),first);
+    assert.deepEqual(await row(),original);
+  });
+  it('listener verification uses a single lease, permits no downgrade and skips fresh green',async()=>{
+    const before=(await row()).updated_at;
+    const c=await store.claimOne('one',start,'listener');assert.ok(typeof c!=='string');
+    const due=await nextAt();
+    assert.equal(await store.claimOne('one',start),'busy');
+    await store.release(c);
+    assert.equal(await nextAt(),due);
+    const next=await store.claimOne('one',start,'listener');assert.ok(typeof next!=='string');
+    await store.complete(next,result(start,'healthy'),start);
+    assert.equal(typeof await store.claimOne('one',later(12),'listener'),'string');
+    const saved=await row();
+    assert.equal(saved.availability_outcome,'healthy');
+    assert.deepEqual(saved.updated_at,before);
+    await pool.query("UPDATE stations SET url='https://example.invalid/edited',availability_checked_at=NULL");
+    assert.ok((await row()).updated_at > saved.updated_at);
   });
 });

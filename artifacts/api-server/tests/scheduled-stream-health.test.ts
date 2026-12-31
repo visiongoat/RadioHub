@@ -17,10 +17,10 @@ mock.module('../src/utils/station-stream-probe',{namedExports:{probeStreamAvaila
 }}});
 const {ScheduledStreamHealth}=await import('../src/services/scheduled-stream-health');
 beforeEach(()=>{candidates=Array.from({length:12},(_,id)=>({id:String(id),url:String(id),urls:[String(id)]}));observations=[];completions=[];summary=null;active=0;maximum=0;claimed=0;waitingCount=0;});
-test('bounds active sockets to2 and does not overlap in-process cycles',async()=>{
+test('bounds active sockets to 6 and does not overlap in-process cycles',async()=>{
   const service=new ScheduledStreamHealth();
   await Promise.all([service.runOnce(),service.runOnce()]);
-  assert.equal(claimed,1);assert.equal(maximum,2);assert.equal(completions.length,12);assert.equal(summary.checked,12);
+  assert.equal(claimed,1);assert.equal(maximum,6);assert.equal(completions.length,12);assert.equal(summary.checked,12);
 });
 test('backs off widespread ambiguity without converting it to false health evidence',async()=>{
   observations=Array.from({length:12},()=>({outcome:'inconclusive',checkedAt:new Date().toISOString(),bytesRead:0,reason:'network-error'}));
@@ -35,4 +35,10 @@ test('leaves capacity to foreground requests when database clients are waiting',
 test('an idle/not-due queue sends no probes or empty status writes',async()=>{
   candidates=[];await new ScheduledStreamHealth().runOnce();
   assert.equal(maximum,0);assert.equal(summary,null);
+});
+
+test('permission responses in a retry cohort do not stall the global queue',async()=>{
+  observations=Array.from({length:12},()=>({outcome:'inconclusive',checkedAt:new Date().toISOString(),bytesRead:0,reason:'http-403'}));
+  await new ScheduledStreamHealth().runOnce();
+  assert.equal(summary.pause,false);
 });

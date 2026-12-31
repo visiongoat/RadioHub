@@ -4,6 +4,10 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
 
+const signals: string[] = [];
+mock.module('../src/services/listener-stream-health', { namedExports: {
+  onListenerPlayback: (stationId:string) => signals.push(stationId),
+} });
 let writes: any[] = [], fail = false;
 mock.module('../src/data/postgres-user-store', { namedExports: {
   pgFindUserById: async (id: string) => ({ _id: id, status: id === 'blocked' ? 'suspended' : 'active' }),
@@ -57,4 +61,23 @@ test('preserves older clients without record IDs, and returns failure when savin
   fail = true;
   const response = await post(); assert.equal(response.status, 503);
   assert.equal((await response.json()).success, undefined);
+});
+
+test('web guests may hint at real progress without creating a listening record', async () => {
+  signals.length=0;
+  const hint = (stationId:string,seconds:number) => fetch(base+'/api/listening/stream-progress', {
+    method:'POST', headers:{'content-type':'application/json'},body:JSON.stringify({stationId,seconds})});
+  assert.equal((await hint('radio',9)).status,400);
+  assert.equal((await hint('https://example.invalid/',12)).status,400);
+  assert.equal((await hint('radio',10)).status,202);
+  assert.deepEqual(signals,['radio']);assert.equal(writes.length,0);
+});
+test('already deployed mobile reports trigger verification but short, stale or failed records do not',async()=>{
+  signals.length=0;
+  await post({stationId:'mobile',listenDuration:9});
+  await post({stationId:'queued',listenDuration:30,recordId:'outbox-record-0001'});
+  await post({stationId:'mobile',listenDuration:10});
+  fail=true;
+  await post({stationId:'failed',listenDuration:20});
+  assert.deepEqual(signals,['mobile']);
 });

@@ -715,6 +715,62 @@
       "when": 1798502400000,
       "tag": "0103_login_device_country",
       "breakpoints": true
+    },
+    {
+      "idx": 102,
+      "version": "7",
+      "when": 1798502400001,
+      "tag": "0104_station_share_events",
+      "breakpoints": true
+    },
+    {
+      "idx": 103,
+      "version": "7",
+      "when": 1798561488000,
+      "tag": "0105_social_usage",
+      "breakpoints": true
+    },
+    {
+      "idx": 104,
+      "version": "7",
+      "when": 1798561488001,
+      "tag": "0106_samsung_store_receiver",
+      "breakpoints": true
+    },
+    {
+      "idx": 105,
+      "version": "7",
+      "when": 1798566261000,
+      "tag": "0107_member_country_evidence",
+      "breakpoints": true
+    },
+    {
+      "idx": 106,
+      "version": "7",
+      "when": 1798649901000,
+      "tag": "0108_station_slug_unique",
+      "breakpoints": true
+    },
+    {
+      "idx": 107,
+      "version": "7",
+      "when": 1798674163000,
+      "tag": "0109_station_about_drafts",
+      "breakpoints": true
+    },
+    {
+      "idx": 108,
+      "version": "7",
+      "when": 1798723393055,
+      "tag": "0110_daily_stream_health",
+      "breakpoints": true
+    },
+    {
+      "idx": 109,
+      "version": "7",
+      "when": 1798723393071,
+      "tag": "0111_station_health_content_time",
+      "breakpoints": true
     }
   ]
 }

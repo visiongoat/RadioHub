@@ -1,3 +1,4 @@
+import { streamHealthPolicy } from '../utils/stream-health-policy';
 import express, { type Express, type Request, type Response, type NextFunction, type RequestHandler, type ErrorRequestHandler } from 'express';
 import { isDeepStrictEqual } from 'node:util';
 import { PostgresStreamHealthStore } from '../data/postgres-stream-health-store';
@@ -67,8 +68,8 @@ export function registerAdminStreamHealthRoutes(app: Express, requireAdmin: Requ
         FROM station_stream_health_control c WHERE c.id=1`, query_timeout:2000 };
       const result = await getPostgresPool().query(query);
       res.json({ enabled:process.env.STREAM_HEALTH_ENABLED!=='false' && process.env.BACKGROUND_JOBS_ENABLED!=='false',
-        intervalSeconds:120,batchLimit:12,concurrency:2,sampleByteLimit:65_536,probeDeadlineMs:8000,
-        healthyRecheckDays:7,failedRecheckHours:12,...result.rows[0] });
+        ...streamHealthPolicy,sampleByteLimit:65_536,probeDeadlineMs:8000,
+        healthyRecheckDays:streamHealthPolicy.healthyRecheckHours/24,...result.rows[0] });
     } catch { res.status(503).json({error:'Health status is temporarily unavailable'}); }
   });
   app.post('/api/admin/stations/:id/recover-stream-health', requireAdmin,
