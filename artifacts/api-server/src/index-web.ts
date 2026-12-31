@@ -16,6 +16,7 @@ import path from "path";
 import { createServer } from "http";
 import { createServer as createHttpsServer } from "https";
 import { createProxyMiddleware } from 'http-proxy-middleware';
+import { authReadiness } from './middleware/auth-readiness';
 import { forwardApiRequest } from './middleware/forward-api-request';
 import { webRequestTimeout, WEB_API_PROXY_TIMEOUTS, sendWebApiProxyError } from './middleware/web-request-timeout';
 import { publicImageProxyHeaders } from './middleware/public-image-headers';
@@ -533,6 +534,11 @@ app.use('/api/stream', forwardApiRequest(streamServiceProxy));
   startupReady = true;
   logger.log('✅ SEO/Sitemap routes registered on frontend-web (handles /api/seo/page-data locally)');
 
+  // Wait before sending credentials or a one-use OAuth code. Do not retry
+  // a POST that may already have reached the API. Normal /me reads stay fast.
+  const waitForAuth = authReadiness(BACKEND_API_URL);
+  app.get('/api/auth/ready', waitForAuth, (_req, res) => { res.sendStatus(204); });
+  app.use(/^\/api\/auth\/(?:login|signup|register|google|apple|facebook)(?:\/|$)/, waitForAuth);
   app.use('/api', forwardApiRequest(apiProxy));
 
   const publications = listenForPagePublications(() => performanceCache.clearSeoCaches());

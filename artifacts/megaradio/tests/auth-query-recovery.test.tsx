@@ -194,3 +194,23 @@ it('aborts a stalled session read and recovers on one shared retry', async () =>
   expect(authCalls()).toHaveLength(2);
   expect(view.getAllByText('premium')).toHaveLength(5);
 });
+
+it('waits out a deployment once, without sending cookies to the readiness check', async () => {
+  let calls = 0;
+  network.mockImplementation(async (url: string, init: RequestInit) => {
+    if (url === '/api/auth/ready') {
+      expect(init.credentials).toBe('omit');
+      await new Promise(resolve => setTimeout(resolve, 15_000));
+      return new Response(null, { status: 204 });
+    }
+    if (url !== '/api/auth/me') return Response.json([]);
+    return ++calls === 1 ? new Response('Gateway error', {status: 502}) : Response.json(premiumUser);
+  });
+  const view = render(wrap(5));
+  await flush(14_000);
+  expect(authCalls()).toHaveLength(1);
+  expect(view.getAllByText('loading')).toHaveLength(5);
+  await flush(1600);
+  expect(view.getAllByText('premium')).toHaveLength(5);
+  expect(authCalls()).toHaveLength(2);
+});

@@ -30,8 +30,23 @@ async function readSessionWithDeadline(context: Parameters<typeof readSession>[0
   const cancel = () => controller.abort();
   if (signal.aborted) cancel();
   else signal.addEventListener('abort', cancel, { once: true });
-  const timer = setTimeout(cancel, 4000);
+  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
+    if (context.client.getQueryState(context.queryKey)?.fetchFailureCount) {
+      // Only a failed read waits for a volume-backed API to come back. This
+      // request carries neither cookies nor an authorization header.
+      timer = setTimeout(cancel, 19_000);
+      try {
+        await fetch('/api/auth/ready', {
+          credentials: 'omit', cache: 'no-store', signal: controller.signal, redirect: 'error',
+        });
+      } catch (error) {
+        if (controller.signal.aborted) throw error;
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    timer = setTimeout(cancel, 4000);
     return await readSession({ ...context, signal: controller.signal });
   } catch (error) {
     if (controller.signal.aborted && !signal.aborted) {
