@@ -3,7 +3,6 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Textarea } from "@/components/ui/textarea";
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage, FormDescription } from "@/components/ui/form";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Switch } from "@/components/ui/switch";
@@ -13,10 +12,11 @@ import { z } from "zod";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { Badge } from "@/components/ui/badge";
-import { Upload, Star, Globe, Loader2, Zap, Check, AlertCircle, Radio, Sparkles, Languages } from "lucide-react";
+import { Upload, Star, Globe, Loader2, Zap, Check, AlertCircle, Radio, Languages } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, apiAuthHeaders, resolveApiUrl } from "@/lib/queryClient";
-import { buildDescriptionChanges, generateAdminStationDescription } from '@/lib/admin-station-description';
+import StationAbout, { editTranslation, prepareTranslations, type TextEdits, type AboutDraft } from './station-about';
+import { buildDescriptionChanges } from '@/lib/admin-station-description';
 
 const httpUrl = (value: string) => {
   try { return ['http:', 'https:'].includes(new URL(value).protocol); } catch { return false; }
@@ -39,7 +39,6 @@ export const stationFormSchema = z.object({
   isFeatured: z.boolean().optional(),
   showInGlobalPopular: z.boolean().optional(),
   noIndex: z.boolean().optional(),
-  descriptionsJson: z.string().optional(),
 });
 
 interface StationData {
@@ -66,6 +65,7 @@ interface StationData {
   noIndex?: boolean;
   redirectToSlug?: string | null;
   descriptions?: Record<string, any>;
+  aboutDraft?: AboutDraft | null;
 }
 
 type StationFormData = z.infer<typeof stationFormSchema>;
@@ -113,7 +113,15 @@ function StationFormSession({
   const [isAnalyzingStream, setIsAnalyzingStream] = useState(false);
   const [streamAnalysis, setStreamAnalysis] = useState<any>(null);
   const [activeTab, setActiveTab] = useState("basic");
-  const baseline = useRef<StationData | undefined>(station);
+  const [baseline, setBaseline] = useState(station);
+  const [locale, setLocale] = useState('en');
+  const [edits, setEdits] = useState<TextEdits>({});
+  const [confirm, setConfirm] = useState(false);
+  const editedLocales = Object.keys(edits);
+  const editingText = editedLocales.length > 0;
+  const copyStation = baseline ?? { name: '' };
+  const { descriptions, errors: copyErrors } = prepareTranslations(copyStation, edits);
+  const invalidLocale = Object.keys(copyErrors)[0];
   const wasOpen = useRef(false);
   const mounted = useRef(true);
   const analysisRequest = useRef(0);
@@ -156,7 +164,6 @@ function StationFormSession({
     isFeatured: station?.isFeatured ?? false,
     showInGlobalPopular: station?.showInGlobalPopular ?? false,
     noIndex: station?.noIndex ?? false,
-    descriptionsJson: station?.descriptions ? JSON.stringify(station.descriptions, null, 2) : "",
   });
 
   const form = useForm<StationFormData>({
@@ -205,36 +212,14 @@ function StationFormSession({
     },
   });
 
-  const generateAiMutation = useMutation({
-    mutationFn: generateAdminStationDescription,
-    onSuccess: (data) => {
-      if (!mounted.current) return;
-      if (data.descriptions) {
-        baseline.current = { ...baseline.current!, descriptions: data.descriptions };
-        form.resetField('descriptionsJson', { defaultValue: JSON.stringify(data.descriptions, null, 2) });
-      }
-      toast({
-        title: "AI Description Generated",
-        description: "The description in the station's language was saved and reloaded",
-      });
-    },
-    onError: (error: any) => {
-      if (!mounted.current) return;
-      toast({
-        title: "Generation Failed",
-        description: error.message || "Could not generate AI descriptions",
-        variant: "destructive",
-      });
-    },
-  });
-
+  const dirty = form.formState.isDirty || editingText;
   useEffect(() => {
     const alreadyOpen = wasOpen.current;
     wasOpen.current = open;
     if (open) {
       const dataToUse = freshStation || station;
-      if (alreadyOpen && form.formState.isDirty) return;
-      baseline.current = dataToUse;
+      if (alreadyOpen && dirty) return;
+      setBaseline(dataToUse);
       form.reset(getDefaultValues(dataToUse));
       setStreamAnalysis(null);
       if (!alreadyOpen) setActiveTab("basic");
@@ -270,23 +255,29 @@ function StationFormSession({
 
   const handleSubmit = (data: StationFormData) => {
     try {
-      const { changes, descriptions } = buildDescriptionChanges(data.descriptionsJson || '', baseline.current?.descriptions || {});
-      const { descriptionsJson: _json, ...fields } = data;
+      const { changes } = buildDescriptionChanges(descriptions, baseline?.descriptions || {});
+      if (changes.length && !confirm) {
+        setActiveTab('about');
+        setConfirm(true);
+        return;
+      }
+      const fields = { ...data };
       // Only an explicit indexing edit may set the manual policy, including
       // on creation. Merely displaying the default must not write noIndex.
       if (!form.getFieldState('noIndex').isDirty) delete fields.noIndex;
       if (!form.getFieldState('mediaGroupId').isDirty) delete fields.mediaGroupId;
       if (!station) return onSubmit({ ...fields, ...(Object.keys(descriptions).length ? { descriptions } : {}) } as any);
-      const defaults = getDefaultValues(baseline.current);
+      const defaults = getDefaultValues(baseline);
       const changed: Record<string, unknown> = Object.fromEntries(Object.entries(fields).filter(([key, value]) => value !== (defaults as any)[key]));
       if (changes.length) {
-        if (!baseline.current?.slug) throw new Error('Reload the station before editing descriptions.');
-        changed.descriptionPatch = { slug: baseline.current.slug, changes };
+        if (!baseline?.slug) throw new Error('Reload the station before editing descriptions.');
+        changed.descriptionPatch = { slug: baseline.slug, changes };
       }
       onSubmit(changed as any);
     } catch (error) {
-      form.setError('descriptionsJson', { message: error instanceof Error ? error.message : 'Invalid descriptions' });
-      setActiveTab('ai');
+      setConfirm(false);
+      form.setError('root.description', { message: error instanceof Error ? error.message : 'Invalid descriptions' });
+      setActiveTab('about');
     }
   };
 
@@ -320,10 +311,16 @@ function StationFormSession({
   };
 
   const currentTags = (form.watch('tags') || '').split(',').map(t => t.trim()).filter(Boolean);
-  const descriptions = baseline.current?.descriptions || {};
-  const descriptionCount = Object.keys(descriptions).length;
-  const busy = isLoading || generateAiMutation.isPending || isUploadingFavicon || redirectMutation.isPending;
-  const waitingForFreshStation = Boolean(stationId && !freshStation && isLoadingStation);
+  const busy = isLoading || isUploadingFavicon || redirectMutation.isPending;
+  const waitingForFreshStation = Boolean(stationId && (!hasLoadedStation || !baseline || !freshStation) && !stationLoadFailed);
+  const saveBlocked = busy || waitingForFreshStation || stationLoadFailed || Boolean(invalidLocale);
+  const submitForm = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (saveBlocked) return;
+    // A copy-only edit must not validate or rewrite unrelated legacy URL fields.
+    if (station && editingText && !form.formState.isDirty) return handleSubmit(form.getValues());
+    void form.handleSubmit(handleSubmit, () => { setConfirm(false); setActiveTab('basic'); })(event);
+  };
   const currentRedirect = freshStation?.redirectToSlug || null;
   const redirectTarget = redirectTargetDraft ?? currentRedirect ?? '';
   const redirectReady = Boolean(stationId && freshStation && hasLoadedStation && !isLoadingStation && !stationLoadFailed);
@@ -336,13 +333,13 @@ function StationFormSession({
 
   return (
     <Dialog open={open} onOpenChange={nextOpen => { if (!nextOpen && !busy) onClose(); }}>
-      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto bg-white border border-gray-200 shadow-lg text-gray-900">
-        <DialogHeader className="pb-2">
+      <DialogContent className={'flex max-h-[92dvh] w-[96vw] min-w-0 flex-col gap-3 overflow-hidden rounded-xl border-gray-200 bg-white p-3 text-gray-900 shadow-lg sm:p-5 ' + (activeTab === 'about' ? 'max-w-4xl' : 'max-w-2xl')}>
+        <DialogHeader className="min-w-0 pr-7 text-left">
           <DialogTitle className="text-gray-900 flex items-center gap-2">
             <Radio className="w-5 h-5 text-blue-600" />
             {station ? 'Edit Station' : 'Add New Station'}
           </DialogTitle>
-          <DialogDescription>Update this station's metadata and translations. Stream availability is verified separately.</DialogDescription>
+          <DialogDescription className="truncate">{baseline ? [baseline.name, baseline.countryCode].filter(Boolean).join(' · ') : 'Enter station details and translated descriptions.'}</DialogDescription>
         </DialogHeader>
 
         {waitingForFreshStation && <p role="status" className="text-sm text-gray-600">Loading latest station details…</p>}
@@ -352,25 +349,21 @@ function StationFormSession({
         </div>}
 
         <Form {...form}>
-          <form onSubmit={form.handleSubmit(handleSubmit, errors => setActiveTab(errors.descriptionsJson && Object.keys(errors).length === 1 ? 'ai' : 'basic'))} className="space-y-4">
-            
-            <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-              <TabsList className="grid w-full grid-cols-2 h-9">
+          <form onSubmit={submitForm} className="flex min-h-0 flex-col gap-3">
+            <Tabs value={activeTab} onValueChange={tab => { setConfirm(false); setActiveTab(tab); }} className="flex min-h-0 flex-col">
+              <TabsList className="grid h-10 w-full shrink-0 grid-cols-2">
                 <TabsTrigger value="basic" className="text-sm">
-                  <Radio className="w-4 h-4 mr-1.5" />
+                  <Radio className="mr-1.5 h-4 w-4" />
                   Station Info
                 </TabsTrigger>
-                <TabsTrigger value="ai" className="text-sm">
-                  <Sparkles className="w-4 h-4 mr-1.5" />
-                  AI & Translations
-                  {descriptionCount > 0 && (
-                    <Badge variant="secondary" className="ml-1.5 text-xs px-1.5">{descriptionCount}</Badge>
-                  )}
+                <TabsTrigger value="about" className="text-sm">
+                  <Languages className="mr-1.5 h-4 w-4" />
+                  About &amp; SEO
                 </TabsTrigger>
               </TabsList>
 
               {/* Basic Info Tab */}
-              <TabsContent value="basic" className="space-y-4 mt-4">
+              <TabsContent value="basic" inert={waitingForFreshStation || stationLoadFailed} className="mt-3 min-h-0 space-y-4 overflow-y-auto overscroll-contain p-1">
                 
                 {/* Station Name */}
                 <FormField
@@ -650,7 +643,7 @@ function StationFormSession({
                                 if (!mounted.current) return;
                                 // Upload already persists the favicon. Refresh only this
                                 // baseline field; never resend it as an unrelated edit.
-                                baseline.current = { ...baseline.current!, favicon: result.favicon };
+                                setBaseline(previous => previous && ({ ...previous, favicon: result.favicon }));
                                 if (form.getValues('favicon') === previousFavicon) form.resetField('favicon', { defaultValue: result.favicon });
                                 toast({ title: "Logo uploaded", description: result.warning || "The station logo was saved" });
                               } catch (error: any) {
@@ -797,90 +790,36 @@ function StationFormSession({
                 </section>}
               </TabsContent>
 
-              {/* AI & Translations Tab */}
-              <TabsContent value="ai" className="space-y-4 mt-4">
-                
-                {/* AI Generation Button */}
-                {stationId && (
-                  <div className="flex items-center justify-between p-4 border rounded-lg bg-gradient-to-r from-purple-50 to-blue-50">
-                    <div>
-                      <h4 className="font-medium text-gray-900 flex items-center gap-2">
-                        <Sparkles className="h-4 w-4 text-purple-600" />
-                        AI Description Generator
-                      </h4>
-                      <p className="text-sm text-gray-600 mt-0.5">
-                        Generate a description in the station's language
-                      </p>
-                    </div>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={busy || isLoadingStation || stationLoadFailed || form.formState.isDirty}
-                      onClick={() => generateAiMutation.mutate(stationId)}
-                      className="bg-white"
-                    >
-                      {generateAiMutation.isPending ? (
-                        <Loader2 className="h-4 w-4 animate-spin mr-2" />
-                      ) : (
-                        <Sparkles className="h-4 w-4 mr-2" />
-                      )}
-                      Generate
-                    </Button>
-                  </div>
-                )}
-
-                {/* Current Translations Display */}
-                {descriptionCount > 0 && (
-                  <div className="space-y-2">
-                    <h4 className="text-sm font-medium text-gray-700 flex items-center gap-2">
-                      <Languages className="h-4 w-4" />
-                      Existing Translations ({descriptionCount} languages)
-                    </h4>
-                    <div className="flex flex-wrap gap-1.5">
-                      {Object.keys(descriptions).map((lang) => (
-                        <Badge key={lang} variant="outline" className="text-xs">
-                          {lang.toUpperCase()}
-                        </Badge>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Descriptions JSON Editor */}
-                <FormField
-                  control={form.control}
-                  name="descriptionsJson"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel>AI Descriptions (JSON)</FormLabel>
-                      <FormControl>
-                        <Textarea 
-                          {...field}
-                          value={field.value || ""}
-                          placeholder='{"en": {"full": "English description", "meta": "Short summary"}}'
-                          rows={8}
-                          className="font-mono text-xs text-gray-900"
-                        />
-                      </FormControl>
-                      <FormDescription className="text-xs">
-                        Edit multi-language descriptions as JSON. Keys are language codes (en, tr, de, etc.)
-                      </FormDescription>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
+              <TabsContent value="about" className="mt-3 min-h-0 overflow-y-auto overscroll-contain p-1">
+                {!waitingForFreshStation && !stationLoadFailed && <StationAbout
+                  station={copyStation} locale={locale} onLocale={setLocale}
+                  edits={edits} error={copyErrors[locale]} readOnly={busy || confirm}
+                  onChange={patch => {
+                    form.clearErrors('root.description');
+                    setEdits(previous => editTranslation(copyStation, previous, locale, patch));
+                  }}
+                />}
               </TabsContent>
             </Tabs>
 
-            {/* Submit Buttons */}
-            <div className="flex justify-end gap-3 pt-3 border-t">
-              <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
-                Cancel
+            <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t pt-3">
+              {form.formState.errors.root?.description?.message && <p role="alert" className="w-full text-sm text-destructive">
+                {form.formState.errors.root.description.message}
+              </p>}
+              {invalidLocale ? <button type="button" className="mr-auto text-sm text-amber-800 underline"
+                onClick={() => { setActiveTab('about'); setLocale(invalidLocale); }}>
+                Check {invalidLocale.toUpperCase()} text
+              </button> : editingText && <p role="status" className="mr-auto text-sm text-slate-600">
+                {confirm ? 'Save changes to ' : 'Unsaved edits · '}
+                {editedLocales.map(code => code.toUpperCase()).join(', ')}
+                {form.formState.isDirty && ' and station details'}{confirm && '?'}
+              </p>}
+              <Button type="button" variant="outline" onClick={() => confirm ? setConfirm(false) : onClose()} disabled={busy}>
+                {confirm ? 'Back' : 'Cancel'}
               </Button>
-              <Button type="submit" disabled={busy || waitingForFreshStation || stationLoadFailed} className="bg-blue-600 hover:bg-blue-700">
+              <Button type="submit" disabled={saveBlocked || (activeTab === 'about' && !!station && !dirty)} className="bg-blue-600 hover:bg-blue-700">
                 {isLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                {station ? 'Save Changes' : 'Add Station'}
+                {confirm ? 'Confirm save' : station ? 'Save Changes' : 'Add Station'}
               </Button>
             </div>
           </form>

@@ -8,24 +8,24 @@ vi.mock('@/lib/api', () => ({ api: { updateStation: mocks.update } }));
 vi.mock('@/lib/queryClient', () => ({ apiRequest: mocks.request }));
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
 vi.mock('@/hooks/useAdminAuth', () => ({ useAdminAuth: () => ({ isAuthenticated: false, isAdmin: false, refetch: vi.fn() }) }));
-import { buildDescriptionChanges, saveAdminStationEdit, generateAdminStationDescription } from '../src/lib/admin-station-description';
+import { buildDescriptionChanges, saveAdminStationEdit } from '../src/lib/admin-station-description';
 import AdminLogin from '../src/pages/admin/login';
 beforeEach(() => { vi.clearAllMocks(); });
 const baseline = { de: { full: 'Existing article', meta: '', attribution: 'Kept' }, en: { full: 'Existing English', meta: 'Summary' } };
 describe('admin field-only description editor', () => {
   it('preserves siblings and includes the full observed locale object in every explicit change', () => {
     const edited = { ...baseline, de: { ...baseline.de, meta: 'Reviewed summary' } };
-    expect(buildDescriptionChanges(JSON.stringify(edited), baseline).changes).toEqual([{ locale: 'de', field: 'meta', value: 'Reviewed summary', expectedCurrentValue: '', expectedLocaleObject: baseline.de }]);
-    expect(buildDescriptionChanges(JSON.stringify(baseline), baseline).changes).toEqual([]);
+    expect(buildDescriptionChanges(edited, baseline).changes).toEqual([{ locale: 'de', field: 'meta', value: 'Reviewed summary', expectedCurrentValue: '', expectedLocaleObject: baseline.de }]);
+    expect(buildDescriptionChanges(baseline, baseline).changes).toEqual([]);
     expect(baseline.de.meta).toBe('');
   });
-  it.each(['{', '[]', '', '{}', '{"de":"Incorrect shape"}'])('does not silently turn invalid/removed existing translations into empty data: %s', json => {
-    expect(() => buildDescriptionChanges(json, baseline)).toThrow();
+  it.each([[], null, {}, { de: 'Incorrect shape' }])('rejects invalid shapes and removed translations: %j', value => {
+    expect(() => buildDescriptionChanges(value as any, baseline)).toThrow();
   });
   it('rejects unsupported changes and creates explicit absence checks for new locales', () => {
-    expect(() => buildDescriptionChanges(JSON.stringify({ ...baseline, xx: { full: 'Wrong locale' } }), baseline)).toThrow();
-    expect(() => buildDescriptionChanges(JSON.stringify({ ...baseline, de: { ...baseline.de, attribution: 'Changed' } }), baseline)).toThrow();
-    const { changes } = buildDescriptionChanges(JSON.stringify({ ...baseline, tr: { full: 'New Turkish article' } }), baseline);
+    expect(() => buildDescriptionChanges({ ...baseline, xx: { full: 'Wrong locale' } }, baseline)).toThrow();
+    expect(() => buildDescriptionChanges({ ...baseline, de: { ...baseline.de, attribution: 'Changed' } }, baseline)).toThrow();
+    const { changes } = buildDescriptionChanges({ ...baseline, tr: { full: 'New Turkish article' } }, baseline);
     expect(changes[0]).toMatchObject({ locale: 'tr', expectedCurrentValue: null, expectedLocaleObject: null });
   });
   it('sends description-only edits to PATCH without an unrelated metadata write', async () => {
@@ -42,22 +42,15 @@ describe('admin field-only description editor', () => {
     mocks.request.mockClear(); await saveAdminStationEdit('station-id', { name: 'Name' });
     expect(mocks.request).not.toHaveBeenCalled();
   });
-  it('uses the actual single-language generator contract then reloads authoritative admin data', async () => {
-    const refreshed = { descriptions: baseline };
-    mocks.request.mockResolvedValueOnce({ json: async () => ({ success: true, saved: true, language: 'de' }) })
-      .mockResolvedValueOnce({ json: async () => refreshed });
-    expect(await generateAdminStationDescription('one')).toEqual(refreshed);
-    expect(mocks.request.mock.calls.map(call => call.slice(0, 2))).toEqual([['POST', '/api/admin/stations/one/generate-description'], ['GET', '/api/admin/stations/one']]);
-    mocks.request.mockResolvedValueOnce({ json: async () => ({ success: false, saved: false }) });
-    await expect(generateAdminStationDescription('two')).rejects.toThrow('not saved');
-  });
-  it('wires the form and table to reviewed save/generation flows, not the nonexistent plural endpoints', async () => {
+  it('uses a single field-based editor and never exposes direct generation', async () => {
     const form = await readFile('src/components/stations/station-form.tsx', 'utf8');
     const page = await readFile('src/pages/stations.tsx', 'utf8');
     expect(form).toContain('buildDescriptionChanges'); expect(form).toContain('form.setError');
     expect(form).not.toContain('generate-descriptions'); expect(form).not.toContain('57 languages');
     expect(page).toContain('saveAdminStationEdit(id, data)'); expect(page).not.toContain('/translate-descriptions');
-    expect(page).toContain('handleGenerateAiDescription(station);');
+    expect(page).not.toContain('handleGenerateAiDescription');
+    expect(form).not.toContain('descriptionsJson');
+    expect(form).not.toContain('generateAiMutation');
   });
 });
 it('keeps normal admin login inputs empty and never publishes a purported default password', () => {

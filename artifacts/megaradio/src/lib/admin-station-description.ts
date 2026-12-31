@@ -5,9 +5,7 @@ import { apiRequest } from './queryClient';
 const object = (value: unknown): value is Record<string, any> => value !== null && typeof value === 'object' && !Array.isArray(value);
 const canonical = (value: any): string => JSON.stringify(object(value) ? Object.fromEntries(Object.keys(value).sort().map(key => [key, JSON.parse(canonical(value[key]))])) : value);
 
-export function buildDescriptionChanges(json: string, baseline: Record<string, any> = {}) {
-  let edited: Record<string, any>;
-  try { edited = json.trim() ? JSON.parse(json) : {}; } catch { throw new Error('Descriptions must be valid JSON; no changes were saved.'); }
+export function buildDescriptionChanges(edited: Record<string, any>, baseline: Record<string, any> = {}) {
   if (!object(edited)) throw new Error('Descriptions must be an object keyed by language.');
   const changes: Array<{ locale: string; field: 'full' | 'meta'; value: string; expectedCurrentValue: string | null; expectedLocaleObject: Record<string, any> | null }> = [];
   for (const locale of new Set([...Object.keys(baseline), ...Object.keys(edited)])) {
@@ -45,12 +43,4 @@ export async function saveAdminStationEdit(id: string | number, data: Record<str
     }
   }
   return result || { success: true };
-}
-
-export async function generateAdminStationDescription(id: string) {
-  const response = await apiRequest('POST', `/api/admin/stations/${id}/generate-description`);
-  const result = await response.json();
-  if (!result.success || !result.saved) throw new Error(result.error || 'The generated description was not saved.');
-  const refreshed = await apiRequest('GET', `/api/admin/stations/${id}`);
-  return refreshed.json();
 }
