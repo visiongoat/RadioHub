@@ -80,6 +80,9 @@ export default function Stations() {
       }
     },
     staleTime: 30_000,
+    // Keep status and filter totals in sync only while the catalogue is open.
+    refetchInterval: showBlacklisted || showDuplicates || isFormOpen ? false : 30_000,
+    refetchIntervalInBackground: false,
     gcTime: 300_000,
   });
 
