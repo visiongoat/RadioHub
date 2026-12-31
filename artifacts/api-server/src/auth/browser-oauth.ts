@@ -1,4 +1,5 @@
-import { randomBytes } from 'node:crypto';
+import { PostgresSessionStore } from '../data/postgres-session-store';
+import { createHash, randomBytes } from 'node:crypto';
 import type { Request, Response } from 'express';
 import { safeOAuthReturnTo } from './oauth-redirect';
 
@@ -17,14 +18,31 @@ function saveSession(req: Request) {
   return new Promise<void>((resolve, reject) => req.session.save(error => error ? reject(error) : resolve()));
 }
 
+const lifetime = 10 * 60_000;
+const proofName = (state: string, secure: boolean) =>
+  (secure ? '__Host-' : '') + 'mr-google-' + state.slice(4, 20);
+const attemptKey = (state: string, proof: string) =>
+  createHash('sha256').update('google:' + state + ':' + proof).digest('hex');
+
 export async function beginBrowserOAuth(req: Request, provider: Provider, language: string) {
   const session = req.session as OAuthSession;
   const attempt = {
     state: 'web.' + randomBytes(32).toString('base64url'),
     returnTo: safeOAuthReturnTo(req.query.returnTo) || (language ? '/' + language : '/'),
     language: language || 'en',
-    expiresAt: Date.now() + 10 * 60_000,
+    expiresAt: Date.now() + lifetime,
   };
+  // Google returns by top-level GET. Bind each tab to its own host-only
+  // proof, independent of connect.sid rotations or parallel sign-in attempts.
+  if (provider === 'google' && req.sessionStore instanceof PostgresSessionStore && req.res) {
+    const secure = !!session.cookie.secure || process.env.NODE_ENV === 'production';
+    const proof = randomBytes(32).toString('base64url');
+    await req.sessionStore.saveBrowserAttempt(attemptKey(attempt.state, proof), attempt, attempt.expiresAt);
+    req.res.cookie(proofName(attempt.state, secure), proof, {
+      secure, httpOnly: true, sameSite: 'lax', path: '/', maxAge: lifetime,
+    });
+    return attempt;
+  }
   session.browserOAuth = { ...session.browserOAuth, [provider]: attempt };
   await saveSession(req);
   return attempt;
@@ -39,6 +57,19 @@ export function browserOAuthAttempt(req: Request, provider: Provider) {
 }
 
 export async function consumeBrowserOAuth(req: Request, provider: Provider, state: unknown) {
+  if (provider === 'google' && isBrowserOAuthState(state) && req.sessionStore instanceof PostgresSessionStore) {
+    const secure = !!req.session.cookie.secure || process.env.NODE_ENV === 'production';
+    const name = proofName(state, secure);
+    const proof = req.headers.cookie?.split(';').map(part => part.trim())
+      .find(part => part.startsWith(name + '='))?.slice(name.length + 1);
+    if (proof && /^[A-Za-z0-9_-]{43}$/.test(proof)) {
+      const match = await req.sessionStore.takeBrowserAttempt<OAuthAttempt>(attemptKey(state, proof));
+      if (!match || match.state !== state || match.expiresAt <= Date.now()) return undefined;
+      req.res?.clearCookie(name, { secure, httpOnly: true, sameSite: 'lax', path: '/' });
+      return match;
+    }
+  }
+  // Also honor session-bound attempts started before a rolling deployment.
   const attempt = browserOAuthAttempt(req, provider);
   if (!attempt || attempt.state !== state || attempt.expiresAt <= Date.now()) return undefined;
   delete (req.session as OAuthSession).browserOAuth?.[provider];

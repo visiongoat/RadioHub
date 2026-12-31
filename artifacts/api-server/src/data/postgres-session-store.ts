@@ -30,6 +30,23 @@ export class PostgresSessionStore extends session.Store {
       : new Date(Date.now() + this.defaultTtlMs);
   }
 
+  // Separate namespace from signed session IDs. Only the digest of a random
+  // browser proof and the OAuth state can address this short-lived record.
+  async saveBrowserAttempt(key: string, value: object, expiresAt: number) {
+    await this.pool.query(
+      'INSERT INTO user_sessions (sid, sess, expire) VALUES ($1,$2,$3)',
+      ['oauth:' + key, JSON.stringify(value), new Date(expiresAt)],
+    );
+  }
+
+  async takeBrowserAttempt<T>(key: string) {
+    const result = await this.pool.query<{ sess: T }>(
+      'DELETE FROM user_sessions WHERE sid=$1 AND expire > now() RETURNING sess',
+      ['oauth:' + key],
+    );
+    return result.rows[0]?.sess;
+  }
+
   get(sid: string, callback: (error: unknown, session?: session.SessionData | null) => void): void {
     void this.pool
       .query<{ sess: session.SessionData }>(

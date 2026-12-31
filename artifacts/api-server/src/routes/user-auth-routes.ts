@@ -618,7 +618,10 @@ export function registerUserAuthRoutes(app: Express, deps: any) {
         if (isBrowserOAuthState(req.query.state) || (browser && !req.query.state)) {
             try {
                 const attempt = await consumeBrowserOAuth(req, 'google', req.query.state);
-                if (!attempt) return void browserOAuthFailure(res, 'google', browser);
+                if (!attempt) {
+                    logger.warn('Google web sign-in: expired or unmatched browser attempt');
+                    return void browserOAuthFailure(res, 'google', browser);
+                }
                 if (req.query.error) return void browserOAuthFailure(res, 'google', attempt, req.query.error === 'access_denied' ? 'cancelled' : 'failed');
                 return void passport.authenticate('google', { session: false }, async (error: unknown, user: any) => {
                     if (error || !user) return void browserOAuthFailure(res, 'google', attempt);

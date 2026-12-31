@@ -485,6 +485,9 @@ app.use(sessionMiddleware);
 (async () => {
   initLogCollector();
   await initializePostgres();
+  // Do not hand over traffic if the new deployment cannot read the shared
+  // session store. A database ping alone does not check the session schema.
+  await getPostgresPool().query('SELECT sid, sess, expire FROM user_sessions LIMIT 0');
   (await import('./services/push-receipts')).startPushReceiptWorker();
   (await import('./services/admin-push-campaigns')).startPushCampaignWorker();
   await seedPostgresDefaultLanguages();
