@@ -1,3 +1,4 @@
+import { streamHealthPolicy as policy } from '../utils/stream-health-policy';
 import cron from 'node-cron';
 import { performance } from 'node:perf_hooks';
 import { getPostgresPool } from '../postgres-runtime';
@@ -7,16 +8,15 @@ import { logger } from '../utils/logger';
 
 export class ScheduledStreamHealth {
   private running = false;
+  private lastSeed = 0;
   private initialized = false;
   private lastUtilization = performance.eventLoopUtilization();
 
   initialize(): void {
     if (this.initialized || process.env.STREAM_HEALTH_ENABLED === 'false') return;
     this.initialized = true;
-    cron.schedule('*/2 * * * *', () => void this.runOnce());
-    const startup = setTimeout(() => void this.runOnce(), 60_000);
-    startup.unref();
-    logger.log('[stream-health] scheduled: max12/2min, concurrency2; no request-time stream probes');
+    cron.schedule(`*/${policy.intervalSeconds} * * * * *`, () => void this.runOnce());
+    logger.log(`[stream-health] max ${policy.batchLimit} per ${policy.intervalSeconds}s, concurrency ${policy.concurrency}`);
   }
 
   async runOnce(): Promise<void> {
@@ -29,26 +29,46 @@ export class ScheduledStreamHealth {
     this.running = true;
     try {
       const store = new PostgresStreamHealthStore(pool);
-      const candidates = await store.claim();
+      const now = new Date();
+      // The due-index scan is cheap; don't scan the catalogue for new IDs every tick.
+      const seed = +now - this.lastSeed >= 15 * 60_000;
+      const candidates = await store.claim(now, seed);
+      if (seed) this.lastSeed = +now;
       if (!candidates.length) return;
       const results: Array<{ candidate: typeof candidates[number]; observation: HealthObservation }> = [];
-      for (let offset=0; offset<candidates.length; offset+=2) {
-        if (pool.waitingCount > 0) break;
-        const pair = await Promise.all(candidates.slice(offset,offset+2).map(async candidate => ({
-          candidate, observation: await probeStreamAvailability(candidate.urls),
-        })));
-        results.push(...pair);
-      }
+      const pending = candidates.slice();
+      const worker = async () => {
+        while (!pool.waitingCount) {
+          const candidate = pending.shift();
+          if (!candidate) return;
+          try {
+            const observation = await probeStreamAvailability(candidate.urls);
+            results.push({ candidate, observation });
+          } catch {
+            // An unexpected probe exception is not evidence against a station.
+            await store.release(candidate).catch(() => {});
+          }
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(policy.concurrency, candidates.length) }, worker));
+      for (const candidate of pending) await store.release(candidate);
       const healthy = results.filter(result => result.observation.outcome === 'healthy').length;
       // Uncertain network results are never negative availability evidence.
-      // Back off when most of the batch could not be conclusively checked.
-      const uncertain = results.filter(result => result.observation.outcome === 'inconclusive').length;
-      const pause = results.length >= 6 && uncertain / results.length >= 0.8;
+      // Retry cohorts naturally contain many 401/403 and geo-restricted streams.
+      // Only a widespread transport outage should stop unrelated checks.
+      const networkErrors = results.filter(({ observation: o }) =>
+        o.outcome === 'inconclusive' && ['network-error', 'deadline-or-cancelled'].includes(o.reason)).length;
+      const pause = results.length >= 6 && networkErrors / results.length >= 0.8;
       let changed = 0;
       for (const { candidate, observation } of results) {
         const evidence = pause && observation.outcome === 'failed'
           ? { ...observation, outcome: 'inconclusive' as const, reason: 'batch-outage-circuit' } : observation;
-        if (await store.complete(candidate,evidence)) changed++;
+        try {
+          if (await store.complete(candidate,evidence)) changed++;
+        } catch {
+          await store.release(candidate).catch(() => {});
+          logger.warn('[stream-health] single result deferred');
+        }
       }
       await store.finishBatch({ checked:results.length,healthy,changed,paused:pause },pause);
       if (changed || pause) logger.log(`[stream-health] checked=${results.length} healthy=${healthy} changed=${changed} paused=${pause}`);

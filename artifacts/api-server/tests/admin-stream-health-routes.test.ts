@@ -63,7 +63,9 @@ test('automatic health status is admin-only, bounded, uncached and contains no s
   assert.equal((await fetch(`${base}/api/admin/stream-health/status`)).status,401);assert.deepEqual(calls,[]);
   const response=await fetch(`${base}/api/admin/stream-health/status`,{headers:{'x-test-admin':'1'}});
   assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store');
-  const value=await response.json();assert.equal(value.batchLimit,12);assert.equal(value.concurrency,2);
+  const value=await response.json();assert.equal(value.batchLimit,18);assert.equal(value.concurrency,6);
+  assert.equal(value.intervalSeconds,10); assert.equal(value.healthyRecheckDays,1);
+  assert.equal(value.unverifiedRecheckHours,6);assert.equal(value.failedRecheckHours,12);
   assert.equal(value.hidden_from_lists,3);assert.ok(!JSON.stringify(value).includes('https://'));
   dbFailure=true;const failure=await fetch(`${base}/api/admin/stream-health/status`,{headers:{'x-test-admin':'1'}});
   assert.equal(failure.status,503);assert.ok(!(await failure.text()).includes('secret'));

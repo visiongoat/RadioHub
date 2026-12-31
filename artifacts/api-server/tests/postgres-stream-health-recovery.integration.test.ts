@@ -68,7 +68,7 @@ describe('native reviewed stream-health CAS and preservation', { skip: !connecti
     const lease = (await pool.query('SELECT * FROM station_stream_health WHERE station_id=$1', [id])).rows[0];
     assert.equal(lease.failure_count, 0); assert.equal(lease.first_failure_at, null);
     assert.equal(lease.lease_token, null); assert.equal(lease.lease_until, null);
-    assert.equal(lease.next_check_at.getTime(), Date.parse(proof.checkedAt) + 7 * 86400000);
+    assert.equal(lease.next_check_at.getTime(), Date.parse(proof.checkedAt) + (24 * 60 - 10) * 60000);
     assert.equal((await store.recoverStreamHealth(id, expected, evidence())).status, 'conflict');
   });
   it('accepts verified HLS media and aggregate playlist/sample bytes within the shared probe ceiling', async () => {

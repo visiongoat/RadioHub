@@ -619,7 +619,7 @@ export class PostgresCatalogStore {
         updated_at=now(),source=COALESCE(source,'{}'::jsonb)||$3::jsonb WHERE id=$1 RETURNING *`,
         [id, evidence.checkedAt, JSON.stringify(sourcePatch)]);
       await client.query(`UPDATE station_stream_health SET failure_count=0,first_failure_at=NULL,
-        lease_token=NULL,lease_until=NULL,next_check_at=$2::timestamptz+interval '7 days' WHERE station_id=$1`,
+        lease_token=NULL,lease_until=NULL,next_check_at=$2::timestamptz+interval '23 hours 50 minutes' WHERE station_id=$1`,
       [id,evidence.checkedAt]);
       await client.query('COMMIT');
       return { status: 'updated', station: catalogShape(saved.rows[0]) };
