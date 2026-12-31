@@ -49,7 +49,7 @@ import { registerSeoSitemapRoutes } from './routes/seo-sitemap-routes';
 import { registerLlmsTxtRoutes } from './seo/llms-txt-routes';
 import { startOperation, endOperation, getActiveOperations, getGcStats } from './utils/operation-tracker';
 import { requestGracefulRestart, requestedShutdownExitCode } from './utils/graceful-restart';
-import { createWebShutdown, WEB_SHUTDOWN_TIMEOUT_MS } from './utils/web-shutdown';
+import { createWebShutdown, WebLongConnections, WEB_SHUTDOWN_TIMEOUT_MS } from './utils/web-shutdown';
 import { getLanguageFromPath, getRetiredLocaleFromPath } from '@workspace/seo-shared/seo-config';
 import { getLegacyStationGuide } from '@workspace/seo-shared/legacy-station-guides';
 
@@ -514,6 +514,11 @@ const streamServiceProxy = createProxyMiddleware({
   }
 });
 app.use('/api/image', forwardApiRequest(streamServiceProxy));
+const longConnections = new WebLongConnections();
+app.use('/api/stream', (req, res, next) => {
+  longConnections.trackStream(req.socket, res);
+  next();
+});
 app.use('/api/stream', forwardApiRequest(streamServiceProxy));
 
 (async () => {
@@ -561,6 +566,7 @@ app.use('/api/stream', forwardApiRequest(streamServiceProxy));
   server.on('upgrade', (req, socket, head) => {
     const pathname = new URL(req.url || '', `http://${req.headers.host}`).pathname;
     if (pathname.startsWith('/ws/')) {
+      longConnections.trackUpgrade(socket);
       wsProxy.upgrade!(req, socket as import('net').Socket, head);
     } else {
       // Unknown WS path — destroy socket to prevent leak (otherwise TCP stays open indefinitely).
@@ -1120,6 +1126,7 @@ app.use('/api/stream', forwardApiRequest(streamServiceProxy));
       httpsServer.on('upgrade', (req, socket, head) => {
         const pathname = new URL(req.url || '', `https://${req.headers.host}`).pathname;
         if (pathname.startsWith('/ws/')) {
+          longConnections.trackUpgrade(socket);
           wsProxy.upgrade!(req, socket as import('net').Socket, head);
         } else {
           try { socket.destroy(); } catch {}
@@ -1202,6 +1209,7 @@ app.use('/api/stream', forwardApiRequest(streamServiceProxy));
   server.headersTimeout = 70000;
   const gracefulShutdown = createWebShutdown({
     servers: webServers,
+    longConnections,
     onStart: signal => {
       isShuttingDown = true;
       startupReady = false;
