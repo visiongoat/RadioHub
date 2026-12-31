@@ -48,7 +48,7 @@ before(async () => {
   }) as any;
   const { registerFacebookAuthRoutes } = await import('../src/routes/facebook-auth-routes');
   const { registerDesktopAuthRoutes } = await import('../src/routes/desktop-auth-routes');
-  const app = express(); app.use(express.json());
+  const app = express(); app.use(express.json(), express.urlencoded({ extended: false }));
   app.use((req, _res, next) => { Object.defineProperty(req, 'ip', { value: `127.0.0.${fixtureIp}` }); next(); });
   app.use(session({ secret: 'fixture-session-secret', resave: false, saveUninitialized: false }));
   app.use((req: any, _res, next) => { req.login = (_user: any, cb: any) => cb(); next(); });
@@ -192,4 +192,37 @@ test('desktop Facebook returns a proof-bound single-use code without changing th
   assert.equal(session.token, 'fixture-desktop-token');
   assert.equal(session.user._id, fixtureUser._id);
   assert.equal(session.user.passwordHash, undefined);
+});
+
+test('web Facebook relays to the host-only site session before claiming the state', async () => {
+  const flow = await begin('?surface=web&returnTo=%2Ftr');
+  assert.match(flow.state!, /^web\.[a-f0-9]{64}$/);
+  const relay = await fetch(base + '/api/auth/facebook/callback?state=' + flow.state + '&code=fixture');
+  assert.equal(relay.status, 200);
+  assert.match(relay.headers.get('content-security-policy')!, /form-action https:\/\/themegaradio\.com;/);
+  const html = await relay.text();
+  assert.match(html, /method="post" action="https:\/\/themegaradio\.com\/api\/auth\/facebook\/browser-callback"/);
+  const state = html.match(/name="state" value="([a-f0-9]+)"/)![1];
+  const submit = (cookie: string) => fetch(base + '/api/auth/facebook/browser-callback', {
+    redirect: 'manual', method: 'POST', headers: { cookie }, body: new URLSearchParams({ state, code: 'fixture' }),
+  });
+  assert.equal((await submit('')).status, 400);
+  assert.equal(providerCalls, 0);
+  const result = await submit(flow.cookie);
+  assert.equal(result.status, 302);
+  assert.equal(new URL(result.headers.get('location')!).pathname, '/tr');
+  assert.equal((await submit(flow.cookie)).status, 400);
+  assert.equal(providerCalls, 2);
+});
+
+test('web Facebook cancellation requires the issuing browser and returns locally', async () => {
+  const flow = await begin('?surface=web&returnTo=%2Ftr');
+  const relay = await callback(flow, 'error=access_denied');
+  assert.match(await relay.text(), /name="error" value="cancelled"/);
+  const result = await fetch(base + '/api/auth/facebook/browser-callback', {
+    redirect: 'manual', method: 'POST', headers: { cookie: flow.cookie },
+    body: new URLSearchParams({ state: flow.state!.slice(4), error: 'cancelled' }),
+  });
+  assert.equal(new URL(result.headers.get('location')!).searchParams.get('error'), 'facebook_cancelled');
+  assert.equal(providerCalls, 0);
 });

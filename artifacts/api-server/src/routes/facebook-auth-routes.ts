@@ -1,6 +1,6 @@
 import { observeLoginDevice, recordRegistrationCountry } from '../auth/admin-device-history';
 import { randomBytes, createHmac } from 'node:crypto';
-import type { Express } from 'express';
+import type { Express, RequestHandler } from 'express';
 import { rateLimit } from 'express-rate-limit';
 import { pgFindUserByIdentity, pgFindUserById, pgCreateUser, pgUpdateUser, newPublicUserId } from '../data/postgres-user-store';
 import { createFacebookState, consumeFacebookState, createFacebookMobileHandoff, consumeFacebookMobileHandoff } from '../data/facebook-oauth-store';
@@ -56,8 +56,12 @@ export function registerFacebookAuthRoutes(app: Express, deps: { generateAuthTok
     if (mobile && !facebookProof(req.query.code_challenge)) return void res.status(400).json({ error: 'Invalid code challenge' });
     if (!req.session) return void res.status(503).json({ error: 'Session unavailable' });
     const state = randomBytes(32).toString('hex');
+    const returnTo = safeOAuthReturnTo(req.query.returnTo);
+    const frontend = new URL(process.env.FRONTEND_URL || 'https://themegaradio.com');
+    const web = !mobile && !isDesktopOAuthReturn(returnTo)
+      && (req.query.surface === 'web' || req.headers['x-forwarded-host'] === frontend.host);
     req.session.facebookOAuth = {
-      state, started: Date.now(), returnTo: safeOAuthReturnTo(req.query.returnTo),
+      state, started: Date.now(), returnTo, web,
       challenge: mobile ? req.query.code_challenge : null,
     };
     try {
@@ -70,15 +74,20 @@ export function registerFacebookAuthRoutes(app: Express, deps: { generateAuthTok
     const url = new URL(`https://www.facebook.com/${process.env.FACEBOOK_GRAPH_VERSION || 'v24.0'}/dialog/oauth`);
     for (const [key, value] of Object.entries({
       client_id: process.env.FACEBOOK_APP_ID, redirect_uri: facebookCallbackUrl(),
-      scope: 'public_profile,email', response_type: 'code', state,
+      scope: 'public_profile,email', response_type: 'code', state: web ? 'web.' + state : state,
     })) url.searchParams.set(key, value);
     res.redirect(url.href);
   });
 
-  app.get('/api/auth/facebook/callback', limiter, noStore, async (req: any, res) => {
+  // The registered Meta callback is on the API host. The site session is
+  // intentionally host-only. Return only these fields to the fixed web origin
+  // before validating and consuming state. Never copy a code to a second URL.
+  const complete: RequestHandler = async (req: any, res) => {
+    const web = req.method === 'POST';
+    const input = web ? req.body : req.query;
     const flow = req.session?.facebookOAuth;
     // Cancellation requires the same session-bound state as success.
-    if (!flow || !validFacebookState(flow.state, req.query.state, flow.started)) {
+    if (!flow || !!flow.web !== web || !validFacebookState(flow.state, input?.state, flow.started)) {
       return void res.status(400).send('Facebook sign-in expired. Please start again.');
     }
     delete req.session.facebookOAuth;
@@ -96,11 +105,11 @@ export function registerFacebookAuthRoutes(app: Express, deps: { generateAuthTok
       // SQL consumption also prevents parallel callbacks on separate API replicas.
       if (!await consumeFacebookState(flow.state)) return void res.status(400).send('Facebook sign-in expired. Please start again.');
       await new Promise<void>((resolve, reject) => req.session.save((err: any) => err ? reject(err) : resolve()));
-      if (req.query.error) return void failure('facebook_cancelled');
-      if (typeof req.query.code !== 'string' || !req.query.code || req.query.code.length > 4096) return void failure('facebook_auth_failed');
+      if (input.error) return void failure('facebook_cancelled');
+      if (typeof input.code !== 'string' || !input.code || input.code.length > 4096) return void failure('facebook_auth_failed');
       const credentials = new URLSearchParams({
         client_id: process.env.FACEBOOK_APP_ID!, client_secret: process.env.FACEBOOK_APP_SECRET!,
-        redirect_uri: facebookCallbackUrl(), code: req.query.code,
+        redirect_uri: facebookCallbackUrl(), code: input.code,
       });
       const exchanged = await graphJson(`${graph()}/oauth/access_token`, {
         method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: credentials,
@@ -118,12 +127,40 @@ export function registerFacebookAuthRoutes(app: Express, deps: { generateAuthTok
         return void res.redirect(`${FACEBOOK_MOBILE_REDIRECT}?code=${code}`);
       }
       await new Promise<void>((resolve, reject) => req.login(user, (err: any) => err ? reject(err) : resolve()));
+      if (web) {
+        req.session.user = { userId: String(user._id), email: user.email || '', role: user.role || 'user', rememberMe: false };
+        req.session.cookie.sameSite = 'lax';
+      }
       await new Promise<void>((resolve, reject) => req.session.save((err: any) => err ? reject(err) : resolve()));
       void observeLoginDevice(user._id, req, 'web');
       res.redirect(buildGoogleSessionRedirect(frontend, flow.returnTo, '').replace('success=google_login', 'success=facebook_login'));
     } catch (error: any) {
       failure(['facebook_account_link_required', 'account_inactive'].includes(error?.message) ? error.message : 'facebook_auth_failed');
     }
+  };
+  app.post('/api/auth/facebook/browser-callback', limiter, noStore, complete);
+  app.get('/api/auth/facebook/callback', limiter, noStore, (req, res, next) => {
+    const { state, code, error } = req.query;
+    if (typeof state !== 'string' || !/^web\.[0-9a-f]{64}$/.test(state)) {
+      return void complete(req, res, next);
+    }
+    const origin = new URL(process.env.FRONTEND_URL || 'https://themegaradio.com').origin;
+    if (!origin.startsWith('https://') && process.env.NODE_ENV === 'production') {
+      return void res.sendStatus(503);
+    }
+    const nonce = randomBytes(18).toString('base64url');
+    const field = error ? '<input type="hidden" name="error" value="cancelled">'
+      : typeof code === 'string' && code.length <= 4096
+        ? `<input type="hidden" name="code" value="${code.replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;').replaceAll('>','&gt;')}">`
+        : '';
+    res.set({
+      'Content-Security-Policy': `default-src 'none'; script-src 'nonce-${nonce}'; form-action ${origin}; base-uri 'none'; frame-ancestors 'none'`,
+      'X-Robots-Tag': 'noindex, nofollow',
+    }).type('html').send(`<!doctype html><meta charset="utf-8"><title>MegaRadio</title>
+      <form method="post" action="${origin}/api/auth/facebook/browser-callback">
+      <input type="hidden" name="state" value="${state.slice(4)}">${field}
+      <noscript><button>Continue to MegaRadio</button></noscript></form>
+      <script nonce="${nonce}">document.forms[0].submit()</script>`);
   });
 
   app.post('/api/auth/facebook/exchange', limiter, noStore, async (req, res) => {

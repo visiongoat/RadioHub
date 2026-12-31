@@ -74,7 +74,7 @@ mock.module('../src/data/postgres-user-store', { namedExports: {
     users.set(id, next); return next;
   },
 } });
-mock.module('../src/services/social-usage', { namedExports: { isSocialPremium: async (id: string) => id === ownerId } });
+mock.module('../src/services/social-usage', { namedExports: { respondSocialError: () => false, isSocialPremium: async (id: string) => id === ownerId } });
 mock.module('../src/services/user-engagement-service', { namedExports: { engagementStore: 'postgres', UserEngagementService: class {} } });
 mock.module('../src/services/community-profiles', { namedExports: {
   invalidateCommunityProfiles: async () => { invalidations.push('community-profiles:recent:v1:'); },
