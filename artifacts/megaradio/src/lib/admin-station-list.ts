@@ -1,3 +1,4 @@
+import { SITEMAP_PRIORITY_LANGUAGES } from '@workspace/seo-shared/seo-config';
 import type { StationFilters } from './api';
 
 export type AdminHealthFilter = 'all' | 'working' | 'unavailable' | 'unverified' | 'source-offline';
@@ -17,7 +18,7 @@ export function adminStationPageWindow(page: number, totalPages: number): number
 
 export function adminStationDescriptionCount(descriptions: unknown): number {
   if (!descriptions || typeof descriptions !== 'object' || Array.isArray(descriptions)) return 0;
-  const languages = ['en', 'es', 'fr', 'de', 'pt', 'it', 'ru', 'ar', 'zh', 'tr', 'ja', 'ko', 'hi', 'he'];
+  const languages = SITEMAP_PRIORITY_LANGUAGES.universal14;
   return languages.filter(language => {
     const value = (descriptions as Record<string, unknown>)[language];
     return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -55,6 +56,6 @@ export const aboutFilters: [NonNullable<StationFilters['aboutEn']>, string][] = 
   ['pilot', 'All pilot stations'],
   ['snapshot-diff', 'Web differences at review'],
   ['draft', 'Draft ready'],
-  ['applied', 'Draft applied'],
+  ['applied', 'Reviewed'],
   ['changed', 'Changed since review'],
 ];

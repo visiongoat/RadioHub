@@ -7,7 +7,7 @@ type Entry = { h1: string; title: string; description: string };
 export const DIRECTORY_INDEX_SEO: Record<string, Record<DirectoryIndexKind, Entry>> = {
   en: {
     genres: { h1: 'Radio Genres', title: 'Radio Genres | Mega Radio', description: 'Browse live stations by genre, from pop and jazz to news, sports and talk radio. Pick a station and listen on Mega Radio.' },
-    regions: { h1: 'Radio by Region', title: 'Radio by Region — Browse Stations by Region | Mega Radio', description: 'Discover radio stations from every region and country. Listen to local and international radio from Europe, Asia, Africa, Americas, and Oceania for free on Mega Radio.' },
+    regions: { h1: 'Radio by Region', title: 'Radio by Region — Browse Stations by Region | Mega Radio', description: 'Browse radio stations by country and region. Listen to live radio from Europe, Asia, Africa, the Americas and Oceania for free on Mega Radio.' },
   },
   de: {
     genres: { h1: 'Radios nach Musikrichtung', title: 'Radios nach Musikrichtung | Mega Radio', description: 'Entdecke Radiosender nach Genre: Pop, Rock, Jazz, Klassik, elektronische Musik, Nachrichten und Sport. Höre auf Mega Radio kostenlos live.' },

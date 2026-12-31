@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
-const mocks = vi.hoisted(() => ({ request: vi.fn(), analyze: vi.fn(), toast: vi.fn(), generate: vi.fn() }));
+const mocks = vi.hoisted(() => ({ request: vi.fn(), analyze: vi.fn(), toast: vi.fn() }));
 vi.mock('@/lib/api', () => ({ api: {
   getAdminStationFilterOptions: async () => ({ mediaGroups: ['TRT', 'Example'] }),
   getAvailableCountries: async () => [{ name: 'Germany', code: 'DE' }, { name: 'Austria', code: 'AT' }],
@@ -13,10 +13,6 @@ vi.mock('@/lib/api', () => ({ api: {
 } }));
 vi.mock('@/lib/queryClient', () => ({ apiRequest: mocks.request, resolveApiUrl: (path: string) => path, apiAuthHeaders: () => ({}) }));
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: mocks.toast }) }));
-vi.mock('@/lib/admin-station-description', async () => ({
-  ...await vi.importActual<typeof import('../src/lib/admin-station-description')>('../src/lib/admin-station-description'),
-  generateAdminStationDescription: mocks.generate,
-}));
 import StationForm, { stationFormSchema } from '../src/components/stations/station-form';
 
 const a = 'a'.repeat(24), b = 'b'.repeat(24);
@@ -225,19 +221,72 @@ describe('admin station form session and save contracts', () => {
       expect(fetchMock.mock.calls[0][0]).toBe(`/api/admin/stations/${a}/upload-favicon`);
     } finally { fetchMock.mockRestore(); }
   });
-  it('does not apply late generated descriptions to the next station', async () => {
-    const generated = deferred<any>(); mocks.generate.mockReturnValueOnce(generated.promise);
-    const view = mount(); await ready();
-    fireEvent.mouseDown(screen.getByRole('tab', { name: /AI & Translations/ }), { button: 0, ctrlKey: false });
-    const generate = await screen.findByRole('button', { name: 'Generate' });
-    await waitFor(() => expect(generate).toBeEnabled());
-    fireEvent.click(generate);
-    await waitFor(() => expect(mocks.generate).toHaveBeenCalledWith(a, expect.anything()));
-    view.show(station(b)); await ready();
-    await act(async () => generated.resolve({ ...station(), descriptions: { de: { full: 'Generated A', meta: 'A summary' } } }));
-    fireEvent.mouseDown(screen.getByRole('tab', { name: /AI & Translations/ }), { button: 0, ctrlKey: false });
-    expect(screen.getByLabelText('AI Descriptions (JSON)')).toHaveValue(JSON.stringify(station(b).descriptions, null, 2));
-    expect(mocks.toast).not.toHaveBeenCalledWith(expect.objectContaining({ title: 'AI Description Generated' }));
+  const tab = (name = 'About & SEO') => fireEvent.mouseDown(screen.getByRole('tab', { name }), { button: 0, ctrlKey: false });
+  const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+  const change = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  const pilot = {
+    ...station(), url: '', descriptions: { en: { full: 'Article' }, ...station().descriptions },
+    aboutDraft: { state: 'draft', sources: ['https://example.com/', 'javascript:alert(1)'],
+      checkedOn: '2026-12-30', full: 'New article', meta: 'New summary', baseline: { full: 'Article' } },
+  };
+  it('uses the latest admin review and only prepares the English draft on request, even without a stream URL', async () => {
+    mocks.request.mockResolvedValue({ json: async () => pilot });
+    const view = mount(); await ready(); tab();
+    expect(screen.getByLabelText('About the station')).toHaveValue('Article');
+    expect(screen.getAllByRole('link')).toHaveLength(1);
+    expect(screen.queryByText('AI & Translations')).toBeNull();
+    expect(screen.getByRole('group', { name: 'Translation language' }).children).toHaveLength(14);
+    click('Use draft');
+    expect(screen.getByLabelText('About the station')).toHaveValue('New article');
+    change('SEO description', 'Edited summary');
+    click('Save Changes'); expect(view.submit).not.toHaveBeenCalled();
+    click('Back'); expect(view.submit).not.toHaveBeenCalled();
+    click('Save Changes'); click('Confirm save');
+    expect(view.submit).toHaveBeenCalledWith({ descriptionPatch: { slug: pilot.slug, changes: [
+      { locale: 'en', field: 'full', value: 'New article', expectedLocaleObject: { full: 'Article' }, expectedCurrentValue: 'Article' },
+      { locale: 'en', field: 'meta', value: 'Edited summary', expectedLocaleObject: { full: 'Article' }, expectedCurrentValue: null },
+    ] } });
+  });
+  it('keeps changes across language and tab switches and isolates sessions by station', async () => {
+    const view = mount(); await ready(); tab();
+    change('About the station', 'English programme.');
+    click('German'); change('SEO description', 'Neue Beschreibung.');
+    click('Arabic'); expect(screen.getByLabelText('About the station')).toHaveAttribute('dir', 'auto');
+    tab('Station Info'); tab(); click('German');
+    expect(screen.getByLabelText('SEO description')).toHaveValue('Neue Beschreibung.');
+    click('English'); expect(screen.getByLabelText('About the station')).toHaveValue('English programme.');
+    click('Save Changes'); click('Confirm save');
+    expect(view.submit).toHaveBeenCalledWith({ descriptionPatch: { slug: station().slug, changes: [
+      { locale: 'de', field: 'meta', value: 'Neue Beschreibung.', expectedLocaleObject: station().descriptions.de, expectedCurrentValue: 'Summary' },
+      { locale: 'en', field: 'full', value: 'English programme.', expectedLocaleObject: null, expectedCurrentValue: null },
+    ] } });
+    view.show(station(b)); await ready(); tab();
+    expect(screen.getByLabelText('About the station')).toHaveValue('');
+    click('German'); expect(screen.getByLabelText('SEO description')).toHaveValue('Summary');
+  });
+  it('prevents hidden invalid translations and shows the website fallback', async () => {
+    const row = { ...pilot, descriptions: { en: { full: 'A programme about books.', meta: 'Example | MP3 128k' } } };
+    mocks.request.mockResolvedValue({ json: async () => row });
+    const view = mount(row); await ready(); tab();
+    expect(screen.getByText(/contains a technical stream label/)).toBeVisible();
+    expect(screen.getByText('Stored catalogue text')).toBeVisible();
+    change('SEO description', 'Example | MP3 256k');
+    click('German');
+    expect(screen.getByRole('button', { name: 'Save Changes' })).toBeDisabled();
+    click('Check EN text');
+    change('SEO description', 'Weekly music news. '.repeat(11));
+    expect(screen.getByRole('button', { name: 'Save Changes' })).toBeEnabled();
+    change('About the station', '');
+    expect(screen.getByRole('button', { name: 'Save Changes' })).toBeDisabled();
+    expect(view.submit).not.toHaveBeenCalled();
+  });
+  it('never applies an outdated draft or cached review', async () => {
+    mocks.request.mockResolvedValue({ json: async () => ({ ...pilot, aboutDraft: { ...pilot.aboutDraft, state: 'changed' } }) });
+    mount(pilot, pilot); await ready(); tab();
+    expect(screen.getByText('Changed since review')).toBeVisible();
+    expect(screen.queryByText('Use draft')).toBeNull();
+    expect(screen.getByLabelText('About the station')).toHaveValue('Article');
+    expect(screen.getByRole('button', { name: 'Save Changes' })).toBeDisabled();
   });
   it('creating a station never submits invented provider health or an invisible active toggle', async () => {
     const view = mount(null);
