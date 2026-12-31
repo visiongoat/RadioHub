@@ -94,7 +94,7 @@ class ScheduledLogoEnrichment {
       return;
     }
 
-    // 03:30 Europe/Berlin — after the 03:00 sync, before 04:30 description-fill.
+    // 03:30 Europe/Berlin — after the 03:00 sync.
     cron.schedule(
       '30 3 * * *',
       () => {

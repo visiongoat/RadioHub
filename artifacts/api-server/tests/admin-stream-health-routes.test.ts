@@ -9,6 +9,23 @@ let station: any, calls: any[], dbFailure: boolean, probeFailure: boolean, cache
 let server: Server, base: string;
 const evidence = () => ({ checkedAt: new Date().toISOString(), contentType: 'audio/mpeg', bytesRead: 1024 });
 before(async () => {
+  mock.module('../src/data/postgres-stream-health-store', { namedExports: { PostgresStreamHealthStore: class {
+    async claimOne(key: string) {
+      calls.push(['claim', key]);
+      return saveStatus === 'updated' ? { urls: [station.urlResolved, station.url] } : saveStatus;
+    }
+    async complete(_: unknown, result: any) {
+      calls.push(['complete']);
+      Object.assign(station, { availabilityStatus: 'working', isListVisible: true,
+        availabilityOutcome: result.outcome, availabilityCheckedAt: result.checkedAt });
+    }
+  } } });
+  mock.module('../src/utils/station-stream-probe', { namedExports: {
+    probeStreamAvailability: async (urls: string[]) => {
+      calls.push(['check', urls]); if (probeFailure) throw new Error('secret URL');
+      return { outcome: 'healthy', ...evidence() };
+    },
+  } });
   mock.module('../src/postgres-runtime',{namedExports:{getPostgresPool:()=>({query:async()=>{
     calls.push(['status']);if(dbFailure)throw new Error('secret DB URL');
     return {rows:[{tracked:40,due:2,hidden_from_lists:3,summary:{checked:12}}]};
@@ -90,4 +107,37 @@ test('committed recovery remains success when a cache refresh fails and attempts
   cacheFailure = true; const response = await post(); assert.equal(response.status, 200);
   const result = await response.json(); assert.equal(result.success, true); assert.equal(result.cacheInvalidated, false); assert.ok(result.cacheWarning);
   assert.ok(calls.some(call => call[1] === `public-health:v2:station:detail:editorial-v3-taxonomy:${id}`)); assert.ok(!JSON.stringify(result).includes('secret'));
+});
+
+const check = (payload = {}, admin = true) => fetch(base + '/api/admin/stations/' + id + '/check-stream', {
+  method: 'POST', headers: { 'Content-Type': 'application/json', ...(admin ? { 'x-test-admin': '1' } : {}) },
+  body: JSON.stringify(payload),
+});
+test('on-demand checks require an admin, reject URL input and respect existing leases', async () => {
+  assert.equal((await check({}, false)).status, 401);
+  assert.equal((await check({ url: 'https://example.invalid' })).status, 400);
+  assert.deepEqual(calls, []);
+  for (const [status, code] of [['busy',429], ['blocked',409], ['missing',404]] as const) {
+    saveStatus = status;
+    assert.equal((await check()).status, code);
+  }
+  assert.ok(calls.every(call => call[0] === 'claim'));
+});
+test('on-demand checks use saved streams, commit evidence and return only the confirmed state', async () => {
+  const response = await check();
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(calls.slice(0, 4), [['claim',id], ['check',[station.urlResolved,station.url]], ['complete'], ['read',id]]);
+  const result = await response.json();
+  assert.equal(result.stationId, id);
+  assert.equal(result.availabilityStatus, 'working');
+  assert.equal(result.availabilityOutcome, 'healthy');
+  assert.ok(!JSON.stringify(result).includes('https://'));
+});
+test('a failed check never commits a guessed result or exposes the stream', async () => {
+  probeFailure = true;
+  const response = await check();
+  assert.equal(response.status, 503);
+  assert.ok(!(await response.text()).includes('secret'));
+  assert.ok(!calls.some(call => call[0] === 'complete'));
 });

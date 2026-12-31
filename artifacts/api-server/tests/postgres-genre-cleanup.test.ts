@@ -41,7 +41,11 @@ describe('PostgreSQL genre cleanup and maintenance',{skip:!process.env.PG_TEST_D
     mock.module('../src/utils/clean-content-quality-urls',{namedExports:{runJunkCleanup:async(options:any)=>{options.assertOwned();junkCalls++;if(junkFailure)throw new Error('injected junk failure');return {processed:2,slugRewrites:1,junkMarked:0,bothChanges:0,auditRows:1,reportPath:options.reportPath,dryRun:false};}}});
     service=await import('../src/services/scheduled-genre-slug-cleanup');script=await import('../src/scripts/cleanup-malformed-genre-slugs');
     const {registerAdminMaintenanceRoutes}=await import('../src/routes/admin-maintenance-routes');
-    const app=express();app.use(express.json());registerAdminMaintenanceRoutes(app,{requireAdmin:(req:any,res:any,next:()=>void)=>req.headers['x-test-admin']==='true'?next():res.status(401).end()});
+    const {registerRetiredSeoGuards}=await import('../src/routes/retired-seo-guards');
+    const app=express();app.use(express.json());
+    const requireAdmin=(req:any,res:any,next:()=>void)=>req.headers['x-test-admin']==='true'?next():res.status(401).end();
+    registerAdminMaintenanceRoutes(app,{requireAdmin});
+    registerRetiredSeoGuards(app,requireAdmin);
     server=await new Promise<Server>(resolve=>{const result=app.listen(0,'127.0.0.1',()=>resolve(result));});base=`http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   });
   beforeEach(async()=>{failRefresh=false;refreshCalls=0;await pool.query('TRUNCATE genres,stations,genre_whitelist_overrides,genre_slug_cleanup_runs,backfill_runs,admin_settings,admin_setting_history CASCADE');});
@@ -50,7 +54,6 @@ describe('PostgreSQL genre cleanup and maintenance',{skip:!process.env.PG_TEST_D
     try{if(schemaCreated){assert.match(schema,/^genre_cleanup_\d+_[a-f0-9]{12}$/);await admin.query(`DROP SCHEMA "${schema}" CASCADE`);}}finally{await admin.end();}
   });
   const request=(url:string,method='GET')=>fetch(base+url,{method,headers:{'content-type':'application/json','x-test-admin':'true'}});
-  async function waitJob(endpoint:string){for(let i=0;i<200;i++){const result=await(await request(endpoint)).json() as any;if(!result.job?.isRunning)return result.job;await new Promise(resolve=>setTimeout(resolve,10));}throw new Error('Maintenance job did not finish');}
   it('slugless rows are hidden by constraint while non-null slug uniqueness stays enforced',async()=>{
     await genre('hidden',null,false);await assert.rejects(genre('public',null,true),(e:any)=>e.code==='23514');
     await genre('winner','jazz');await assert.rejects(genre('duplicate','jazz'),(e:any)=>e.code==='23505');
@@ -128,42 +131,19 @@ describe('PostgreSQL genre cleanup and maintenance',{skip:!process.env.PG_TEST_D
     const response=await request('/api/admin/seo-health-stats');assert.equal(response.status,200);const result=await response.json() as any;
     assert.equal(result.total,3);assert.equal(result.noIndex,1);assert.equal(result.brokenStream.indexableTotal,2);assert.equal(result.brokenStream.deadOver30Days,1);
   });
-  it('description maintenance writes native nested fields and respects curated content',async()=>{
-    await catalog.insertMany([station('a',{descriptions:{en:{full:'Great radio. Listen now on Mega Radio!',meta:'Play. Listen now on Mega Radio!'}}}),station('b',{descriptions:{en:{full:'Curated. Listen now on Mega Radio!'}},manualEditFields:{descriptions:true}})]);
-    assert.equal((await request('/api/admin/maintenance/descriptions/strip-suffix','POST')).status,200);
-    const job=await waitJob('/api/admin/maintenance/descriptions/strip-suffix/status');assert.equal(job.lastError,null);assert.equal(job.modified,1);
-    assert.equal((await catalog.findById('a'))?.descriptions.en.full,'Great radio.');assert.match((await catalog.findById('b'))?.descriptions.en.full,/Mega Radio/);
-    await catalog.insertMany([station('c',{votes:1001}),station('d',{manualEditFields:{descriptions:true}})]);
-    assert.equal((await request('/api/admin/maintenance/descriptions/fill-templates','POST')).status,200);
-    const fill=await waitJob('/api/admin/maintenance/descriptions/fill-templates/status');assert.equal(fill.lastError,null);assert.equal(fill.filled,1);assert.equal(fill.aiReady,1);
-    assert.equal(typeof (await catalog.findById('c'))?.descriptions.en.full,'string');assert.equal((await catalog.findById('d'))?.descriptions.en,undefined);
-  });
-  it('description maintenance reports database errors instead of incrementing successful counts',async()=>{
-    await catalog.insertMany([station('a',{descriptions:{en:{full:'Great radio. Listen now on Mega Radio!'}}})]);
-    await pool.query("ALTER TABLE stations ADD CONSTRAINT injected_failure CHECK(descriptions->'en'->>'full'<>'Great radio.')");
-    try{await request('/api/admin/maintenance/descriptions/strip-suffix','POST');const job=await waitJob('/api/admin/maintenance/descriptions/strip-suffix/status');assert.match(job.lastError,/injected_failure/);assert.equal(job.modified,0);}
-    finally{await pool.query('ALTER TABLE stations DROP CONSTRAINT injected_failure');}
-  });
-  it('English templates fill only missing fields, preserve exclusions and are idempotent',async()=>{
-    await catalog.insertMany([
-      station('full-only',{descriptions:{en:{full:'Curated full article.'},tr:{full:'Keep Turkish.'}},noIndex:true}),
-      station('meta-only',{descriptions:{en:{full:' \n\u00a0\ufeff\u2003',meta:'Curated metadata.'}}}),
-      station('manual',{manualEditFields:{descriptions:true}}),
-      station('legacy',{descriptions:{en:'Legacy article.'}}),
-      station('malformed',{descriptions:{en:{full:42,meta:false,extra:'keep'}}}),
-    ]);
-    await request('/api/admin/maintenance/descriptions/fill-templates','POST');
-    const job=await waitJob('/api/admin/maintenance/descriptions/fill-templates/status');
-    assert.equal(job.lastError,null);assert.equal(job.filled,3);
-    const full=await catalog.findById('full-only'),meta=await catalog.findById('meta-only');
-    assert.equal(full?.descriptions.en.full,'Curated full article.');
-    assert.equal(full?.noIndex,true);assert.equal(full?.descriptions.tr.full,'Keep Turkish.');
-    assert.equal(meta?.descriptions.en.meta,'Curated metadata.');assert.match(meta?.descriptions.en.full,/Germany/);
-    assert.equal((await catalog.findById('malformed'))?.descriptions.en.extra,'keep');
-    assert.equal((await catalog.findById('manual'))?.descriptions.en,undefined);
-    assert.equal((await catalog.findById('legacy'))?.descriptions.en,'Legacy article.');
-    await request('/api/admin/maintenance/descriptions/fill-templates','POST');
-    assert.equal((await waitJob('/api/admin/maintenance/descriptions/fill-templates/status')).filled,0);
+  it('retired description tools require admin and cannot overwrite or backfill station copy',async()=>{
+    const descriptions={en:{full:'Great radio. Listen now on Mega Radio!',meta:'Reviewed.'},tr:{full:'Radyo.'}};
+    await catalog.insertMany([station('a',{descriptions}),station('b',{votes:1001})]);
+    for (const route of ['maintenance/descriptions/strip-suffix','maintenance/descriptions/fill-templates',
+      'description-fill','stations/generate-bulk-descriptions','stations/a/generate-description',
+      'stations/a/refresh-description','stations/repair-selected-descriptions','stations/recheck-tags-bulk']) {
+      const url='/api/admin/'+route;
+      assert.equal((await fetch(base+url,{method:'POST'})).status,401);
+      assert.equal((await request(url,'POST')).status,410);
+    }
+    assert.equal((await request('/api/admin/maintenance/descriptions/fill-templates/status')).status,410);
+    assert.deepEqual((await catalog.findById('a'))?.descriptions,descriptions);
+    assert.equal((await catalog.findById('b'))?.descriptions.en,undefined);
   });
   it('boot audit requires a successful write and remains retryable after failure',async()=>{
     const {maybeRunDuplicateGenreSlugCleanupOnBoot}=await import('../src/services/duplicate-genre-slug-cleanup-on-boot');

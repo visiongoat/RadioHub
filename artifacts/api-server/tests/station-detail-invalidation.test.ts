@@ -21,6 +21,7 @@ mock.module('../src/cache', { defaultExport: {
 mock.module('../src/performance-cache', { namedExports: { performanceCache: {
   invalidateStationCache: (slug: string) => { seo.push(slug); if (failSeo) throw new Error('Private SEO cache details'); },
 } } });
+mock.module('../src/data/postgres-admin-catalog-store', { namedExports: { pgAdminStationDetail: async () => station } });
 mock.module('../src/data/postgres-catalog-store', { namedExports: { pgCatalog: () => ({
   findById: async () => station,
   patchDescriptions: async () => ({ status: mutationStatus, station }),

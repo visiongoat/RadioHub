@@ -228,29 +228,6 @@ describe('Native PostgreSQL admin catalog HTTP contracts',{ skip:!connectionStri
     await pool.query("UPDATE users SET status='suspended' WHERE id='auth-user'");response=await call();assert.equal(response.status,403);
     await pool.query("DELETE FROM users WHERE id='auth-user'");response=await call();assert.equal(response.status,401);
   });
-  it('coordinates description workers in PostgreSQL and never overwrites a concurrent manual translation',async()=>{
-    await catalog.update({_id:{$in:ids.slice(1)}},{$set:{noIndex:true}},{many:true});
-    await catalog.patchById(ids[0],{$set:{descriptions:{},manualEditFields:{}}});
-    let generated=0;
-    mock.module('../src/services/ai-station-description',{namedExports:{
-      detectStationLanguage:()=> 'en',
-      generateStationDescription:async()=>{generated++;return {success:true,fullDescription:'A complete generated description for this test radio.',metaDescription:'Test radio metadata.'};},
-      translateDescription:async(_full:string,_meta:string,_source:string,languages:string[])=>{
-        await catalog.patchById(ids[0],{$set:{'descriptions.tr':{full:'Manual Turkish text must survive this translation job.',meta:'Manual metadata'}}});
-        return new Map(languages.map(lang=>[lang,{full:'A complete translated radio description for '+lang,meta:'Metadata '+lang}]));
-      },
-    }});
-    const {scheduledDescriptionFill}=await import('../src/services/scheduled-description-fill');
-    const lock=await runtime.getPostgresCoordinationPool().connect();
-    try{
-      await lock.query("SELECT pg_advisory_lock(hashtext('radiohub-description-fill'))");
-      const busy=await scheduledDescriptionFill.runOnce('other-worker-test');assert.equal(busy.stopReason,'already_running');assert.equal(generated,0);
-    }finally{await lock.query("SELECT pg_advisory_unlock(hashtext('radiohub-description-fill'))");lock.release();}
-    const done=await scheduledDescriptionFill.runOnce('native-worker-test');
-    assert.equal(done.stoppedEarly,false);assert.equal(done.generated,1);assert.equal(done.translated,12);
-    const saved=await catalog.findById(ids[0]);assert.equal(saved?.descriptions.tr.full,'Manual Turkish text must survive this translation job.');
-    assert.equal(Object.keys(saved?.descriptions).length,14);
-  });
   it('treats admin search, language and genre input as literal case-insensitive text',async()=>{
     const values=['Mark[One','Mark(Two','Mark\\Three','Mark.*Four','Mark+Five','Mark%Six','Mark_Seven'];
     const literalIds=values.map((_value,index)=>(100+index).toString(16).padStart(24,'0'));
@@ -411,6 +388,9 @@ describe('Native PostgreSQL admin catalog HTTP contracts',{ skip:!connectionStri
       const item = (await list('draft')).stations[0];
       assert.deepEqual(item.descriptions.en, old);
       assert.equal(item.aboutDraft.full, 'English proposal');
+      const detail = async () => (await request('/api/admin/stations/' + id)).json() as Promise<any>;
+      assert.equal((await request('/api/admin/stations/' + id, 'GET', undefined, null)).status, 401);
+      assert.deepEqual((await detail()).aboutDraft, item.aboutDraft);
       assert.equal((await list('applied')).total, 0);
       assert.equal(Object.hasOwn((await catalog.findById(id))!, 'aboutDraft'), false);
       const changes = (['full','meta'] as const).map(field => ({ locale: 'en', field,
@@ -419,8 +399,10 @@ describe('Native PostgreSQL admin catalog HTTP contracts',{ skip:!connectionStri
       assert.equal((await patch()).status, 200);
       assert.equal((await patch()).status, 409);
       assert.equal((await list('draft')).total, 0);
+      assert.equal((await detail()).aboutDraft.state, 'applied');
       assert.deepEqual((await list('applied')).stations[0].descriptions.tr, station.descriptions.tr);
       await pool.query('UPDATE stations SET name=$2 WHERE id=$1', [id, 'Different identity']);
+      assert.equal((await detail()).aboutDraft.state, 'changed');
       assert.equal((await list('changed')).total, 1);
       assert.equal((await list('applied')).total, 0);
     } finally {
