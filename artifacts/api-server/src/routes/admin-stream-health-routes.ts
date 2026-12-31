@@ -1,5 +1,7 @@
 import express, { type Express, type Request, type Response, type NextFunction, type RequestHandler, type ErrorRequestHandler } from 'express';
 import { isDeepStrictEqual } from 'node:util';
+import { PostgresStreamHealthStore } from '../data/postgres-stream-health-store';
+import { probeStreamAvailability } from '../utils/station-stream-probe';
 import { pgCatalog } from '../data/postgres-catalog-store';
 import { assertRecoverableStation, getStreamRecoverySnapshot, probeStationStream } from '../utils/station-health-recovery';
 import { performanceCache } from '../performance-cache';
@@ -13,6 +15,45 @@ const invalidBody: ErrorRequestHandler = (_error, _req, res, _next) => {
 };
 
 export function registerAdminStreamHealthRoutes(app: Express, requireAdmin: RequestHandler): void {
+  let activeChecks = 0;
+  app.post('/api/admin/stations/:id/check-stream', requireAdmin, async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    const id = String(req.params.id);
+    // Only the station ID comes from the client. The bounded probe validates
+    // stored URLs and every redirect and playlist hop before connecting.
+    if (!/^[a-f0-9]{24}$/i.test(id) || (req.body != null && Object.keys(req.body).length)) {
+      return void res.status(400).json({ error: 'Provide only a station ID.' });
+    }
+    if (activeChecks >= 3) return void res.status(429).json({ error: 'Stream checks are busy. Try again shortly.' });
+    activeChecks++;
+    try {
+      const store = new PostgresStreamHealthStore(getPostgresPool());
+      const candidate = await store.claimOne(id);
+      if (candidate === 'missing') return void res.status(404).json({ error: 'Station not found.' });
+      if (candidate === 'blocked') return void res.status(409).json({ error: 'This station is manually blocked.' });
+      if (candidate === 'busy') return void res.status(429).json({ error: 'A check is running or just finished. Retry in 10 seconds.' });
+      const evidence = await probeStreamAvailability(candidate.urls);
+      await store.complete(candidate, evidence);
+      const saved = await pgCatalog().findById(id);
+      if (!saved || new Date(saved.availabilityCheckedAt).getTime() !== Date.parse(evidence.checkedAt) ||
+          saved.availabilityOutcome !== evidence.outcome) {
+        return void res.status(409).json({ error: 'Station changed during verification. Refresh and retry.' });
+      }
+      const cache = await Promise.allSettled([
+        Promise.resolve().then(() => performanceCache.invalidateStationCache(saved.slug)),
+        invalidatePublicStationDetails(stationDetailIdentifiers(saved)),
+        Promise.resolve().then(() => CacheManager.clearByPattern('admin_stations:')),
+      ]);
+      res.json({
+        stationId: id, availabilityStatus: saved.availabilityStatus, isListVisible: saved.isListVisible,
+        availabilityOutcome: saved.availabilityOutcome, availabilityCheckedAt: saved.availabilityCheckedAt,
+        cacheInvalidated: cache.every(item => item.status === 'fulfilled'),
+      });
+    } catch {
+      res.status(503).json({ error: 'Could not verify the stream. Please retry shortly.' });
+    } finally { activeChecks--; }
+  });
+
   app.get('/api/admin/stream-health/status', requireAdmin, async (_req, res) => {
     res.set('Cache-Control','no-store');
     try {

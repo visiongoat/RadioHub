@@ -1,5 +1,6 @@
 import type { Express } from 'express';
 import express from 'express';
+import { pgAdminStationDetail } from '../data/postgres-admin-catalog-store';
 import { pgCatalog } from '../data/postgres-catalog-store';
 import { parseStationDescriptionPatch } from '../utils/station-description-patch';
 import { performanceCache } from '../performance-cache';
@@ -10,7 +11,7 @@ export function registerAdminDescriptionRoutes(app: Express, requireAdmin: any):
   // Match IDs only, so existing /duplicates, /precomputed, etc. keep their routes.
   app.get(/^\/api\/admin\/stations\/([a-f0-9]{24})$/i, requireAdmin, async (req, res) => {
     try {
-      const station = await pgCatalog().findById(String(req.params[0]));
+      const station = await pgAdminStationDetail(String(req.params[0]));
       if (!station) return void res.status(404).json({ error: 'Station not found' });
       res.json(station);
     } catch { res.status(503).json({ error: 'Station is temporarily unavailable' }); }

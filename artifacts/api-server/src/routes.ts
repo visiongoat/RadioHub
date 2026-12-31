@@ -61,7 +61,6 @@ import { registerCacheDashboardRoutes } from './routes/cache-dashboard-routes';
 import { registerAdminAuthRoutes } from './routes/admin-auth-routes';
 import { registerPageEditorRoutes } from './routes/page-editor-routes';
 import { registerSlugRoutes } from './routes/slug-routes';
-import { registerAiDescriptionRoutes } from './routes/ai-description-routes';
 import { registerLogoRoutes } from './routes/logo-routes';
 import { registerAdminStationRoutes } from './routes/admin-station-routes';
 import { registerPublicStationRoutes } from './routes/station-public-routes';
@@ -747,7 +746,6 @@ export async function registerRoutes(app: Express, options?: RegisterRoutesOptio
   registerVisitorActivityRoutes(app, requireAdmin);
   registerAdminAuthRoutes(app, deps);
   registerSlugRoutes(app, deps);
-  await registerAiDescriptionRoutes(app, deps);
   registerLogoRoutes(app, deps);
   registerAdminStationRoutes(app, deps);
   registerPublicStationRoutes(app, deps);

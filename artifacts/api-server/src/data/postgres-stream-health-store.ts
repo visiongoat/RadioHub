@@ -19,6 +19,15 @@ function streamInputs(row: Record<string, any>) {
   return { urls, fingerprint };
 }
 
+function healthCandidate(row: Record<string, any>, token: string): HealthCandidate {
+  return {
+    id: row.id, url: row.url || '', ...streamInputs(row), token,
+    lastCheckTime: row.last_check_time, lastCheckOk: row.last_check_ok,
+    availabilityCheckedAt: row.availability_checked_at, availabilityOutcome: row.availability_outcome,
+    isListVisible: row.is_list_visible, visibilityExpiresAt: row.visibility_expires_at,
+  };
+}
+
 /** Small transactions only: no stream socket or long-lived DB lock in this store. */
 export class PostgresStreamHealthStore {
   constructor(private pool: pg.Pool) {}
@@ -51,11 +60,37 @@ export class PostgresStreamHealthStore {
         s.availability_checked_at,s.availability_outcome,s.is_list_visible,s.visibility_expires_at
         FROM claimed JOIN stations s ON s.id=claimed.station_id`, [now, token]);
       await client.query('COMMIT');
-      return result.rows.map(row => ({ id: row.id, url: row.url || '', ...streamInputs(row), lastCheckTime: row.last_check_time, lastCheckOk:row.last_check_ok, token,
-        availabilityCheckedAt:row.availability_checked_at, availabilityOutcome:row.availability_outcome,
-        isListVisible:row.is_list_visible, visibilityExpiresAt:row.visibility_expires_at }));
+      return result.rows.map(row => healthCandidate(row, token));
     } catch (error) { await client.query('ROLLBACK'); throw error; }
     finally { client.release(); }
+  }
+
+  // Manual checks share the worker's per-station lease and evidence policy.
+  // Never hold a transaction open while contacting a broadcaster.
+  async claimOne(id: string, now = new Date()): Promise<HealthCandidate | 'missing' | 'blocked' | 'busy'> {
+    const token = randomUUID();
+    const result = await this.pool.query(`
+      WITH target AS (
+        SELECT id,url,url_resolved,manual_edit_fields,last_check_time,last_check_ok,
+          availability_checked_at,availability_outcome,is_list_visible,visibility_expires_at
+        FROM stations WHERE id=$1 FOR UPDATE
+      ), claim AS (
+        INSERT INTO station_stream_health(station_id,next_check_at,lease_token,lease_until)
+        SELECT id,$2,$3,$2::timestamptz+interval '30 seconds' FROM target
+        WHERE NOT (manual_edit_fields->>'isListVisible' IS NOT DISTINCT FROM 'true' AND is_list_visible IS FALSE)
+          AND NOT (manual_edit_fields->>'lastCheckOk' IS NOT DISTINCT FROM 'true' AND last_check_ok IS FALSE)
+        ON CONFLICT (station_id) DO UPDATE SET lease_token=EXCLUDED.lease_token,lease_until=EXCLUDED.lease_until
+        WHERE (station_stream_health.lease_until IS NULL OR station_stream_health.lease_until<$2)
+          AND (station_stream_health.checked_at IS NULL OR station_stream_health.checked_at<$2::timestamptz-interval '10 seconds')
+        RETURNING station_id
+      )
+      SELECT target.*,claim.station_id AS claimed FROM target LEFT JOIN claim ON target.id=claim.station_id`,
+      [id,now,token]);
+    const row = result.rows[0];
+    if (!row) return 'missing';
+    if (!row.claimed) return (row.manual_edit_fields?.isListVisible && row.is_list_visible === false) ||
+      (row.manual_edit_fields?.lastCheckOk && row.last_check_ok === false) ? 'blocked' : 'busy';
+    return healthCandidate(row, token);
   }
 
   async complete(candidate: HealthCandidate, observation: HealthObservation, now = new Date()): Promise<boolean> {

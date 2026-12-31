@@ -36,6 +36,27 @@ describe('durable bounded stream health without station deletion', {skip:!connec
   after(async()=>{await pool?.end();try{assert.match(schema,/^health_worker_[a-f0-9]{16}$/);await admin.query(`DROP SCHEMA "${schema}" CASCADE`);}finally{await admin.end();}});
   const row=async()=> (await pool.query("SELECT * FROM stations WHERE id='one'")).rows[0];
   const due=async(now:Date)=>{await pool.query('UPDATE station_stream_health SET next_check_at=$1',[now]);return (await store.claim(now))[0];};
+  it('checks one station immediately, respects the worker lease and throttles duplicates', async () => {
+    assert.equal(await store.claimOne('absent',start),'missing');
+    const candidate = await store.claimOne('one',start);
+    assert.ok(typeof candidate !== 'string');
+    assert.deepEqual(candidate.urls, ['https://example.invalid/stream']);
+    assert.equal(await store.claimOne('one',start),'busy');
+    assert.deepEqual(await store.claim(start),[]);
+    await store.complete(candidate,result(start,'healthy'),start);
+    assert.equal((await row()).availability_outcome,'healthy');
+    assert.equal(await store.claimOne('one',start),'busy');
+    const second = await store.claimOne('one',later(1));
+    assert.ok(typeof second !== 'string');
+    await pool.query("UPDATE stations SET url='https://example.invalid/new', availability_checked_at=NULL, availability_outcome='inconclusive'");
+    await store.complete(second,result(later(1),'healthy'),later(1));
+    assert.notEqual((await row()).availability_outcome,'healthy');
+  });
+  it('will not override manual exclusions on click', async () => {
+    await pool.query(`UPDATE stations SET manual_edit_fields='{"isListVisible":true}',is_list_visible=false`);
+    assert.equal(await store.claimOne('one',start),'blocked');
+    assert.equal((await row()).is_list_visible,false);
+  });
   it('hides only after separated repeated failure; heals; retains articles/favorites/noIndex/lastmod',async()=>{
     const original=await row(); let candidate=(await store.claim(start))[0];
     assert.equal(await store.complete(candidate,result(start,'failed'),start),false);

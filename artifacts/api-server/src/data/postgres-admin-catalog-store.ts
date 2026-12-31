@@ -64,6 +64,20 @@ export async function pgDuplicateCityGroups(): Promise<any[]> {
     sum(count)::integer AS "totalStations",jsonb_agg(countries) AS "allCountries"
     FROM variations GROUP BY city_key HAVING count(*)>1 ORDER BY sum(count) DESC,city_key LIMIT 10000`)).rows;
 }
+// Keep draft history admin-only. Read the review and the current station in one snapshot.
+const aboutDraftSql = `CASE WHEN a.station_id IS NOT NULL THEN jsonb_build_object(
+      'state', ${aboutStateSql}, 'full', a.full_text, 'meta', a.meta_text, 'baseline', a.baseline, 'web', a.web_snapshot,
+      'sources', a.sources, 'checkedOn', to_char(a.checked_on,'YYYY-MM-DD')) END`;
+
+export async function pgAdminStationDetail(id: string) {
+  const { rows } = await getPostgresPool().query(`
+    SELECT s.*, ${aboutDraftSql} AS about_draft
+    FROM stations s LEFT JOIN station_about_drafts a ON a.station_id=s.id
+    WHERE s.id=$1`, [id]);
+  const row = rows[0];
+  return row ? { ...catalogShape(row), aboutDraft: row.about_draft } : null;
+}
+
 export async function pgAdminCatalogPage(filter: CatalogFilter, options: { aboutEn?: string; descriptionState?: string; healthStatus?: string; sortBy: string; direction: number; limit: number; offset: number }): Promise<{ stations: any[]; total: number }> {
   const { sql,values } = compileCatalogFilter(filter);
   const descriptionFilter = adminDescriptionFilterSql(options.descriptionState);
@@ -93,9 +107,7 @@ export async function pgAdminCatalogPage(filter: CatalogFilter, options: { about
   try {
     await client.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
     const count = (await client.query(`SELECT count(*)::integer AS total FROM ${from} WHERE ${sql} AND (${extra})`,values)).rows[0].total;
-    const rows = await client.query(`SELECT s.*, CASE WHEN a.station_id IS NOT NULL THEN jsonb_build_object(
-      'state', ${aboutStateSql}, 'full', a.full_text, 'meta', a.meta_text, 'baseline', a.baseline, 'web', a.web_snapshot,
-      'sources', a.sources, 'checkedOn', to_char(a.checked_on,'YYYY-MM-DD')) END AS about_draft
+    const rows = await client.query(`SELECT s.*, ${aboutDraftSql} AS about_draft
       FROM ${from} WHERE ${sql} AND (${extra}) ORDER BY ${order} ${direction<0?'DESC':'ASC'} NULLS LAST,s.name,s.id LIMIT $${values.length+1} OFFSET $${values.length+2}`,[...values,options.limit,options.offset]);
     await client.query('COMMIT');
     return { total: count,stations: rows.rows.map(row => ({ ...catalogShape(row), aboutDraft: row.about_draft })) };
