@@ -1,3 +1,4 @@
+import { PlaybackHealth } from '@/lib/playback-health';
 import { useCallback, useEffect, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { authQueryOptions, type AuthQueryResponse } from '@/lib/auth-query';
@@ -9,6 +10,7 @@ export function useListeningHistory(audio: HTMLAudioElement | null) {
   const { data: auth } = useQuery(authQueryOptions);
   const queryClient = useQueryClient();
   const userId = auth?.authenticated ? auth.user?._id ?? null : null;
+  const health = useRef<PlaybackHealth | null>(null);
   const clock = useRef<ListeningClock | null>(null);
   const selected = useRef<ListeningStation | null>(null);
   const owner = useRef<string | null>(userId);
@@ -54,7 +56,18 @@ export function useListeningHistory(audio: HTMLAudioElement | null) {
   useEffect(() => {
     if (!audio) return;
     const queue = outbox.current!;
-    const meter = new ListeningClock(audio, batch => queue.enqueue(batch), recordWebListeningProgress);
+    const check = new PlaybackHealth((stationId, seconds) => {
+      if (!navigator.onLine) return;
+      void apiFetch('/api/listening/stream-progress', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ stationId, seconds }), signal: AbortSignal.timeout(6000),
+      }).catch(() => {});
+    });
+    health.current = check;
+    const meter = new ListeningClock(audio, batch => queue.enqueue(batch), (id, seconds) => {
+      check.progress(id, seconds);
+      recordWebListeningProgress(id, seconds);
+    });
     meter.setUser(owner.current);
     meter.setStation(selected.current);
     clock.current = meter;
@@ -78,6 +91,7 @@ export function useListeningHistory(audio: HTMLAudioElement | null) {
     return () => {
       suspend();
       clock.current = null;
+      health.current = null;
       clearInterval(timer);
       audio.removeEventListener('playing', start);
       audio.removeEventListener('timeupdate', sample);
@@ -92,6 +106,7 @@ export function useListeningHistory(audio: HTMLAudioElement | null) {
 
   const selectStation = useCallback((station: ListeningStation | null) => {
     clock.current?.setStation(station);
+    health.current?.reset();
     selected.current = station;
     void outbox.current?.flush();
   }, []);

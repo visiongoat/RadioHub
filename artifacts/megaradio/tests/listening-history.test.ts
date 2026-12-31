@@ -128,3 +128,31 @@ describe('account-bound durable outbox', () => {
     expect(saved).not.toHaveBeenCalled();
   });
 });
+
+describe('stream health playback signal', () => {
+  it('uses ten seconds of media progress for guests, not load, pause, stalled clocks or seeks', async () => {
+    const { PlaybackHealth } = await import('../src/lib/playback-health');
+    const report = vi.fn();
+    const health = new PlaybackHealth(report);
+    const {clock,advance,records}=setup((id,seconds)=>health.progress(id,seconds));
+    clock.setUser(null);
+    advance(20,0);clock.sample();
+    clock.start();advance(60,0);clock.sample();
+    clock.suspend();advance(10,0);clock.start();
+    advance(1,90);clock.sample();advance(9);clock.sample();
+    expect(report).not.toHaveBeenCalled();
+    advance(1);clock.sample();advance(60);clock.sample();
+    expect(report.mock.calls).toEqual([['one',10]]);
+    expect(records).toEqual([]);
+  });
+  it('isolates stations and never replays old signals', async () => {
+    const { PlaybackHealth } = await import('../src/lib/playback-health');
+    const report = vi.fn();
+    const health = new PlaybackHealth(report);
+    health.progress('one',9);health.progress('two',2);
+    health.reset();health.progress('two',8);
+    expect(report).not.toHaveBeenCalled();
+    health.progress('two',2);health.progress('two',1);
+    expect(report.mock.calls).toEqual([['two',10]]);
+  });
+});
