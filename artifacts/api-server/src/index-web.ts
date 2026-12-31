@@ -111,8 +111,13 @@ app.get('/healthz', (_req, res) => {
 });
 app.get('/readyz', async (_req,res) => {
   setHealthCacheHeaders(res);
-  const postgres = await getPostgresHealth();
-  const ready = startupReady && postgres.status === 'connected';
+  const [postgres, apiReady] = await Promise.all([
+    getPostgresHealth(),
+    fetch(new URL('/readyz', BACKEND_API_URL), { signal: AbortSignal.timeout(2500), redirect: 'error' })
+      .then(async response => response.ok && (await response.json() as { ready?: boolean }).ready === true)
+      .catch(() => false),
+  ]);
+  const ready = startupReady && postgres.status === 'connected' && apiReady;
   res.status(ready ? 200 : 503).json({ ready,database:'postgresql',postgres:postgres.status });
 });
 
@@ -436,10 +441,15 @@ const apiProxy = createProxyMiddleware({
   },
   on: {
     error: (err, req, res) => {
-      console.error(`❌ Proxy error for ${(req as any).url}:`, err.message);
+      console.error(`❌ Proxy error for ${req.url?.split('?')[0]}:`, err.message);
       sendWebApiProxyError(res);
     },
     proxyReq: (proxyReq, req) => {
+      // Keep old clients from waiting for the global 58s stream deadline.
+      if (req.method === 'GET' && req.url?.split('?')[0] === '/api/auth/me') {
+        const deadline = setTimeout(() => proxyReq.destroy(new Error('Session upstream timeout')), 3500);
+        proxyReq.once('close', () => clearTimeout(deadline));
+      }
       proxyReq.setHeader('X-Forwarded-For', (req as any).ip || (req as any).connection?.remoteAddress || '');
       proxyReq.setHeader('X-Forwarded-Host', (req as any).hostname || '');
       proxyReq.setHeader('X-Forwarded-Proto', (req as any).protocol || 'https');

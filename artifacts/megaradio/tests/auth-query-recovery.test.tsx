@@ -69,8 +69,8 @@ it('100 consumers and all three auth owners share exactly one delayed network re
   await flush();
   expect(authCalls()).toHaveLength(1);
   expect(view.getAllByText('loading')).toHaveLength(100);
-  expect(timers.mock.calls.filter(([, delay]) => delay === 1000)).toHaveLength(1);
-  await flush(999); expect(authCalls()).toHaveLength(1);
+  expect(timers.mock.calls.filter(([, delay]) => delay === 350)).toHaveLength(1);
+  await flush(349); expect(authCalls()).toHaveLength(1);
   await flush(2);
   expect(authCalls()).toHaveLength(2);
   expect(view.getAllByText('public')).toHaveLength(100);
@@ -176,4 +176,21 @@ it('classifies only network and 5xx failures as transient', () => {
   for (const error of [new Error('500: error'), new Error('599: error'), new TypeError('Failed to fetch')]) expect(isTransientAuthError(error)).toBe(true);
   for (const error of [new Error('401: denied'), new Error('403: denied'), new Error('429: limit'), new SyntaxError('JSON'), new DOMException('Cancelled', 'AbortError'), new Error('programming error')]) expect(isTransientAuthError(error)).toBe(false);
   expect(authQueryOptions.retry).not.toBe(false);
+});
+
+it('aborts a stalled session read and recovers on one shared retry', async () => {
+  let first = true;
+  network.mockImplementation(async (url: string, init: RequestInit) => {
+    if (url !== '/api/auth/me') return Response.json([]);
+    if (!first) return Response.json(premiumUser);
+    first = false;
+    return new Promise((_, reject) => init.signal!.addEventListener('abort',
+      () => reject(new DOMException('Aborted', 'AbortError')), { once: true }));
+  });
+  const view = render(wrap(5));
+  await flush(3999);
+  expect(authCalls()).toHaveLength(1);
+  await flush(355);
+  expect(authCalls()).toHaveLength(2);
+  expect(view.getAllByText('premium')).toHaveLength(5);
 });
