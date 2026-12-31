@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { createWebShutdown, WEB_DRAIN_TIMEOUT_MS, WEB_SHUTDOWN_TIMEOUT_MS } from '../src/utils/web-shutdown';
+import { createWebShutdown, WebLongConnections, WEB_DRAIN_TIMEOUT_MS, WEB_SHUTDOWN_TIMEOUT_MS } from '../src/utils/web-shutdown';
 import { createGracefulRestartController } from '../src/utils/graceful-restart';
 import { WEB_API_PROXY_TIMEOUTS } from '../src/middleware/web-request-timeout';
 
@@ -114,4 +114,61 @@ test('production web uses shared restart intent for fatal errors, all watchdog p
   assert.match(source, /createWebShutdown\(\{[\s\S]*?onStart: signal => \{\s*isShuttingDown = true;\s*startupReady = false;\s*clearInterval\(watchdogTimerRef\)/);
   assert.match(source, /closeResources: closePostgres,\s*exitCode: requestedShutdownExitCode/);
   assert.match(source, /webServers\.push\(httpsServer\)/);
+});
+
+test('open radio and upgraded chat connections retire before cleanup without aborting sign-in', { timeout: 5000 }, async t => {
+  const longConnections = new WebLongConnections();
+  const server = http.createServer((req, res) => {
+    if (req.url === '/api/stream/test') {
+      longConnections.trackStream(req.socket, res);
+      res.write('live');
+    } else {
+      res.write('sign');
+      setTimeout(() => res.end('ed in'), 420);
+    }
+  });
+  server.on('upgrade', (_req, socket) => {
+    longConnections.trackUpgrade(socket);
+    socket.write('HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\n');
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const options = { host: '127.0.0.1', port: (server.address() as any).port, agent: false as const };
+  const chat = await new Promise<import('node:stream').Duplex>((resolve, reject) => {
+    http.get({ ...options, path: '/ws/chat', headers: { Connection: 'Upgrade', Upgrade: 'websocket' } })
+      .on('upgrade', (_, socket) => resolve(socket)).on('error', reject);
+  });
+  t.after(() => chat.destroy());
+  const open = (path: string) => new Promise<http.IncomingMessage>((resolve, reject) => {
+    http.get({ ...options, path }, resolve).on('error', reject);
+  });
+  const stream = await open('/api/stream/test');
+  stream.resume();
+  const login = await open('/api/auth/google/callback');
+  const result = new Promise<string>((resolve, reject) => {
+    let data = '';
+    login.on('data', chunk => { data += chunk; }).on('end', () => resolve(data)).on('error', reject);
+  });
+  const events: string[] = [];
+  const shutdown = createWebShutdown({ servers: [server], longConnections, onStart: () => {},
+    closeResources: async () => { events.push('database'); }, exitCode: () => 0,
+    exit: code => events.push('exit:' + code), drainMs: 600, timeoutMs: 900,
+  });
+  await shutdown('SIGTERM');
+  assert.equal(await result, 'signed in');
+  assert.deepEqual(events, ['database', 'exit:0']);
+});
+
+test('a completed stream socket is no longer targeted for retirement', async () => {
+  const longConnections = new WebLongConnections();
+  const response = new http.ServerResponse({ method: 'GET' } as http.IncomingMessage);
+  const socket = new (await import('node:net')).Socket();
+  longConnections.trackStream(socket, response);
+  response.emit('finish');
+  const cancel = longConnections.retire(25);
+  await new Promise(resolve => setTimeout(resolve, 40));
+  cancel();
+  assert.equal(socket.writableEnded, false);
+  assert.equal(socket.destroyed, false);
+  socket.destroy();
 });

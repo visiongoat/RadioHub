@@ -80,6 +80,9 @@ export default function Login({ selectedCountry = 'all' }: { selectedCountry?: s
       <AuthProviders label={t('auth_continue_with', 'Continue With')} returnTo={returnTo} />
       <AuthProfilePrompt />
       <form noValidate onSubmit={submitForm} className="auth-form">
+        {!error && new URLSearchParams(window.location.search).get('created') === '1' && (
+          <AuthFeedback success>{t('auth_account_created', 'Account created successfully! You can now login.')}</AuthFeedback>
+        )}
         {error && <AuthFeedback>{error}</AuthFeedback>}
         {countryPicker && (
           <button type="button" ref={countryTrigger} className="auth-country"

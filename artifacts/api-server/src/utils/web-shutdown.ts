@@ -1,9 +1,42 @@
-import type { Server } from 'node:http';
+import type { Server, ServerResponse } from 'node:http';
+import type { Duplex } from 'node:stream';
 
 export const WEB_SHUTDOWN_TIMEOUT_MS = 65_000;
 export const WEB_DRAIN_TIMEOUT_MS = 60_000;
 
+// Node closeAllConnections() excludes upgraded sockets. Radio relays can
+// also run indefinitely. Only retire these connections near the deadline.
+// Ordinary requests, including OAuth callbacks, keep the full drain window.
+export class WebLongConnections {
+  private readonly sockets = new Set<Duplex>();
+
+  trackUpgrade(socket: Duplex) {
+    this.sockets.add(socket);
+    socket.once('close', () => this.sockets.delete(socket));
+  }
+
+  trackStream(socket: Duplex, response: ServerResponse) {
+    this.sockets.add(socket);
+    // A finished relay may reuse its TCP connection for an unrelated request.
+    const release = () => { this.sockets.delete(socket); };
+    response.once('finish', release);
+    response.once('close', release);
+  }
+
+  retire(drainMs: number) {
+    const margin = Math.min(1_000, drainMs / 5);
+    const end = setTimeout(() => {
+      for (const socket of this.sockets) if (!socket.destroyed) socket.end();
+    }, drainMs - 2 * margin);
+    const destroy = setTimeout(() => {
+      for (const socket of this.sockets) socket.destroy();
+    }, drainMs - margin);
+    return () => { clearTimeout(end); clearTimeout(destroy); };
+  }
+}
+
 interface WebShutdownOptions {
+  longConnections?: WebLongConnections;
   servers: Array<Pick<Server, 'close' | 'closeAllConnections'>>;
   onStart: (signal: string) => void;
   closeResources: () => Promise<void>;
@@ -14,7 +47,7 @@ interface WebShutdownOptions {
 }
 
 export function createWebShutdown({
-  servers, onStart, closeResources, exitCode, exit = code => process.exit(code),
+  servers, longConnections, onStart, closeResources, exitCode, exit = code => process.exit(code),
   timeoutMs = WEB_SHUTDOWN_TIMEOUT_MS, drainMs = WEB_DRAIN_TIMEOUT_MS,
 }: WebShutdownOptions): (signal: string) => Promise<void> {
   let shutdown: Promise<void> | undefined;
@@ -30,6 +63,7 @@ export function createWebShutdown({
         exit(code);
       };
       const hardDeadline = setTimeout(() => finish(1), timeoutMs);
+      const cancelRetirement = longConnections?.retire(drainMs);
       try {
         await Promise.race([
           Promise.all(servers.map(server => new Promise<void>((resolve, reject) => {
@@ -51,6 +85,7 @@ export function createWebShutdown({
       } catch {
         finish(1);
       } finally {
+        cancelRetirement?.();
         clearTimeout(drainTimer);
         clearTimeout(hardDeadline);
       }

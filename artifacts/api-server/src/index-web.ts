@@ -16,6 +16,7 @@ import path from "path";
 import { createServer } from "http";
 import { createServer as createHttpsServer } from "https";
 import { createProxyMiddleware } from 'http-proxy-middleware';
+import { authReadiness } from './middleware/auth-readiness';
 import { forwardApiRequest } from './middleware/forward-api-request';
 import { webRequestTimeout, WEB_API_PROXY_TIMEOUTS, sendWebApiProxyError } from './middleware/web-request-timeout';
 import { publicImageProxyHeaders } from './middleware/public-image-headers';
@@ -48,7 +49,7 @@ import { registerSeoSitemapRoutes } from './routes/seo-sitemap-routes';
 import { registerLlmsTxtRoutes } from './seo/llms-txt-routes';
 import { startOperation, endOperation, getActiveOperations, getGcStats } from './utils/operation-tracker';
 import { requestGracefulRestart, requestedShutdownExitCode } from './utils/graceful-restart';
-import { createWebShutdown, WEB_SHUTDOWN_TIMEOUT_MS } from './utils/web-shutdown';
+import { createWebShutdown, WebLongConnections, WEB_SHUTDOWN_TIMEOUT_MS } from './utils/web-shutdown';
 import { getLanguageFromPath, getRetiredLocaleFromPath } from '@workspace/seo-shared/seo-config';
 import { getLegacyStationGuide } from '@workspace/seo-shared/legacy-station-guides';
 
@@ -111,8 +112,13 @@ app.get('/healthz', (_req, res) => {
 });
 app.get('/readyz', async (_req,res) => {
   setHealthCacheHeaders(res);
-  const postgres = await getPostgresHealth();
-  const ready = startupReady && postgres.status === 'connected';
+  const [postgres, apiReady] = await Promise.all([
+    getPostgresHealth(),
+    fetch(new URL('/readyz', BACKEND_API_URL), { signal: AbortSignal.timeout(2500), redirect: 'error' })
+      .then(async response => response.ok && (await response.json() as { ready?: boolean }).ready === true)
+      .catch(() => false),
+  ]);
+  const ready = startupReady && postgres.status === 'connected' && apiReady;
   res.status(ready ? 200 : 503).json({ ready,database:'postgresql',postgres:postgres.status });
 });
 
@@ -436,10 +442,15 @@ const apiProxy = createProxyMiddleware({
   },
   on: {
     error: (err, req, res) => {
-      console.error(`❌ Proxy error for ${(req as any).url}:`, err.message);
+      console.error(`❌ Proxy error for ${req.url?.split('?')[0]}:`, err.message);
       sendWebApiProxyError(res);
     },
     proxyReq: (proxyReq, req) => {
+      // Keep old clients from waiting for the global 58s stream deadline.
+      if (req.method === 'GET' && req.url?.split('?')[0] === '/api/auth/me') {
+        const deadline = setTimeout(() => proxyReq.destroy(new Error('Session upstream timeout')), 3500);
+        proxyReq.once('close', () => clearTimeout(deadline));
+      }
       proxyReq.setHeader('X-Forwarded-For', (req as any).ip || (req as any).connection?.remoteAddress || '');
       proxyReq.setHeader('X-Forwarded-Host', (req as any).hostname || '');
       proxyReq.setHeader('X-Forwarded-Proto', (req as any).protocol || 'https');
@@ -503,6 +514,11 @@ const streamServiceProxy = createProxyMiddleware({
   }
 });
 app.use('/api/image', forwardApiRequest(streamServiceProxy));
+const longConnections = new WebLongConnections();
+app.use('/api/stream', (req, res, next) => {
+  longConnections.trackStream(req.socket, res);
+  next();
+});
 app.use('/api/stream', forwardApiRequest(streamServiceProxy));
 
 (async () => {
@@ -523,6 +539,11 @@ app.use('/api/stream', forwardApiRequest(streamServiceProxy));
   startupReady = true;
   logger.log('✅ SEO/Sitemap routes registered on frontend-web (handles /api/seo/page-data locally)');
 
+  // Wait before sending credentials or a one-use OAuth code. Do not retry
+  // a POST that may already have reached the API. Normal /me reads stay fast.
+  const waitForAuth = authReadiness(BACKEND_API_URL);
+  app.get('/api/auth/ready', waitForAuth, (_req, res) => { res.sendStatus(204); });
+  app.use(/^\/api\/auth\/(?:login|signup|register|google|apple|facebook)(?:\/|$)/, waitForAuth);
   app.use('/api', forwardApiRequest(apiProxy));
 
   const publications = listenForPagePublications(() => performanceCache.clearSeoCaches());
@@ -545,6 +566,7 @@ app.use('/api/stream', forwardApiRequest(streamServiceProxy));
   server.on('upgrade', (req, socket, head) => {
     const pathname = new URL(req.url || '', `http://${req.headers.host}`).pathname;
     if (pathname.startsWith('/ws/')) {
+      longConnections.trackUpgrade(socket);
       wsProxy.upgrade!(req, socket as import('net').Socket, head);
     } else {
       // Unknown WS path — destroy socket to prevent leak (otherwise TCP stays open indefinitely).
@@ -1104,6 +1126,7 @@ app.use('/api/stream', forwardApiRequest(streamServiceProxy));
       httpsServer.on('upgrade', (req, socket, head) => {
         const pathname = new URL(req.url || '', `https://${req.headers.host}`).pathname;
         if (pathname.startsWith('/ws/')) {
+          longConnections.trackUpgrade(socket);
           wsProxy.upgrade!(req, socket as import('net').Socket, head);
         } else {
           try { socket.destroy(); } catch {}
@@ -1186,6 +1209,7 @@ app.use('/api/stream', forwardApiRequest(streamServiceProxy));
   server.headersTimeout = 70000;
   const gracefulShutdown = createWebShutdown({
     servers: webServers,
+    longConnections,
     onStart: signal => {
       isShuttingDown = true;
       startupReady = false;

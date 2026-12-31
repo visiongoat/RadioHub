@@ -56,10 +56,9 @@ export default function Signup() {
 
       if (response.ok) {
         setCreated(true);
-        setMessage(t('auth_account_created') || 'Account created successfully! You can now login.');
-        setTimeout(() => {
-          window.location.href = withAuthReturnTo(getLocalizedUrl('/login'), returnTo);
-        }, 2000);
+        const login = new URL(withAuthReturnTo(getLocalizedUrl('/login'), returnTo), window.location.origin);
+        login.searchParams.set('created', '1');
+        window.location.replace(login.pathname + login.search);
       } else {
         const errorData = await response.json();
         setErrors(errorData.errors || {});
