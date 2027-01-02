@@ -74,6 +74,7 @@ type Peer = {
   lastSearch?: number
   prepared?: boolean
   contacts?: Map<string, string>
+  compactOkey?: boolean
   discovery?: boolean
   lastLobby?: number
   lastWaiting?: string
@@ -322,6 +323,8 @@ function scoringSeats(r: Room) {
     : null
 }
 function publish(r: Room) {
+  // Hold presence updates until scoring has committed and checkRematch publishes.
+  if (r.settling) return
   publishWatch(r)
   const g = r.game
   const scoring = scoringSeats(r)
@@ -341,8 +344,10 @@ function publish(r: Room) {
             turn: rel(g.turn),
             starter: g.starter === undefined ? undefined : rel(g.starter),
             winner: g.winner === null || g.winner < 0 ? g.winner : rel(g.winner),
-            stock: Array(g.stock.length).fill(null),
-            hands: rotate(g.hands.map((hand, i) => (own === i ? hand : Array(hand.length).fill(null)))),
+            // Opt-in wire format. Do not serialize a null for every hidden tile.
+            stock: p.compactOkey ? g.stock.length : Array(g.stock.length).fill(null),
+            hands: rotate(g.hands.map((hand, i) =>
+              own === i ? hand : p.compactOkey ? hand.length : Array(hand.length).fill(null))),
             last: own === g.turn ? g.last : null,
             opened: rotate(g.opened),
             laid: rotate(g.laid),
@@ -435,6 +440,8 @@ export function gameSockets(
   const checking = new WeakSet<Peer['ws']>()
   let nextGroup = 0,
     currentGroup = 0
+  const finishes = { sent: 0, over250ms: 0, over1s: 0, maxMs: 0, repeats: 0 }
+  const finishing = new WeakMap<Room, { received: number; hand: string }>()
   const peers = new Set<Peer>(),
     rooms = new Map<string, Room>()
   const matchmaking = leagueQueue<Peer, Mode>({
@@ -462,6 +469,7 @@ export function gameSockets(
   const journal = checkpoints()
   const activity = tableActivity()
   const settlements = new Set<Promise<void>>()
+  const broadcasts = new Set<Promise<void>>()
   let restored: Promise<void> | undefined
   let releaseWriter: (() => void) | undefined
   let closed = false
@@ -523,7 +531,17 @@ export function gameSockets(
     const version = Symbol()
     publishing.set(r, version)
     void commit.then(() => {
-      if (rooms.has(r.id) && rev === r.rev && publishing.get(r) === version) publish(r)
+      if (r.settling || !rooms.has(r.id) || rev !== r.rev || publishing.get(r) !== version) return
+      publish(r)
+      const start = finishing.get(r)
+      if (!start) return
+      finishing.delete(r)
+      if (start.hand !== r.hand || r.game.winner === null) return
+      const ms = performance.now() - start.received
+      finishes.sent++
+      if (ms > 250) finishes.over250ms++
+      if (ms > 1000) finishes.over1s++
+      finishes.maxMs = Math.max(finishes.maxMs, Math.ceil(ms))
     })
   }
   async function recover() {
@@ -1063,9 +1081,16 @@ export function gameSockets(
           g.winner,
           g.mode === 'frekans' ? undefined : g.finish,
         )
-          .then(async (awards) => {
+          .then((awards) => {
             r.awards = awards
-            await announceResults()
+            // The score transaction has committed. The result and its checkpoint
+            // must not wait for the batched leaderboard read or lobby fan-out.
+            const broadcast = announceResults()
+            if (!broadcasts.has(broadcast)) {
+              broadcasts.add(broadcast)
+              void broadcast.catch(() => console.warn('Standings refresh unavailable'))
+                .finally(() => broadcasts.delete(broadcast))
+            }
           })
           .catch(() => {
             for (const q of online(r)) fail(q, 'Lig sonucu doğrulanamadı.')
@@ -1259,7 +1284,7 @@ export function gameSockets(
     changed()
   }
 
-  async function handle(p: Peer, m: Record<string, unknown>) {
+  async function handle(p: Peer, m: Record<string, unknown>, received = performance.now()) {
     const r = p.room
     const here = r ?? p.watching
     if (m.type === 'watch' && !here && p.webGames && !matchmaking.has(p) && typeof m.id === 'string') {
@@ -1559,7 +1584,17 @@ export function gameSockets(
       return
     }
     const g = r.game
-    if (m.rev !== r.rev) return fail(p, 'Masa güncellendi. Yeniden dene.')
+    if (m.rev !== r.rev) {
+      // Older apps can repeat the winning throw while awaiting the result.
+      // Only the same seat, immediately preceding revision and exact tile qualify.
+      if (m.type === 'discard' && m.rev === r.rev - 1 && g.mode !== 'frekans' &&
+          g.winner !== null && g.winner >= 0 && r.seats[g.winner] === p &&
+          typeof m.tile === 'number' && g.victory?.last === m.tile) {
+        finishes.repeats++
+        return
+      }
+      return fail(p, 'Masa güncellendi. Yeniden dene.')
+    }
     if (m.type === 'again' && g.winner !== null) {
       r.votes ??= new Set()
       if (m.ready === false) r.votes.delete(p)
@@ -1594,6 +1629,8 @@ export function gameSockets(
                       ? collect101(g)
                       : false
     if (!ok) return fail(p, 'Bu hamle uygun değil.')
+    if (m.type === 'discard' && g.mode !== 'frekans' && g.winner !== null && g.winner >= 0)
+      finishing.set(r, { received, hand: r.hand })
     if (!r.active) {
       r.active = true
       track(r, 'playing')
@@ -1636,6 +1673,7 @@ export function gameSockets(
         ws.close(1008)
         return
       }
+      const received = m?.type === 'discard' ? performance.now() : 0
       waiting++
       chain = chain
         .then(async () => {
@@ -1709,6 +1747,7 @@ export function gameSockets(
                 sessionBlocks: new Set(),
               }
             }
+            p.compactOkey = m.compactOkey === true
             p.webGames = m.webGames === true
             clearTimeout(timeout)
             if (p.token) {
@@ -1740,7 +1779,7 @@ export function gameSockets(
             changed()
             return
           }
-          if (p.ws === ws) await handle(p, m)
+          if (p.ws === ws) await handle(p, m, received)
         })
         .catch(() => {
           if (!p) ws.close(1008)
@@ -1899,6 +1938,7 @@ export function gameSockets(
   async function flush() {
     if (closed) await restored?.catch(() => {})
     await Promise.allSettled([...settlements])
+    await Promise.allSettled([...broadcasts])
     await Promise.all([journal.flush(), activity.flush()])
     if (closed && releaseWriter) {
       releaseWriter()
@@ -1920,6 +1960,7 @@ export function gameSockets(
       spectators,
       microphones,
       reconnecting: away.size,
+      finishes: { ...finishes },
       relay: voiceLoad(),
     }
   }

@@ -1,8 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { beginHand, switchScore, completeHand, standings } from '../src/games/tableResults'
-import { acquireGameWriter } from '../src/games/ownership'
-import { closePostgres } from '../src/postgres-runtime'
+import { acquireGameWriter, previousGameWriterBusy } from '../src/games/ownership'
+import { closePostgres, getPostgresPool } from '../src/postgres-runtime'
 
 test('table scores follow the player across seats, replacements, series and replayed hands', () => {
   const seat = (id: string) => ({ user: { id } })
@@ -51,14 +51,29 @@ test(
     process.env.DATABASE_URL = process.env.PG_TEST_DATABASE_URL
     try {
       const onLoss = () => assert.fail('unexpected lease loss')
-      const first = await acquireGameWriter(onLoss)
+      const probe = await getPostgresPool().connect()
       try {
-        await assert.rejects(acquireGameWriter(onLoss, 0), /handover/)
+        await probe.query('CREATE TEMP TABLE game_checkpoints(expires_at timestamptz NOT NULL)')
+        const first = await acquireGameWriter(onLoss)
+        try {
+          await assert.rejects(acquireGameWriter(onLoss, 0), /handover/)
+          assert.equal(await previousGameWriterBusy(probe), false, 'lobby only')
+          await probe.query("INSERT INTO game_checkpoints VALUES (now()-interval '1 minute')")
+          assert.equal(await previousGameWriterBusy(probe), false, 'expired room')
+          await probe.query("INSERT INTO game_checkpoints VALUES (now()+interval '55 seconds')")
+          assert.equal(await previousGameWriterBusy(probe), true, 'do not switch a live room')
+        } finally {
+          first()
+        }
+        // A successful lease transfer also proves the previous session closed.
+        const next = await acquireGameWriter(onLoss)
+        next()
+        for (let i = 0; i < 20 && await previousGameWriterBusy(probe); i++)
+          await new Promise((resolve) => setTimeout(resolve, 10))
+        assert.equal(await previousGameWriterBusy(probe), false, 'allow crash recovery')
       } finally {
-        first()
+        probe.release(true)
       }
-      const next = await acquireGameWriter(onLoss)
-      next()
     } finally {
       await closePostgres()
       if (old) process.env.DATABASE_URL = old

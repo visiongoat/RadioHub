@@ -684,10 +684,12 @@ If you have any questions about this privacy policy or our data practices, pleas
       const { deviceId, platform } = req.query as { deviceId?: string; platform?: string };
       if (!deviceId) return void res.status(400).json({ error: 'deviceId is required' });
 
-      // Update last-seen for this device (non-blocking)
-      void touchTvDevice(userId, deviceId, platform,{receiver:req.query.receiver,application:req.query.application}).catch(() => {});
-      const command = await pollCastCommand(userId, deviceId);
-
+      // Only a hint. The locked consumer still checks both pairings and FIFO.
+      // A missed presence write must never suppress a valid command.
+      const pending = await touchTvDevice(userId, deviceId, platform, {
+        receiver: req.query.receiver, application: req.query.application,
+      }).catch(() => true);
+      const command = pending ? await pollCastCommand(userId, deviceId) : null;
       if (!command) return void res.json({});
 
       res.json({

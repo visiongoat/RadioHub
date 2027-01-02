@@ -13,6 +13,7 @@ EventEmitter.defaultMaxListeners = 30;
 
 import express, { type Request, Response, NextFunction } from "express";
 import session from "express-session";
+import { previousGameWriterBusy } from './games/ownership';
 import { createGameAdmission } from './games/admission';
 import { registerGameSession } from "./games/webSession";
 import compression from "compression";
@@ -233,10 +234,19 @@ app.get(['/healthz', '/health', '/api/health'], async (req, res) => {
   });
 });
 
+// Latch once. A later readiness probe must not treat our own tables as a predecessor.
+let gameHandoverReady = !process.env.RAILWAY_DEPLOYMENT_ID;
 app.get('/readyz', async (_req, res) => {
   setHealthCacheHeaders(res);
   const postgres = await getPostgresHealth();
-  const ready = startupReady && postgres.status === 'connected';
+  if (startupReady && postgres.status === 'connected' && !gameHandoverReady) {
+    try {
+      if (!(await previousGameWriterBusy())) gameHandoverReady = true;
+    } catch {
+      // Keep the existing deployment serving until we can verify its tables.
+    }
+  }
+  const ready = startupReady && postgres.status === 'connected' && gameHandoverReady;
   res.status(ready ? 200 : 503).json({ ready,database:'postgresql',postgres:postgres.status });
 });
 

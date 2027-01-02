@@ -126,11 +126,22 @@ export function tvReceiverIdentity(value:any):{receiver:string;application:strin
   if(typeof value?.receiver!=='string'||!/^uuid:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value.receiver)||!['MgRadioDev.MegaRadioTVAPP','lJoKY533ah.MegaRadioTVAPP','MRtvTxhOUS.MegaRadioTVAPP'].includes(value.application))return null;
   return {receiver:value.receiver.toLowerCase(),application:value.application};
 }
-export async function touchTvDevice(userId: string, deviceId: string, platform?: string,receiver?:unknown): Promise<void> {
+export async function touchTvDevice(userId: string, deviceId: string, platform?: string,receiver?:unknown): Promise<boolean> {
   const identity=platform==='tizen'?tvReceiverIdentity(receiver):null;
-  await getPostgresPool().query(`UPDATE user_devices SET last_seen_at=now(),platform=COALESCE($3,platform),
-    receiver_uuid=COALESCE($4,receiver_uuid),receiver_application=COALESCE($5,receiver_application)
-    WHERE user_id=$1 AND device_id=$2 AND is_active=true`, [userId,deviceId,platform || null,identity?.receiver||null,identity?.application||null]);
+  const { rows } = await getPostgresPool().query<{ pending: boolean }>(`
+    WITH heartbeat AS (
+      UPDATE user_devices SET last_seen_at=now(),platform=COALESCE($3,platform),
+        receiver_uuid=COALESCE($4,receiver_uuid),receiver_application=COALESCE($5,receiver_application)
+      WHERE user_id=$1 AND device_id=$2 AND is_active=true AND (
+        last_seen_at IS NULL OR last_seen_at <= now()-interval '5 seconds'
+        OR platform IS DISTINCT FROM COALESCE($3,platform)
+        OR receiver_uuid IS DISTINCT FROM COALESCE($4,receiver_uuid)
+        OR receiver_application IS DISTINCT FROM COALESCE($5,receiver_application))
+    )
+    SELECT EXISTS (SELECT 1 FROM cast_commands WHERE device_id=$2 AND consumed=false)
+       AND EXISTS (SELECT 1 FROM user_devices WHERE user_id=$1 AND device_id=$2 AND is_active=true) AS pending
+  `, [userId,deviceId,platform || null,identity?.receiver||null,identity?.application||null]);
+  return rows[0].pending;
 }
 export async function unpairTvDevice(userId: string, deviceId: string): Promise<void> {
   await transaction(async (client) => {
