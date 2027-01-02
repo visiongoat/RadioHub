@@ -7,6 +7,154 @@ export interface Competitor {
   country: string | null
 }
 export const seasonKey = () => new Date().toISOString().slice(0, 7)
+function handResult(
+  hand: string,
+  mode: Mode,
+  players: (Competitor | null)[],
+  winner: number,
+  finish?: { joker: boolean; pot: number },
+) {
+  const changes = leagueChanges(
+    players.map((p) => (p === null ? null : p.id)),
+    winner,
+    mode,
+  )
+  if (!changes) throw new Error('Invalid seats')
+  const members = [...players.entries()].filter((pair): pair is [number, Competitor] => pair[1] !== null)
+  const rows = members.map(([seat, player]) => {
+    const won = seat === winner
+    return {
+      seat,
+      id: player.id,
+      country: player.country,
+      delta: changes[seat],
+      win: Number(won),
+      joker: Number(won && !!finish?.joker),
+      bowl: Number(won && mode === 'canak' && !!finish?.pot),
+    }
+  })
+
+  return { hand: hand.toLowerCase(), mode, size: players.length, rows }
+}
+type Result = ReturnType<typeof handResult>
+
+// A batch contains disjoint players in one mode and one season. Only freshly
+// claimed hand ids may modify totals, even on recovery after a lost response.
+async function settleGroup(month: string, hands: Result[]) {
+  const db = await getPostgresPool().connect()
+  const awards = new Map<string, number[]>()
+  const mode = hands[0].mode
+  try {
+    await db.query('BEGIN')
+    const insert = await db.query<{ hand_id: string }>(
+      'INSERT INTO game_league_hands(hand_id) SELECT id FROM unnest($1::uuid[]) AS u(id) ORDER BY id ON CONFLICT DO NOTHING RETURNING hand_id',
+      [hands.map((h) => h.hand)],
+    )
+    if (!insert.rowCount) {
+      await db.query('ROLLBACK')
+      return awards
+    }
+    const accepted = new Set(insert.rows.map((r) => r.hand_id))
+    const rows = hands.flatMap(({ hand, size, rows }) => {
+      if (!accepted.has(hand)) return []
+      awards.set(hand, Array(size).fill(0))
+      return rows.map((row) => ({ ...row, hand }))
+    })
+    // Always lock in user id order, regardless of seating order.
+    const args = [month, mode, JSON.stringify(rows)]
+    await db.query(
+      `INSERT INTO game_league_totals(season,mode,user_id,country)
+       SELECT $1,$2,id,country FROM jsonb_to_recordset($3::jsonb) AS a(id text,country text)
+       ORDER BY id ON CONFLICT DO NOTHING`,
+      args,
+    )
+    const result = await db.query<{ hand: string; seat: number; award: number }>(
+      `WITH locked AS MATERIALIZED (
+         SELECT t.user_id, a.*, greatest(-t.points, a.delta) AS award
+         FROM game_league_totals t JOIN jsonb_to_recordset($3::jsonb)
+           AS a(hand text,seat int,id text,country text,delta int,win int,joker int,bowl int) ON t.user_id=a.id
+         WHERE t.season=$1 AND t.mode=$2 ORDER BY t.user_id FOR UPDATE OF t
+       )
+       UPDATE game_league_totals t SET games=t.games+1, wins=t.wins+l.win, points=t.points+l.award,
+         joker_wins=t.joker_wins+l.joker, bowls=t.bowls+l.bowl, country=COALESCE(t.country,l.country)
+       FROM locked l WHERE t.season=$1 AND t.mode=$2 AND t.user_id=l.user_id
+       RETURNING l.hand,l.seat,l.award`,
+      args,
+    )
+    if (result.rowCount !== rows.length) throw Error('Incomplete table settlement')
+
+    for (const { hand, seat, award } of result.rows) awards.get(hand)![seat] = award
+    await db.query('COMMIT')
+    return awards
+  } catch (e) {
+    await db.query('ROLLBACK')
+    throw e
+  } finally {
+    db.release()
+  }
+}
+
+// Bound simultaneous finals to 64 tables per transaction. Unrelated scores
+// can share one database round trip per query. Never combine two changes to
+// the same balance, because points are floored at zero after each hand.
+function settlementsFor(mode: Result['mode']) {
+  type Job = { result: Result; resolve: (awards?: number[]) => void; reject: (reason: unknown) => void }
+  let pending: Job[] = []
+  const players = new Set<string>()
+  const hands = new Set<string>()
+  let month = ''
+  let immediate: ReturnType<typeof setImmediate> | undefined
+  function flush() {
+    if (immediate) clearImmediate(immediate)
+    immediate = undefined
+    const jobs = pending
+    pending = []
+    players.clear()
+    hands.clear()
+    const season = month
+    void settleGroup(
+      season,
+      jobs.map((j) => j.result),
+    ).then(
+      (awards) => {
+        for (const job of jobs) job.resolve(awards.get(job.result.hand))
+      },
+      (error) => {
+        // Isolate a rejected record. Don't amplify a database outage by
+        // retrying a connection or timeout error for every table.
+        if (jobs.length > 1 && /^2[23]/.test(String(error?.code))) {
+          for (const job of jobs)
+            void settleGroup(season, [job.result]).then(
+              (a) => job.resolve(a.get(job.result.hand)),
+              job.reject,
+            )
+        } else for (const job of jobs) job.reject(error)
+      },
+    )
+  }
+  return (hand: string, members: (Competitor | null)[], winner: number, finish?: Parameters<typeof handResult>[4]) =>
+    new Promise<number[] | undefined>((resolve, reject) => {
+      const result = handResult(hand, mode, members, winner, finish)
+      const now = seasonKey()
+      if (
+        pending.length &&
+        (month !== now || hands.has(result.hand) || result.rows.some((row) => players.has(row.id)))
+      )
+        flush()
+      month = now
+      hands.add(result.hand)
+      for (const row of result.rows) players.add(row.id)
+      pending.push({ result, resolve, reject })
+      if (pending.length >= 64) flush()
+      else immediate ??= setImmediate(flush)
+    })
+}
+const okeyQueues = {
+  classic: settlementsFor('classic'),
+  '101': settlementsFor('101'),
+  canak: settlementsFor('canak'),
+}
+
 export async function settleHand(
   hand: string,
   mode: Mode | 'frekans',
@@ -14,6 +162,7 @@ export async function settleHand(
   winner: number,
   finish?: { joker: boolean; pot: number },
 ) {
+  if (mode !== 'frekans') return okeyQueues[mode](hand, players, winner, finish)
   const changes = leagueChanges(
     players.map((p) => (p === null ? null : p.id)),
     winner,
@@ -55,7 +204,7 @@ export async function settleHand(
           Number(win),
           awards[seat],
           Number(win && !!finish?.joker),
-          Number(win && mode === 'canak' && !!finish?.pot),
+          0,
           player.country,
         ],
       )

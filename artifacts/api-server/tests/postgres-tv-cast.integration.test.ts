@@ -108,6 +108,24 @@ describe('PostgreSQL TV and cast state',{skip:!connectionString},async()=>{
     const code=await tv.createTvCode('login',deviceId,'tizen');
     return tv.activateTvLogin(code.code,userId);
   }
+  it('skips empty cast queues and redundant presence writes without claiming a command',async()=>{
+    const owner=await user(),stranger=await user(),device=await pairedDevice(owner);
+    const lastSeen=async()=> (await pool.query(
+      'SELECT last_seen_at::text AS seen FROM user_devices WHERE user_id=$1 AND device_id=$2',[owner,device]
+    )).rows[0].seen;
+    await pool.query("UPDATE user_devices SET last_seen_at=now()-interval '10 seconds' WHERE user_id=$1",[owner]);
+    const old=await lastSeen();
+    assert.equal(await tv.touchTvDevice(owner,device),false);
+    const updated=await lastSeen();
+    assert.notEqual(updated,old);
+    for(let i=0;i<5;i++)assert.equal(await tv.touchTvDevice(owner,device),false);
+    assert.equal(await lastSeen(),updated);
+    await tv.enqueueCastCommand(owner,device,'cast:pause',null);
+    assert.equal(await tv.touchTvDevice(stranger,device),false);
+    assert.equal(await tv.touchTvDevice(owner,device),true);
+    assert.equal((await tv.pollCastCommand(owner,device)).type,'cast:pause');
+    assert.equal(await tv.touchTvDevice(owner,device),false);
+  });
   it('delivers a paired phone to another signed-in profile without replacing either account',async()=>{
     const phone=await user(),receiver=await user(),stranger=await user(),device=await pairedDevice(phone);
     const login=await pairExistingDevice(receiver,device);

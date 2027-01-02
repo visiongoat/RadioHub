@@ -182,6 +182,27 @@ test(
       await assert.rejects(() => settleHand(randomUUID(), '101', [null, null, null, null], 0))
       await assert.rejects(() => settleHand(randomUUID(), '101', [players[0], null, players[0], null], 0))
       await assert.rejects(() => settleHand(randomUUID(), '101', players.slice(1), 0))
+      // Separate queues per mode. A batch cannot exceed 64 independent hands.
+      const simultaneous = Array.from({ length: 65 }, (_, i) => ({ id: 'batch' + i, country: 'TR' }))
+      await db.query('INSERT INTO users SELECT id,id,true,\'active\',NULL FROM unnest($1::text[]) AS u(id)',
+        [simultaneous.map(p => p.id)])
+      const ids = simultaneous.map(() => randomUUID())
+      const canak = randomUUID()
+      const batchAwards = await Promise.all([
+        ...simultaneous.map((p, i) => settleHand(ids[i], 'classic', [p, null, null, null], 0)),
+        settleHand(canak, 'canak', [simultaneous[0], null, null, null], 0, { joker: true, pot: 8 }),
+      ])
+      assert.ok(batchAwards.every(row => row?.[0] === 2))
+      const batches = await db.query(
+        'SELECT count(*)::int AS size FROM game_league_hands WHERE hand_id = ANY($1::uuid[]) GROUP BY xmin ORDER BY size DESC',
+        [ids],
+      )
+      assert.deepEqual(batches.rows.map(row => row.size), [64, 1])
+      const totals = (await rankings(seasonKey())).get(simultaneous[0].id)!.stats
+      assert.equal(totals.classic?.games, 1)
+      assert.equal(totals.classic?.jokerWins, 0)
+      assert.equal(totals.canak?.bowls, 1)
+      assert.equal(totals.canak?.jokerWins, 1)
       await db.query(`UPDATE users SET source='{"isActive":false}' WHERE id='p2'`)
       assert.equal((await rankings(seasonKey())).has('p2'), false)
       await db.query("UPDATE users SET is_public_profile=false WHERE id='p1'")

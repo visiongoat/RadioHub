@@ -94,7 +94,7 @@ test(
       await once(server, 'listening')
       const address = server.address()
       if (!address || typeof address === 'string') throw Error()
-      const open = async (token?: string, discovery = false, resume?: string) => {
+      const open = async (token?: string, discovery = false, resume?: string, compactOkey = false) => {
         const ws = new WebSocket('ws://127.0.0.1:' + address.port + '/ws/games')
         all.push(ws)
         const messages: any[] = []
@@ -115,7 +115,7 @@ test(
         }
         const emit = (type: string, data = {}) => ws.send(JSON.stringify({ type, ...data }))
         await once(ws, 'open')
-        emit('auth', { token, discovery, resume })
+        emit('auth', { token, discovery, resume, compactOkey })
         return { ws, emit, wait, lobbyCount: () => lobbyCount }
       }
 
@@ -321,7 +321,29 @@ test(
       await b.wait('table', (m) => m.table.rev === 1)
       b.emit('draw', { table, rev: 1 })
       await b.wait('table', (m) => m.table.rev === 2)
-      b.emit('discard', { table, rev: 2, tile: 105, points: 999 })
+      // Keep the standings read blocked until both clients see their confirmed
+      // result. A repeated drop from an older app must not create another win.
+      const read = pool.query.bind(pool)
+      let release!: () => void
+      const paused = new Promise<void>(resolve => { release = resolve })
+      const blocked = t.mock.method(pool, 'query', async (sql: string, args: unknown[]) => {
+        if (typeof sql === 'string' && sql.includes('FROM game_league_totals t JOIN users')) await paused
+        return read(sql, args)
+      })
+      try {
+        const throwAt = performance.now()
+        for (let k = 0; k < 2; k++) b.emit('discard', { table, rev: 2, tile: 105, finishOnly: true, points: 999 })
+        const results = await Promise.all([a, b].map(phone =>
+          phone.wait('table', m => m.table.rev === 3 && m.table.award != null)))
+        assert.deepEqual(results.map(r => r.table.award), [0, 4])
+        assert.deepEqual(results.map(r => r.table.state.winner), [1, 0])
+        console.log('Classic final confirmed on both sockets in ms', Math.ceil(Math.max(...results.map(r => r.receivedAt)) - throwAt))
+        assert.equal(wss.capacity().finishes.sent, 1)
+        assert.equal(wss.capacity().finishes.repeats, 1)
+      } finally {
+        release()
+        blocked.mock.restore()
+      }
       const standings = (
         await reclaimed.wait('league', (m) => m.league.people.some((p: any) => p.stats.classic?.points === 4))
       ).league
@@ -341,8 +363,6 @@ test(
             .sort(),
           duo.map((player) => player.token.slice(5)).sort(),
         )
-        const result = await phone.wait('table', (m) => m.table.rev === 3 && m.table.award != null)
-        assert.equal(result.table.award, i === 1 ? 4 : 0)
       }
       assert.equal((await pool.query('select count(*)::int as n from game_league_hands')).rows[0].n, 1)
       const newcomer = await open(undefined, true)
@@ -411,7 +431,7 @@ test(
           const id = 'solo-' + mode
           await pool.query("insert into users values ($1,$1,true,'active')", [id])
           await pool.query('insert into auth_tokens(token,user_id) values ($1,$2)', ['test-' + id, id])
-          const client = await open('test-' + id, true)
+          const client = await open('test-' + id, true, undefined, true)
           await client.wait('welcome')
           client.emit('standings')
           assert.equal((await client.wait('league')).league.soloOkeyWin, 2)
@@ -419,6 +439,15 @@ test(
           const { table } = await client.wait('table')
           assert.equal(table.seated, 1)
           assert.equal(table.scoring, false)
+          const size = mode === '101' ? 21 : 14
+          assert.equal(table.state.stock, 104 - 4 * size)
+          assert.deepEqual(table.state.hands.slice(1), [size, size, size])
+          assert.equal(table.state.hands[0].length, size + 1)
+          const legacy = { ...table, state: { ...table.state, stock: Array(table.state.stock).fill(null),
+            hands: [table.state.hands[0], ...table.state.hands.slice(1).map((n: number) => Array(n).fill(null))] } }
+          const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value))
+          console.log(mode, 'opening snapshot bytes, legacy / compact', bytes(legacy), bytes(table))
+          assert.ok(bytes(legacy) - bytes(table) >= 400)
           client.emit('discard', { table: table.id, rev: table.rev, tile: 8, finishOnly: true, points: 999 })
           const result = await client.wait('table', (m) => m.table.award != null)
           assert.equal(result.table.state.winner, 0)
